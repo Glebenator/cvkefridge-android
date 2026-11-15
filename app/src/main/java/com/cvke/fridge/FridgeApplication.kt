@@ -9,6 +9,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.PhoneId
 import com.cvke.fridge.data.PlatformHttpTransport
@@ -27,6 +28,8 @@ import com.cvke.fridge.reminder.ReminderSettingsSerializer
 import com.cvke.fridge.reminder.Reminders
 import com.cvke.fridge.settings.AppearanceSettings
 import com.cvke.fridge.settings.AppearanceSettingsSerializer
+import com.cvke.fridge.settings.RecentSettings
+import com.cvke.fridge.settings.RecentSettingsSerializer
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -105,6 +108,16 @@ open class FridgeApplication : Application() {
         )
     }
 
+    /** The products that the person removed from the recent foods of the add form. They stay on the phone. */
+    val recent: DataStore<RecentSettings> by lazy {
+        DataStoreFactory.create(
+            serializer = RecentSettingsSerializer,
+            corruptionHandler = ReplaceFileCorruptionHandler { RecentSettingsSerializer.defaultValue },
+            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            produceFile = { File(filesDir, "recent.json") },
+        )
+    }
+
     /** Makes a product photo from a picture that the person selected. */
     val photoEncoder: PhotoEncoder by lazy { PhotoEncoder(contentResolver) }
 
@@ -132,5 +145,16 @@ open class FridgeApplication : Application() {
      */
     suspend fun readFoodTable(): FoodTable = withContext(Dispatchers.IO) {
         FoodTable.decode(assets.open("foods.json").use { it.readBytes().decodeToString() })
+    }
+
+    /**
+     * Reads the table for the storage hint of a looked-up product. It is the file `spec/storage-hints.json` of the
+     * shared specification, which the build puts in the assets.
+     *
+     * @throws java.io.IOException when the asset cannot be read.
+     * @throws IllegalArgumentException when the asset is not a table of storage hints.
+     */
+    suspend fun readStorageHints(): StorageHints = withContext(Dispatchers.IO) {
+        StorageHints.decode(assets.open("storage-hints.json").use { it.readBytes().decodeToString() })
     }
 }

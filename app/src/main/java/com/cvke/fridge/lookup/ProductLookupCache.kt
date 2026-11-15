@@ -41,7 +41,9 @@ class ProductLookupCache(
     suspend fun put(barcode: String, product: LookedUpProduct) = mutex.withLock {
         val all = load()
         all.remove(barcode)
-        all[barcode] = CachedProduct(barcode, product.name, product.brands, product.quantity, product.categories, now())
+        all[barcode] = CachedProduct(
+            barcode, product.name, product.brands, product.quantity, product.categories, now(), product.storageText,
+        )
         while (all.size > maxSize) all.remove(all.keys.first())
         withContext(io) { write(all.values.toList()) }
     }
@@ -75,7 +77,10 @@ class ProductLookupCache(
     @Serializable
     private class CacheFile(val products: List<CachedProduct>)
 
-    /** @property savedAt The instant of the lookup, in milliseconds from 1970-01-01T00:00:00Z. */
+    /**
+     * @property savedAt The instant of the lookup, in milliseconds from 1970-01-01T00:00:00Z.
+     * @property storageText The storage text. A product that an earlier version of the app saved has none.
+     */
     @Serializable
     private class CachedProduct(
         val barcode: String,
@@ -84,8 +89,9 @@ class ProductLookupCache(
         val quantity: String? = null,
         val categories: List<String> = emptyList(),
         val savedAt: Long,
+        val storageText: String? = null,
     ) {
-        fun product() = LookedUpProduct(name, brands, quantity, categories)
+        fun product() = LookedUpProduct(name, brands, quantity, categories, storageText)
     }
 
     private companion object {

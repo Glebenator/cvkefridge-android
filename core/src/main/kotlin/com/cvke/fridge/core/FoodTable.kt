@@ -18,6 +18,8 @@ import kotlinx.serialization.json.intOrNull
  *   have no days for it. It gives no estimate.
  * @property common True for a food that people add often. The suggestions show it first.
  * @property aliases Other names for the food, in lowercase. They give no estimate.
+ * @property tips For a storage kind, a short text of the source about how to keep the food in that kind. The food can
+ *   have no days for the kind. They give no estimate.
  */
 data class Food(
     val id: String,
@@ -29,6 +31,7 @@ data class Food(
     val usualKind: StorageKind? = null,
     val common: Boolean = false,
     val aliases: List<String> = emptyList(),
+    val tips: Map<StorageKind, String> = emptyMap(),
 )
 
 /**
@@ -54,8 +57,8 @@ data class FoodTable(val foods: List<Food>) {
     companion object {
         /**
          * Reads the format of `spec/foods.json`: an object with a `foods` array. Other top-level keys have no effect.
-         * `subtitle`, `keywords`, `usualKind`, `common`, and `aliases` can be absent. A `days` key or a `usualKind` that is
-         * not a storage kind is an error.
+         * `subtitle`, `keywords`, `usualKind`, `common`, `aliases`, and `tips` can be absent. A `days` key, a `tips` key,
+         * or a `usualKind` that is not a storage kind is an error.
          *
          * @throws IllegalArgumentException when the text is not in this format.
          */
@@ -73,6 +76,7 @@ data class FoodTable(val foods: List<Food>) {
             val usualKind = food["usualKind"]
             val common = food["common"]
             val aliases = food["aliases"]
+            val tips = food["tips"]
             return Food(
                 id = text(food["id"], "id"),
                 name = text(food["name"], "name"),
@@ -102,6 +106,13 @@ data class FoodTable(val foods: List<Food>) {
                     null, is JsonNull -> emptyList()
                     is JsonArray -> aliases.map { text(it, "alias") }
                     else -> fail("aliases is not an array")
+                },
+                tips = when (tips) {
+                    null, is JsonNull -> emptyMap()
+                    is JsonObject -> tips.entries.associate { (key, value) ->
+                        (StorageKind.fromKey(key) ?: fail("Unknown storage kind: $key")) to text(value, "tip")
+                    }
+                    else -> fail("tips is not an object")
                 },
             )
         }

@@ -17,8 +17,16 @@ import kotlinx.serialization.json.intOrNull
  * @property brands The brands as Open Food Facts gives them: names with a comma between them. Null when there are none.
  * @property quantity The quantity of the package as text, for example "400 g". Null when there is none.
  * @property categories The category tags of Open Food Facts, for example "en:sweet-spreads".
+ * @property storageText The text on the package about how to keep the product, for example "Store at -18°C". Null
+ *   when there is none. It is in the language of the device when the product has it in that language.
  */
-data class LookedUpProduct(val name: String, val brands: String?, val quantity: String?, val categories: List<String>)
+data class LookedUpProduct(
+    val name: String,
+    val brands: String?,
+    val quantity: String?,
+    val categories: List<String>,
+    val storageText: String? = null,
+)
 
 /** Why a product lookup did not give an answer. The app keeps nothing for a failed lookup. */
 enum class LookupFailure {
@@ -96,7 +104,8 @@ class OpenFoodFactsClient(private val transport: HttpTransport, private val user
         /** The URL of the lookup. It has the barcode and the names of the fields, and no other data. */
         fun url(barcode: String, language: String): String {
             val names = OpenFoodFactsJson.nameFields(language)
-            val fields = (names + listOf("brands", "quantity", "categories_tags")).joinToString(",")
+            val storage = OpenFoodFactsJson.storageTextFields(language)
+            val fields = (names + listOf("brands", "quantity", "categories_tags") + storage).joinToString(",")
             return "$BASE$barcode?fields=$fields"
         }
 
@@ -128,11 +137,18 @@ object OpenFoodFactsJson {
      * the product name in the main language of the product, the product name in English, and then the same for the
      * generic name.
      */
-    fun nameFields(language: String): List<String> {
+    fun nameFields(language: String): List<String> = listOf("product_name", "generic_name").flatMap { fieldsOf(it, language) }
+
+    /**
+     * The fields with the storage text, in the order that the app uses them: the text in the language of the device,
+     * the text in the main language of the product, and the text in English.
+     */
+    fun storageTextFields(language: String): List<String> = fieldsOf("conservation_conditions", language)
+
+    /** The [field] in the language of the device, in the main language of the product, and in English. */
+    private fun fieldsOf(field: String, language: String): List<String> {
         val code = language.lowercase().takeIf { it.length in 2..3 && it.all { char -> char in 'a'..'z' } }
-        return listOf("product_name", "generic_name").flatMap { field ->
-            listOfNotNull(code?.let { "${field}_$it" }, field, "${field}_en")
-        }.distinct()
+        return listOfNotNull(code?.let { "${field}_$it" }, field, "${field}_en").distinct()
     }
 
     /**
@@ -151,7 +167,10 @@ object OpenFoodFactsJson {
         val product = root["product"] as? JsonObject ?: return Decoded.Unreadable
         val name = nameFields(language).firstNotNullOfOrNull { text(product[it]) } ?: return Decoded.NoProduct
         val categories = (product["categories_tags"] as? JsonArray).orEmpty().mapNotNull(::text)
-        return Decoded.Product(LookedUpProduct(name, text(product["brands"]), text(product["quantity"]), categories))
+        val storageText = storageTextFields(language).firstNotNullOfOrNull { text(product[it]) }
+        return Decoded.Product(
+            LookedUpProduct(name, text(product["brands"]), text(product["quantity"]), categories, storageText),
+        )
     }
 
     /** The text of a field with no spaces at the ends, or null when it is not text or is empty. */

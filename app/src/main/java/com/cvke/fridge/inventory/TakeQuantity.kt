@@ -19,6 +19,12 @@ data class TakeRequest(val productId: String, val batchIds: List<String>, val ou
  * @property available The sum of the batches, in thousandths. The person cannot take more.
  */
 data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantity: Long, val available: Long) {
+    /**
+     * True when the batches have one item left: a quantity of 1 with no unit, or with a unit that counts items. Then
+     * there is no quantity to choose. A quantity of 1 kg, 1 l or 1 cup can be divided, so it is not one item.
+     */
+    val oneLeft: Boolean get() = available == 1_000L && (unit == null || unit in COUNTED_UNITS)
+
     /** The quantity in the [text], a problem of the text, or [TooMuch]. */
     fun check(text: String): TakeCheck = when (val typed = QuantityText.parse(text)) {
         is TypedQuantity.Error -> TakeCheck.Problem(typed)
@@ -26,6 +32,8 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
     }
 
     companion object {
+        private val COUNTED_UNITS = setOf(MeasureUnit.PCS, MeasureUnit.PACK, MeasureUnit.BOTTLE, MeasureUnit.SLICE)
+
         /** The source for the request, or null when the product or all of the batches are not there. */
         fun of(inventory: Inventory, request: TakeRequest): TakeSource? {
             val product = inventory.products.firstOrNull { it.id == request.productId } ?: return null
@@ -35,6 +43,14 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
         }
     }
 }
+
+/**
+ * The action for the request with no dialog for a quantity: when the batches have only one item left (see
+ * [TakeSource.oneLeft]), the action takes that item. Null when the person must choose a quantity, or when the batches
+ * are not in the inventory.
+ */
+fun TakeRequest.withoutDialog(inventory: Inventory): InventoryAction.Take? =
+    TakeSource.of(inventory, this)?.takeIf { it.oneLeft }?.let { InventoryAction.Take(productId, batchIds, it.available, outcome) }
 
 /** The result of [TakeSource.check]. */
 sealed interface TakeCheck {

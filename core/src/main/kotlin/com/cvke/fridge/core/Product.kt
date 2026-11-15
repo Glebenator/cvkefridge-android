@@ -50,6 +50,8 @@ enum class MeasureUnit(val key: String) {
  * @property barcode The barcode text, or null.
  * @property foodId The identifier of the food in the table of foods, or null.
  * @property note The text that the person wrote about the product, or null. The core keeps it as it is.
+ * @property storageText The text on the package about how to keep the product, or null. It comes from the product
+ *   lookup. The core keeps it as it is.
  */
 data class Product(
     val id: String,
@@ -59,4 +61,5 @@ data class Product(
     val barcode: String?,
     val foodId: String?,
     val note: String? = null,
+    val storageText: String? = null,
 )

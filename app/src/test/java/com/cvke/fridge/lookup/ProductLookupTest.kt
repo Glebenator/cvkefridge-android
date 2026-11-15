@@ -47,6 +47,10 @@ class ProductLookupTest {
         val file = File(folder.root, "lookups.json")
         cache(file).put("3017620422003", nutella)
         assertEquals(nutella, cache(file).get("3017620422003"))
+        // The storage text is in the cache also.
+        val pizza = LookedUpProduct("Pizza", null, null, listOf("en:frozen-pizzas"), "Store at -18°C.")
+        cache(file).put("4006381333931", pizza)
+        assertEquals(pizza, cache(file).get("4006381333931"))
         assertNull(cache(file).get("5449000000996"))
     }
 

@@ -13,7 +13,6 @@ import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageKind
-import com.cvke.fridge.history.HistoryContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,7 +30,7 @@ class AddAgainTest {
     private fun batch(id: String, product: String, quantity: Long, area: String, added: String) =
         ChangeBody.BatchAdded(Batch(id, product, quantity, area, date(added), ExpiryDate(date(added), ExpirySource.PRINTED)))
 
-    private val inventory = Inventory.replay(
+    private val inventoryLog =
         listOf(
             ChangeBody.StorageAreaSaved("cellar", "Cellar", StorageKind.PANTRY),
             product("milk", "Milk", MeasureUnit.L, "f-milk"),
@@ -56,8 +55,8 @@ class AddAgainTest {
             ChangeBody.StorageAreaDeleted("cellar"),
             ChangeBody.BatchUsed("s1", 400, date("2026-11-06")),
             ChangeBody.BatchUsed("m3", 1_000, date("2026-11-03")),
-        ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) },
-    )
+        ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
+    private val inventory = Inventory.replay(inventoryLog)
 
     private val foods = FoodTable(
         listOf(Food("f-milk", "Milk", null, Category.DAIRY, emptyList(), mapOf(StorageKind.FRIDGE to 7, StorageKind.FREEZER to 90), StorageKind.FRIDGE)),
@@ -85,13 +84,32 @@ class AddAgainTest {
     }
 
     @Test
-    fun theRecentFoodsAreTheProductsWithNoActiveBatchThatEndedLastFirst() {
-        val lines = HistoryContent.lines(inventory)
-        // Soup has an active batch, and salt is in no history entry.
-        assertEquals(listOf("milk", "jam", "tea"), AddAgain.recent(lines, inventory, limit = 5).map { it.id })
-        assertEquals(listOf("milk"), AddAgain.recent(lines, inventory, limit = 1).map { it.id })
+    fun theRecentFoodsAreTheProductsThatWereAddedUsedOrThrownAwayLastFirst() {
+        // Milk was used last (c21), then soup (c20), tea (c18), and jam (c16). Soup is still in the inventory. Salt
+        // has no batch.
+        val recent = AddAgain.recent(inventoryLog, inventory)
+        assertEquals(listOf("milk" to 21L, "soup" to 20L, "tea" to 18L, "jam" to 16L), recent.map { it.product.id to it.at })
+        assertEquals(listOf("milk", "soup"), AddAgain.shown(recent, emptyMap(), limit = 2).map { it.id })
         assertTrue(AddAgain.inStock(inventory, "soup"))
         assertFalse(AddAgain.inStock(inventory, "milk"))
+    }
+
+    @Test
+    fun aRemovedFoodComesBackAfterTheNextAddUseOrThrowAway() {
+        val recent = AddAgain.recent(inventoryLog, inventory)
+        // The person removed soup after its last use, and tea before its last use.
+        val hidden = mapOf("soup" to 20L, "tea" to 17L)
+        assertEquals(listOf("milk", "tea", "jam"), AddAgain.shown(recent, hidden).map { it.id })
+    }
+
+    @Test
+    fun anAddThatWasUndoneDoesNotCount() {
+        val log = listOf(
+            product("jam", "Jam", null),
+            batch("j1", "jam", 500, "fridge", "2026-11-01"),
+            ChangeBody.ChangeUndone("c1"),
+        ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
+        assertEquals(emptyList<RecentFood>(), AddAgain.recent(log, Inventory.replay(log)))
     }
 
     @Test

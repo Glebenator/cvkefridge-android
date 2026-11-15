@@ -75,11 +75,11 @@ android {
     }
 }
 
-/** Copies the table of foods of the shared specification into a folder that the build adds to the assets. */
-abstract class CopyFoodTable : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val source: RegularFileProperty
+/** Copies the tables of the shared specification into a folder that the build adds to the assets. */
+abstract class CopySpecTables : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val sources: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -88,17 +88,21 @@ abstract class CopyFoodTable : DefaultTask() {
     fun copy() {
         val target = outputDir.get().asFile
         target.listFiles()?.forEach { it.deleteRecursively() }
-        source.get().asFile.copyTo(target.resolve("foods.json"), overwrite = true)
+        sources.forEach { it.copyTo(target.resolve(it.name), overwrite = true) }
     }
 }
 
-// The app reads `spec/foods.json` as the asset `foods.json`. The file is not in Git a second time.
+// The app reads `spec/foods.json` and `spec/storage-hints.json` as the assets `foods.json` and `storage-hints.json`.
+// The files are not in Git a second time.
 androidComponents {
     onVariants { variant ->
-        val copy = tasks.register<CopyFoodTable>("copy${variant.name.replaceFirstChar(Char::uppercase)}FoodTable") {
-            source = rootProject.layout.projectDirectory.file("spec/foods.json")
+        val copy = tasks.register<CopySpecTables>("copy${variant.name.replaceFirstChar(Char::uppercase)}SpecTables") {
+            sources.from(
+                rootProject.layout.projectDirectory.file("spec/foods.json"),
+                rootProject.layout.projectDirectory.file("spec/storage-hints.json"),
+            )
         }
-        variant.sources.assets?.addGeneratedSourceDirectory(copy, CopyFoodTable::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(copy, CopySpecTables::outputDir)
     }
 }
 

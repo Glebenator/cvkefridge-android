@@ -29,6 +29,8 @@ class FoodTableVectorsTest {
         assertEquals(expect.getValue("withUsualKind"), SpecFiles.element(JsonObject(usual.mapValues { SpecFiles.element(it.value) })))
         assertEquals(expect.getValue("common"), SpecFiles.element(table.foods.count { it.common }))
         assertEquals(expect.getValue("aliases"), SpecFiles.element(table.foods.sumOf { it.aliases.size }))
+        val withTips = StorageKind.entries.associate { kind -> kind.key to table.foods.count { kind in it.tips } }
+        assertEquals(expect.getValue("withTips"), SpecFiles.element(JsonObject(withTips.mapValues { SpecFiles.element(it.value) })))
 
         val samples = expect.getValue("samples").jsonArray.map { it.jsonObject }
         assertTrue("$file has no samples", samples.isNotEmpty())
@@ -44,6 +46,7 @@ class FoodTableVectorsTest {
                 "usualKind" to food.usualKind?.key,
                 "common" to food.common,
                 "aliases" to JsonArray(food.aliases.map { SpecFiles.element(it) }),
+                "tips" to JsonObject(food.tips.entries.associate { it.key.key to SpecFiles.element(it.value) }),
             )
             assertEquals("$file, sample ${food.id}", sample, actual)
         }
@@ -62,6 +65,12 @@ class FoodTableVectorsTest {
     }
 
     @Test
+    fun aTipsKeyThatIsNotAStorageKindIsAnError() {
+        val text = "{\"foods\":[{\"id\":\"a\",\"name\":\"A\",\"category\":\"dairy\",\"days\":{},\"tips\":{\"shelf\":\"Dry.\"}}]}"
+        assertThrows(IllegalArgumentException::class.java) { FoodTable.decode(text) }
+    }
+
+    @Test
     fun subtitleAndKeywordsCanBeAbsent() {
         val text = "{\"other\":1,\"foods\":[{\"id\":\"a\",\"name\":\"A\",\"category\":\"dairy\",\"days\":{\"fridge\":3}}]}"
         val food = FoodTable.decode(text).food("a")
@@ -71,5 +80,6 @@ class FoodTableVectorsTest {
         assertNull(food.usualKind)
         assertEquals(false, food.common)
         assertEquals(emptyList<String>(), food.aliases)
+        assertEquals(emptyMap<StorageKind, String>(), food.tips)
     }
 }

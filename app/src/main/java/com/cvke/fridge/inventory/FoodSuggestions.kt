@@ -9,8 +9,13 @@ sealed interface Suggestion {
     /** A product that is in the inventory. The form then adds a batch to it. */
     data class OfProduct(val product: Product) : Suggestion
 
-    /** A food of the table of foods. The form then has an expiry estimate. */
-    data class OfFood(val food: Food) : Suggestion
+    /**
+     * A food of the table of foods. The form then has an expiry estimate.
+     *
+     * @property alias The alias of the food that agrees with the text, when the name does not. The list shows it next
+     *   to the name, so that "Cheese" for "ca" shows why: "camembert".
+     */
+    data class OfFood(val food: Food, val alias: String? = null) : Suggestion
 }
 
 /** Finds products and foods for the text in the name field, and connects a name to a food. */
@@ -29,27 +34,38 @@ object FoodSuggestions {
     private fun words(text: String): List<String> = text.lowercase().split(notWord).filter { it.isNotEmpty() }
 
     /**
-     * How well the [text] agrees with a name, its aliases, and its keywords. A smaller number is better, and null is no
-     * agreement:
+     * How well a text agrees with a food or a product.
+     *
+     * @property rank A smaller number is better.
+     * @property alias The alias that agrees, when the name does not.
+     */
+    private data class Match(val rank: Int, val alias: String? = null)
+
+    /**
+     * How well the [text] agrees with a name, its aliases, and its keywords, or null for no agreement. The name comes
+     * before an alias, because the list shows the name:
      * 0. the name or an alias is the text;
-     * 1. the name or an alias starts with the text;
-     * 2. a word of the name or of an alias starts with the text;
-     * 3. a keyword starts with the text;
-     * 4. a word of the name, of an alias, or of a keyword is the text, or starts with it, with one letter that is wrong,
+     * 1. the name starts with the text;
+     * 2. an alias starts with the text;
+     * 3. a word of the name starts with the text;
+     * 4. a word of an alias starts with the text;
+     * 5. a keyword starts with the text;
+     * 6. a word of the name, of an alias, or of a keyword is the text, or starts with it, with one letter that is wrong,
      *    added, missing, or in the wrong order. Only for a text of 4 or more characters.
      */
-    private fun rank(text: String, name: String, aliases: List<String>, keywords: List<String>): Int? {
-        val names = listOf(name.lowercase()) + aliases
-        val nameWords = names.flatMap(::words)
-        return when {
-            names.any { it == text } -> 0
-            names.any { it.startsWith(text) } -> 1
-            nameWords.any { it.startsWith(text) } -> 2
-            keywords.any { it.lowercase().startsWith(text) } -> 3
-            text.length >= MIN_TYPO_LENGTH && ' ' !in text &&
-                (nameWords + keywords.flatMap(::words)).any { closeTo(text, it) } -> 4
-            else -> null
-        }
+    private fun rank(text: String, name: String, aliases: List<String>, keywords: List<String>): Match? {
+        val lowName = name.lowercase()
+        val nameWords = words(lowName)
+        if (lowName == text) return Match(0)
+        aliases.firstOrNull { it == text }?.let { return Match(0, it) }
+        if (lowName.startsWith(text)) return Match(1)
+        aliases.firstOrNull { it.startsWith(text) }?.let { return Match(2, it) }
+        if (nameWords.any { it.startsWith(text) }) return Match(3)
+        aliases.firstOrNull { alias -> words(alias).any { it.startsWith(text) } }?.let { return Match(4, it) }
+        if (keywords.any { it.lowercase().startsWith(text) }) return Match(5)
+        if (text.length < MIN_TYPO_LENGTH || ' ' in text) return null
+        if ((nameWords + keywords.flatMap(::words)).any { closeTo(text, it) }) return Match(6)
+        return aliases.firstOrNull { alias -> words(alias).any { closeTo(text, it) } }?.let { Match(6, it) }
     }
 
     /** True when the [word], or its start, has one change from the [text]. */
@@ -83,7 +99,7 @@ object FoodSuggestions {
         if (text.length < 2) return emptyList()
 
         val foundProducts = products
-            .mapNotNull { product -> rank(text, product.name, emptyList(), emptyList())?.let { it to product } }
+            .mapNotNull { product -> rank(text, product.name, emptyList(), emptyList())?.let { it.rank to product } }
             .sortedWith(
                 compareBy<Pair<Int, Product>> { it.first }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }
@@ -98,7 +114,7 @@ object FoodSuggestions {
         val foundFoods = foods.foods
             .filter { it.id !in taken }
             .mapNotNull { food -> rank(text, food.name, food.aliases, food.keywords)?.let { it to food } }
-            .sortedWith(compareBy({ it.first }, { it.second.id !in known }, { !it.second.common }))
+            .sortedWith(compareBy({ it.first.rank }, { it.second.id !in known }, { !it.second.common }))
             .filter { (_, food) ->
                 val key = food.name.lowercase()
                 val count = perName.getOrDefault(key, 0)
@@ -106,7 +122,7 @@ object FoodSuggestions {
                 count < MAX_SAME_NAME
             }
             .take(limit - foundProducts.size)
-            .map { Suggestion.OfFood(it.second) }
+            .map { (match, food) -> Suggestion.OfFood(food, match.alias) }
         return foundProducts + foundFoods
     }
 

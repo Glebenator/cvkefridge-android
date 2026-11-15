@@ -78,6 +78,7 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.TakeRequest
+import com.cvke.fridge.inventory.withoutDialog
 import com.cvke.fridge.ui.theme.Size
 
 /**
@@ -129,7 +130,12 @@ fun MyFridgeScreen(
             outcome == null -> onPerform(InventoryAction.DeleteBatches(row.productId, row.batchIds))
             action == CardAction.USE_OLDEST || action == CardAction.THROW_AWAY_OLDEST ->
                 onPerform(InventoryAction.Take(row.productId, row.batchIds, row.firstQuantity, outcome))
-            else -> taking = TakeRequest(row.productId, row.batchIds, outcome)
+            else -> {
+                // With one item left, there is no quantity to choose.
+                val request = TakeRequest(row.productId, row.batchIds, outcome)
+                val take = inventory?.let { request.withoutDialog(it) }
+                if (take != null) onPerform(take) else taking = request
+            }
         }
     }
 

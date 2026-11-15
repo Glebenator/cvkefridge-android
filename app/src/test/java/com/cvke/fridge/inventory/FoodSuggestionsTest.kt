@@ -33,6 +33,19 @@ class FoodSuggestionsTest {
     }
 
     @Test
+    fun aNameComesBeforeAnAliasAndTheSuggestionShowsTheAlias() {
+        // "Cabbage" starts with "ca". "Cheese" only has the alias "camembert", so it comes after the names.
+        val found = FoodSuggestions.find("ca", emptyList(), table).filterIsInstance<Suggestion.OfFood>()
+        assertTrue(found.map { it.food.name }.take(3).all { it.startsWith("Ca") })
+        assertTrue(found.all { it.alias == null })
+
+        val camembert = FoodSuggestions.find("camem", emptyList(), table).first() as Suggestion.OfFood
+        assertEquals("fk-7" to "camembert", camembert.food.id to camembert.alias)
+        // A name that agrees shows no alias.
+        assertEquals(null, (FoodSuggestions.find("chee", emptyList(), table).first() as Suggestion.OfFood).alias)
+    }
+
+    @Test
     fun aCommonFoodComesBeforeTheOtherFoodsAndOnlyTwoFoodsHaveTheSameName() {
         // Plain milk, not evaporated milk.
         assertEquals("fk-27", ids("milk").first())

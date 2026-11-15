@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
                     changeLog,
                     app.phoneId,
                     app::readFoodTable,
+                    app::readStorageHints,
                     ::today,
                     app.productLookup,
                     app.reminders,
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
                     app.photoEncoder,
                     app.cameraCaptures,
                     app.appearance,
+                    app.recent,
                 )
             }
         }

@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -54,14 +55,18 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.ExpiryChoice
@@ -106,6 +111,8 @@ import java.util.UUID
  * @param formPhotos The photos that the app makes for the add forms, by the token of the form.
  * @param onPerform Saves the action. It also gets the photo of the form, or null.
  * @param onSaved The changes are in the change log. It gets true for "Save and scan next".
+ * @param recentHidden The products that the person removed from the recent foods, by identifier.
+ * @param onHideRecent Removes a product from the recent foods.
  */
 @Composable
 fun AddFoodScreen(
@@ -123,6 +130,8 @@ fun AddFoodScreen(
     onDiscardPhoto: (PreparedPhoto) -> Unit,
     onPerform: (InventoryAction, String, PreparedPhoto?) -> Unit,
     onFormWriteRead: (String) -> Unit,
+    recentHidden: Map<String, Long>,
+    onHideRecent: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
     onScan: () -> Unit,
     onTryAgain: () -> Unit,
@@ -260,12 +269,12 @@ fun AddFoodScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                 singleLine = true,
             )
-            // An empty name field shows the food that the person had before and has none of now. A form after a scan
+            // An empty name field shows the foods that the person added, used, or threw away last. A form after a scan
             // has its own name, so it does not show them.
             val recent = scan == null && form.name.isBlank()
-            val suggestions = remember(form.name, form.foodId, products, ready.foods, ready.history, recent) {
+            val suggestions = remember(form.name, form.foodId, products, ready.foods, ready.recent, recentHidden, recent) {
                 if (recent) {
-                    AddAgain.recent(ready.history.lines, ready.inventory).map(Suggestion::OfProduct)
+                    AddAgain.shown(ready.recent, recentHidden).map(Suggestion::OfProduct)
                 } else {
                     form.suggestions(products, ready.foods)
                 }
@@ -282,10 +291,12 @@ fun AddFoodScreen(
                     modifier = Modifier.bringIntoViewRequester(suggestionsView),
                     inStock = inStock,
                     title = if (recent) stringResource(R.string.suggestions_recent) else null,
+                    onRemove = if (recent) onHideRecent else null,
                     onSelect = { suggestion ->
                         val selected = form.withSuggestion(suggestion, ready.foods, areas)
-                        // A product that the person had before gets its storage area and its usual quantity.
-                        val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { it.id !in inStock }
+                        // A product that the person had before, and each recent food, gets its storage area and its
+                        // usual quantity.
+                        val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { recent || it.id !in inStock }
                         form = if (product == null) selected else selected.again(AddAgain.values(ready.inventory, product.id), separator)
                     },
                 )
@@ -331,6 +342,7 @@ fun AddFoodScreen(
                 onManageAreas = onManageAreas,
                 error = form.checked && area == null,
             )
+            form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
             ExpiryField(
                 input = form.expiry,
                 expiry = ExpiryChoice.expiry(form.expiry, suggested),
@@ -438,10 +450,12 @@ fun StorageAreaField(
 
 /**
  * The suggestions below the name field. A product in the inventory says so, and a product that the person had before
- * says that also. A food of the table shows the text that tells it from the other foods with the same name. The list
- * of recent foods has a [title].
+ * says that also. A food of the table shows the text that tells it from the other foods with the same name. A food
+ * that agrees with the text by an alias shows that alias after its name, in a quieter colour: "Cheese · Camembert".
+ * The list of recent foods has a [title], and each of its products has a button that removes it from the list.
  *
  * @param inStock The products with an active batch.
+ * @param onRemove Removes a product from the list of recent foods, or null for a list that is not the recent foods.
  */
 @Composable
 private fun Suggestions(
@@ -450,6 +464,7 @@ private fun Suggestions(
     title: String?,
     onSelect: (Suggestion) -> Unit,
     modifier: Modifier = Modifier,
+    onRemove: ((productId: String) -> Unit)? = null,
 ) {
     OutlinedCard(modifier.fillMaxWidth().testTag("suggestions")) {
         Column {
@@ -471,10 +486,30 @@ private fun Suggestions(
                     )
                     is Suggestion.OfFood -> Triple(suggestion.food.name, suggestion.food.subtitle, "suggestion_food_${suggestion.food.id}")
                 }
+                val alias = (suggestion as? Suggestion.OfFood)?.alias
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                val headline = remember(name, alias, muted) {
+                    buildAnnotatedString {
+                        append(name)
+                        if (alias != null) {
+                            withStyle(SpanStyle(color = muted)) { append(" · " + alias.replaceFirstChar { it.titlecase() }) }
+                        }
+                    }
+                }
                 ListItem(
-                    headlineContent = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = { Text(headline, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.clickable { onSelect(suggestion) }.testTag(tag),
                     supportingContent = detail?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+                    trailingContent = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { onRemove != null }?.let { product ->
+                        {
+                            IconButton({ onRemove?.invoke(product.id) }, Modifier.testTag("recent_remove_${product.id}")) {
+                                Icon(
+                                    painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.recent_remove, product.name),
+                                )
+                            }
+                        }
+                    },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
@@ -529,6 +564,8 @@ private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
             form.startAreaId,
             form.note,
             form.noteEdited,
+            form.hintKind?.key,
+            form.storageText,
         )
     },
     restore = { saved ->
@@ -547,6 +584,8 @@ private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
             startAreaId = saved[11] as String,
             note = saved[12] as String,
             noteEdited = saved[13] as Boolean,
+            hintKind = (saved[14] as String?)?.let(StorageKind::fromKey),
+            storageText = saved[15] as String?,
         )
     },
 )

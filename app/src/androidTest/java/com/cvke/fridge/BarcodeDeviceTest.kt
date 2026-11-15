@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.MeasureUnit
@@ -87,6 +88,31 @@ class BarcodeDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun aFrozenProductGetsTheFreezerFromItsStorageHintAndKeepsItsStorageText() {
+        FakeServer.answer = { HttpResponse(200, FROZEN_PIZZA) }
+        start(emptyList())
+        openScanner()
+        typeBarcode("4006381333931")
+
+        // The name has no food of the table of foods. The storage text of the package gives the freezer.
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("field_name").assertTextContains("Dr. Oetker Ristorante Mozzarella")
+        rule.onNodeWithTag("field_storage_area").performScrollTo().assertTextContains("Freezer")
+        assertTrue(FakeServer.requests.single().first.contains(",conservation_conditions"))
+        // The storage tips show the text of the package, with the words that say where it comes from. The name has
+        // no food of the table, so there is no general advice.
+        rule.onNodeWithTag("storage_advice_package").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(STORAGE_TEXT).assertIsDisplayed()
+        rule.onNodeWithText("From the package").assertIsDisplayed()
+        rule.onNodeWithTag("storage_advice_general").assertDoesNotExist()
+        rule.onNodeWithTag("save").performClick()
+
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals("freezer", inventory().batches.single().storageAreaId)
+        assertEquals(STORAGE_TEXT, inventory().products.single().storageText)
+    }
+
+    @Test
     fun aBarcodeThatOpenFoodFactsDoesNotHaveKeepsTheBarcodeAndAsksForTheName() {
         FakeServer.answer = { HttpResponse(404, """{"code":"4099999999996","status":0,"status_verbose":"product not found"}""") }
         start(emptyList())
@@ -141,6 +167,11 @@ class BarcodeDeviceTest : DeviceTest() {
 
     private companion object {
         /** The answer of Open Food Facts for the barcode 3017620422003 on 12 November 2026. */
+        const val STORAGE_TEXT = "Bei -18 °C mindestens haltbar bis: siehe Seitenlasche."
+
+        /** A frozen pizza in the form of an answer of Open Food Facts. It is not a real answer. */
+        const val FROZEN_PIZZA = """{"code":"4006381333931","product":{"brands":"Dr. Oetker","categories_tags":["en:frozen-foods","en:meals","en:pizzas-pies-and-quiches","en:pizzas","en:frozen-pizzas-and-pies","en:frozen-pizzas"],"conservation_conditions":"$STORAGE_TEXT","product_name":"Ristorante Mozzarella","quantity":"355 g"},"status":1,"status_verbose":"product found"}"""
+
         const val NUTELLA = """{"code":"3017620422003","product":{"brands":"Ferrero, Nutella","categories_tags":["en:breakfasts","en:spreads","en:sweet-spreads","fr:pates-a-tartiner","en:hazelnut-spreads","en:confectionary-based-spreads","fr:Nutella"],"generic_name":"Hazelnut And Cocoa Spread","product_name":"Nutella","product_name_en":"Nutella","quantity":"400 g e"},"status":1,"status_verbose":"product found"}"""
     }
 }

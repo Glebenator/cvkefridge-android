@@ -91,6 +91,11 @@ class InventoryChangesDeviceTest : DeviceTest() {
         waitFor(hasTestTag("suggestion_food_fk-1"))
         rule.onNodeWithTag("suggestion_food_fk-1").performScrollTo().performClick()
         rule.onNodeWithTag("field_storage_area").assertTextContains("Fridge")
+        // The storage tips have the general advice of the table of foods for butter, and no text of a package.
+        rule.onNodeWithTag("storage_advice_general").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("General advice for Butter").assertIsDisplayed()
+        rule.onNodeWithTag("storage_advice_fridge").assertTextContains("About 1 month.", substring = true)
+        rule.onNodeWithTag("storage_advice_package").assertDoesNotExist()
         rule.onNodeWithTag("save").performClick()
         waitUntilGone(hasTestTag("add_food_screen"))
 

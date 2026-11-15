@@ -23,7 +23,11 @@ enum class NameError { EMPTY, TOO_LONG, IN_USE }
  * @property quantity The text of the quantity field.
  * @property areaKept True when a food does not change the storage area: the person selected it, or it is the storage
  *   area of the newest batch of the product.
- * @property startAreaId The storage area of the form when the food has no usual storage kind.
+ * @property startAreaId The storage area of the form when the scan has no storage hint and the food has no usual
+ *   storage kind.
+ * @property hintKind The storage kind of the storage hint of the scan, or null. It comes before the usual storage
+ *   kind of the food, because it is about the scanned product.
+ * @property storageText The storage text of the scan, or null. The person cannot change it. The product gets it.
  * @property checked True after the person selected "Save" one time. The form then shows the problem of each field.
  * @property barcode The barcode of a scan, or null. The form shows it but does not let the person change it.
  * @property note The text of the note field. A product that the person selected from the suggestions, or with "Add
@@ -40,11 +44,13 @@ data class AddFoodForm(
     val storageAreaId: String = StorageArea.fridge.id,
     val areaKept: Boolean = false,
     val startAreaId: String = storageAreaId,
+    val hintKind: StorageKind? = null,
     val expiry: ExpiryInput = ExpiryInput.Suggested,
     val checked: Boolean = false,
     val barcode: String? = null,
     val note: String = "",
     val noteEdited: Boolean = false,
+    val storageText: String? = null,
 ) {
     /** The product in the inventory with this name. The form then adds a batch to it, and makes no second product. */
     fun product(products: List<Product>): Product? {
@@ -90,14 +96,22 @@ data class AddFoodForm(
         if (foodId == before.foodId) this else withUsualArea(foods, areas)
 
     /**
-     * The form with the storage area for its food: an area of the usual storage kind of the food ([areaOfKind]). With
-     * no such area, or no usual storage kind, it is the start area. When [areaKept] is true, the form does not change.
+     * The form with the storage area for its scan and its food: an area of the storage kind of the storage hint, or
+     * of the usual storage kind of the food when the scan has no hint ([areaOfKind]). With no such area, or no kind,
+     * it is the start area. When [areaKept] is true, the form does not change.
      */
     fun withUsualArea(foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
         if (areaKept) return this
-        val kind = foodId?.let(foods::food)?.usualKind
+        val kind = hintKind ?: foodId?.let(foods::food)?.usualKind
         return copy(storageAreaId = kind?.let { areaOfKind(it, startAreaId, areas) } ?: startAreaId)
     }
+
+    /**
+     * The storage tips for the form: the storage text of the scan, or of the product in the inventory with this name,
+     * and the general advice for the food of the form. It is null when there is nothing to show.
+     */
+    fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? =
+        StorageAdvices.of(storageText ?: product(products)?.storageText, food(products, foods))
 
     /** The form after the person typed in the note field. */
     fun withNote(text: String): AddFoodForm = copy(note = text, noteEdited = true)
@@ -151,6 +165,7 @@ data class AddFoodForm(
             expiry = ExpiryChoice.expiry(expiry, estimate(products, areas, foods, today)),
             barcode = barcode,
             note = Notes.clean(note),
+            storageText = storageText,
         )
     }
 
@@ -190,7 +205,9 @@ data class AddFoodForm(
                 quantity = pack?.let { QuantityText.format(it, decimalSeparator) } ?: DEFAULT_QUANTITY,
                 unit = if (pack != null) unit else MeasureUnit.PCS,
                 storageAreaId = storageAreaId,
+                hintKind = scan.storageKind?.let(StorageKind::fromKey),
                 barcode = scan.barcode,
+                storageText = scan.storageText,
             )
         }
 

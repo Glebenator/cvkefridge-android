@@ -23,6 +23,7 @@ sealed interface InventoryAction {
      *
      * @property quantity In thousandths.
      * @property barcode The barcode of a scan, or null. See [InventoryActions.plan] for the product that gets it.
+     * @property storageText The storage text of a scan, or null.
      */
     data class AddFood(
         val productId: String?,
@@ -35,6 +36,7 @@ sealed interface InventoryAction {
         val expiry: ExpiryDate?,
         val barcode: String? = null,
         val note: String? = null,
+        val storageText: String? = null,
     ) : InventoryAction
 
     /** Replaces the values of a product. */
@@ -188,13 +190,16 @@ object InventoryActions {
             inventory.products.none { it.id != productId && it.barcode?.let(Barcodes::normalize) == code }
         }
         val existing = action.productId?.let { id -> inventory.products.firstOrNull { it.id == id } }
-        // A product in the inventory gets the barcode when it has none, and the note when the action has one.
+        // A product in the inventory gets the barcode when it has none, and the note and the storage text when the
+        // action has them.
         val changed = existing?.copy(
             barcode = existing.barcode ?: barcode,
             note = action.note ?: existing.note,
+            storageText = action.storageText ?: existing.storageText,
         )
         val saved = when {
-            action.productId == null -> Product(productId, action.name, action.category, action.unit, barcode, action.foodId, action.note)
+            action.productId == null ->
+                Product(productId, action.name, action.category, action.unit, barcode, action.foodId, action.note, action.storageText)
             changed != existing -> changed
             else -> null
         }

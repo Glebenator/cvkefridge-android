@@ -60,6 +60,7 @@ fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit
     val photoImports by viewModel.photoImports.collectAsStateWithLifecycle()
     val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     NoticeSnackbar(notice, snackbar, onAction = viewModel::noticeAction, onShown = viewModel::noticeShown)
 
@@ -138,6 +139,8 @@ fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit
                     onDiscardPhoto = viewModel::discardFormPhoto,
                     onPerform = { action, token, photo -> viewModel.perform(action, token, photo) },
                     onFormWriteRead = viewModel::formWriteRead,
+                    recentHidden = recentHidden,
+                    onHideRecent = viewModel::hideRecent,
                     onManageAreas = { open(Screen.StorageAreas) },
                     onScan = {
                         // The scanner takes the place of the empty form.

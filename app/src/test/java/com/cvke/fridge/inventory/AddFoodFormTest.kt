@@ -192,6 +192,47 @@ class AddFoodFormTest {
     }
 
     @Test
+    fun theStorageHintOfAScanComesBeforeTheUsualStorageKindOfTheFood() {
+        // The name gives peanut butter, which is usually in the pantry. The scan says that this product is frozen.
+        val scan = Scanned("1", ScanSource.FOUND, "Peanut butter ice", "other", "f-peanut", storageKind = "freezer")
+        val form = AddFoodForm.scanned(scan, "fridge", '.').withUsualArea(foods, areas)
+        assertEquals("freezer", form.storageAreaId)
+        // The hint stays when the person changes the name, and when the name has no food.
+        assertEquals("freezer", form.withName("Butter", foods, areas).storageAreaId)
+        assertEquals("freezer", form.withName("Bread", foods, areas).storageAreaId)
+        // An area that the person selected stays.
+        assertEquals("pantry-1", form.withArea("pantry-1").withName("Butter", foods, areas).storageAreaId)
+        // A hint for a kind with no storage area keeps the start area.
+        val noPantry = listOf(StorageArea.fridge, StorageArea.freezer)
+        val pantryScan = Scanned("2", ScanSource.FOUND, "Cereal", storageKind = "pantry")
+        assertEquals("freezer", AddFoodForm.scanned(pantryScan, "freezer", '.').withUsualArea(foods, noPantry).storageAreaId)
+        // The next form has no hint.
+        assertNull(form.next().hintKind)
+    }
+
+    @Test
+    fun theStorageTextOfAScanGoesIntoTheActionAndTheFormHasTheStorageTips() {
+        val scan = Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter", storageText = "Keep at max. 7°C.")
+        val form = AddFoodForm.scanned(scan, "fridge", '.')
+        assertEquals("Keep at max. 7°C.", form.action(products, areas, foods, today)?.storageText)
+        val advice = checkNotNull(form.storageAdvice(products, foods))
+        assertEquals("Keep at max. 7°C.", advice.packageText)
+        assertEquals("Butter", advice.general?.foodName)
+        assertEquals(listOf(StorageKind.FRIDGE, StorageKind.FREEZER), advice.general?.kinds?.map { it.kind })
+
+        // A typed name of a food of the table has the general advice only. A name with no food has no tips.
+        val typed = AddFoodForm().withName("Butter", foods, areas)
+        assertNull(typed.storageAdvice(products, foods)?.packageText)
+        assertEquals("Butter", typed.storageAdvice(products, foods)?.general?.foodName)
+        assertNull(AddFoodForm().withName("Mystery", foods, areas).storageAdvice(products, foods))
+        // The form shows the storage text of a product in the inventory with the name.
+        val saved = milk.copy(storageText = "Store cold.")
+        assertEquals("Store cold.", AddFoodForm().withName("Whole milk", foods, areas).storageAdvice(listOf(saved), foods)?.packageText)
+        // The next form has no storage text.
+        assertNull(form.next().storageText)
+    }
+
+    @Test
     fun aScanFillsInTheFormAndTheBarcodeGoesIntoTheAction() {
         val scan = Scanned("3017620422003", ScanSource.FOUND, "Nutella", "condiment", null, 400_000, "g")
         val form = AddFoodForm.scanned(scan, "pantry-1", ',')

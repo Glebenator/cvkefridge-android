@@ -15,8 +15,8 @@ import kotlinx.serialization.json.put
  * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/ChangeCodec.swift` must read the same JSON. The two apps do
  * not need to write the same bytes.
  *
- * A key with the value null must be in the JSON. The exception is the `note` of a product: changes from before the
- * note have no `note` key, and a missing `note` is null. A batch and a `batchEdited` body have `expiryDate` and
+ * A key with the value null must be in the JSON. The exceptions are the `note` and the `storageText` of a product:
+ * changes from before these values do not have the keys, and a missing key is null. A batch and a `batchEdited` body have `expiryDate` and
  * `expirySource`: both are null, or both have a value.
  */
 object ChangeCodec {
@@ -74,6 +74,7 @@ object ChangeCodec {
         barcode = product.textOrNull("barcode"),
         foodId = product.textOrNull("foodId"),
         note = if ("note" in product) product.textOrNull("note") else null,
+        storageText = if ("storageText" in product) product.textOrNull("storageText") else null,
     )
 
     private fun decodeBatch(batch: JsonObject) = Batch(
@@ -97,6 +98,7 @@ object ChangeCodec {
                     put("barcode", body.product.barcode)
                     put("foodId", body.product.foodId)
                     put("note", body.product.note)
+                    put("storageText", body.product.storageText)
                 })
             }
             is ChangeBody.ProductDeleted -> {

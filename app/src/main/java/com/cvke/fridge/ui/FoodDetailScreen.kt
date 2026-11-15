@@ -70,8 +70,10 @@ import com.cvke.fridge.history.DayName
 import com.cvke.fridge.history.HistoryContent
 import com.cvke.fridge.history.HistoryLine
 import com.cvke.fridge.inventory.InventoryAction
+import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.LaterExpiry
 import com.cvke.fridge.inventory.TakeRequest
+import com.cvke.fridge.inventory.withoutDialog
 import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.IconTile
@@ -89,7 +91,8 @@ import com.cvke.fridge.ui.theme.Size
  * "Used" and "Thrown away" are two buttons with space between them, below the product. They take from the oldest
  * batch first. The menu of a batch has the same two actions for that batch, "Edit", and "Delete batch". "Delete food"
  * is only in the menu of the top app bar, because a delete is for a mistake. The person can undo each of these
- * actions from the snackbar.
+ * actions from the snackbar. With only one item left, "Used" and "Thrown away" record it with no dialog for a
+ * quantity.
  *
  * Below the batches, the history of the food shows what was used and what was thrown away, the newest first, with the
  * totals. It shows the first entries, and "Show all" shows the others.
@@ -133,6 +136,9 @@ fun FoodDetailScreen(
         ready?.let { FoodDetail.of(it.inventory, screen.productId, it.today) }
     }
     if (ready != null && detail == null) LaunchedEffect(Unit) { onBack() }
+    val storageAdvice = remember(detail?.product, ready?.foods) {
+        detail?.product?.let { product -> StorageAdvices.of(product.storageText, product.foodId?.let { ready?.foods?.food(it) }) }
+    }
 
     // The history of the product, the newest first. The history of the app is calculated off the main thread.
     val history = remember(ready?.history, screen.productId) {
@@ -146,6 +152,11 @@ fun FoodDetailScreen(
 
     var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
     taking?.let { request -> if (ready != null) TakeDialog(request, ready.inventory, onPerform, onDismiss = { taking = null }) }
+    // With one item left, there is no quantity to choose, so the dialog does not open.
+    fun take(request: TakeRequest) {
+        val action = ready?.inventory?.let { request.withoutDialog(it) }
+        if (action != null) onPerform(action) else taking = request
+    }
 
     SubScreen(
         title = stringResource(R.string.food_title),
@@ -203,8 +214,8 @@ fun FoodDetailScreen(
                 } else {
                     item(key = "take") {
                         TakeButtons(
-                            onUsed = { taking = TakeRequest(screen.productId, allBatches, Outcome.USED) },
-                            onThrownAway = { taking = TakeRequest(screen.productId, allBatches, Outcome.THROWN_AWAY) },
+                            onUsed = { take(TakeRequest(screen.productId, allBatches, Outcome.USED)) },
+                            onThrownAway = { take(TakeRequest(screen.productId, allBatches, Outcome.THROWN_AWAY)) },
                         )
                     }
                     item(key = "batches") {
@@ -222,7 +233,7 @@ fun FoodDetailScreen(
                             // The first batch is the one that a use takes from.
                             useFirst = detail.batches.size > 1 && batch.id == detail.batches.first().id,
                             onEdit = { onEditBatch(batch.id) },
-                            onTake = { taking = TakeRequest(screen.productId, listOf(batch.id), it) },
+                            onTake = { take(TakeRequest(screen.productId, listOf(batch.id), it)) },
                             onDelete = { onPerform(InventoryAction.DeleteBatches(screen.productId, listOf(batch.id))) },
                             today = today,
                             onMoveExpiry = { onPerform(InventoryAction.MoveExpiry(batch.id, it)) },
@@ -235,6 +246,10 @@ fun FoodDetailScreen(
                             Text(stringResource(R.string.food_add_batch))
                         }
                     }
+                }
+                // The storage tips are below the batches, so that "Used" and "Thrown away" stay near the top.
+                storageAdvice?.let { advice ->
+                    item(key = "storage_advice") { StorageAdviceCard(advice, Modifier.padding(top = 8.dp)) }
                 }
                 if (history.isNotEmpty()) {
                     item(key = "history") { FoodHistoryHeader(history, Modifier.padding(top = 16.dp)) }

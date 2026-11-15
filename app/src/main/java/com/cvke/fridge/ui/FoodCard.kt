@@ -74,7 +74,8 @@ enum class CardAction {
  * 8.2). A swipe to the end records the oldest batch as used. A swipe to the start records it as thrown away. The
  * two directions have different colours, icons, and words, and the person can undo each one. The menu of the card has
  * the same two actions with a quantity, for people who do not swipe, and screen readers have them as actions of the
- * card. "Delete" is only in the menu, below a line, because it is for a mistake.
+ * card. With only one item left, the menu records it with no dialog for a quantity. "Delete" is only in the menu,
+ * below a line, because it is for a mistake.
  */
 @Composable
 fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (CardAction) -> Unit, modifier: Modifier = Modifier) {
@@ -183,7 +184,10 @@ private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Co
     }
 }
 
-/** The menu of a card: "Used" and "Thrown away" open the dialog for a quantity, and "Delete" is below a line. */
+/**
+ * The menu of a card: "Used" and "Thrown away" open the dialog for a quantity (with one item left, they record it with
+ * no dialog), and "Delete" is below a line.
+ */
 @Composable
 private fun CardMenu(row: FoodRow, onAction: (CardAction) -> Unit) {
     var open by remember { mutableStateOf(false) }

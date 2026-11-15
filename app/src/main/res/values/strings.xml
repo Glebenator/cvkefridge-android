@@ -198,6 +198,8 @@
     <string name="suggestion_had_before">You had this before</string>
     <!-- Above the suggestions of an empty name field: the foods that the person had before. -->
     <string name="suggestions_recent">Recent</string>
+    <!-- For screen readers: the button that removes a food from the recent foods. %1$s is the name of the food. -->
+    <string name="recent_remove">Remove %1$s from Recent</string>
     <!-- The last item in the list of the storage areas of a form. -->
     <string name="storage_areas_manage">Manage storage areas</string>
     <string name="error_storage_area">Select a storage area.</string>
@@ -293,6 +295,33 @@
     <string name="field_note_placeholder">For example: opened on Sunday</string>
     <string name="food_note">Note</string>
     <string name="food_add_note">Add a note</string>
+    <!-- The card with the storage tips of a food, on the add form and on the screen of the food. -->
+    <string name="storage_advice_title">Storage tips</string>
+    <!-- The text below has a check mark. It is the text on the package of this product. -->
+    <string name="storage_advice_package">From the package</string>
+    <string name="storage_advice_package_source">This text is about this product. It comes from Open Food Facts.</string>
+    <!-- %1$s is the name of a food of the table of foods, for example "Bananas". -->
+    <string name="storage_advice_general">General advice for %1$s</string>
+    <!-- %1$s is a storage kind: Pantry, Fridge, or Freezer. -->
+    <string name="storage_advice_usual">Usual place: %1$s</string>
+    <string name="storage_advice_general_source">This advice is about the food in general, not about this product. It comes from the USDA FoodKeeper data.</string>
+    <!-- The time that a food keeps in a storage kind. It is an estimate. -->
+    <plurals name="keep_time_days">
+        <item quantity="one">About %d day.</item>
+        <item quantity="other">About %d days.</item>
+    </plurals>
+    <plurals name="keep_time_weeks">
+        <item quantity="one">About %d week.</item>
+        <item quantity="other">About %d weeks.</item>
+    </plurals>
+    <plurals name="keep_time_months">
+        <item quantity="one">About %d month.</item>
+        <item quantity="other">About %d months.</item>
+    </plurals>
+    <plurals name="keep_time_years">
+        <item quantity="one">About %d year.</item>
+        <item quantity="other">About %d years.</item>
+    </plurals>
     <string name="food_edit_note">Edit the note</string>
     <string name="edit_food_unit_note">The unit is the unit of all batches of this food.</string>
     <string name="field_date_added">Date added</string>

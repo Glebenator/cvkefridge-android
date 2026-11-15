@@ -5,6 +5,7 @@ import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.core.StorageKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -36,8 +37,18 @@ class ProductMappingTest {
         ),
     )
 
-    private fun product(name: String, brands: String? = null, quantity: String? = null, categories: List<String> = emptyList()) =
-        LookedUpProduct(name, brands, quantity, categories)
+    private val hints = StorageHints(
+        afterOpening = listOf("after opening"),
+        tags = mapOf(StorageKind.FREEZER to setOf("en:frozen-pizzas"), StorageKind.FRIDGE to setOf("en:yogurts")),
+    )
+
+    private fun product(
+        name: String,
+        brands: String? = null,
+        quantity: String? = null,
+        categories: List<String> = emptyList(),
+        storageText: String? = null,
+    ) = LookedUpProduct(name, brands, quantity, categories, storageText)
 
     @Test
     fun theNameHasTheBrandOnlyWhenTheNameDoesNotHaveIt() {
@@ -151,16 +162,33 @@ class ProductMappingTest {
     fun aFoundProductGivesTheValuesOfTheForm() {
         assertEquals(
             Scanned("3017620422003", ScanSource.FOUND, "Nutella", "condiment", null, 400_000, "g"),
-            ScannedFoods.found("3017620422003", product("Nutella", "Ferrero, Nutella", "400 g e", listOf("en:spreads")), foods),
+            ScannedFoods.found("3017620422003", product("Nutella", "Ferrero, Nutella", "400 g e", listOf("en:spreads")), foods, hints),
         )
         val messy = product("GREEK  STYLE\tYOGURT\n", " ,  BIO&amp;GUT  , Hofmolkerei", "6 x 150 g", listOf("en:dairies", "en:yogurts", "en:beverages"))
         assertEquals(
-            Scanned("4006381333931", ScanSource.FOUND, "Bio&Gut Greek Style Yogurt", "dairy", "fk-33", null, null),
-            ScannedFoods.found("4006381333931", messy, foods),
+            Scanned("4006381333931", ScanSource.FOUND, "Bio&Gut Greek Style Yogurt", "dairy", "fk-33", null, null, "fridge"),
+            ScannedFoods.found("4006381333931", messy, foods, hints),
         )
         // With no tags, the food gives the category.
-        assertEquals("dairy", ScannedFoods.found("1", product("Whole milk"), foods).category)
-        assertNull(ScannedFoods.found("1", product("Mystery snack"), foods).category)
+        assertEquals("dairy", ScannedFoods.found("1", product("Whole milk"), foods, hints).category)
+        assertNull(ScannedFoods.found("1", product("Mystery snack"), foods, hints).category)
+    }
+
+    @Test
+    fun aFoundProductGetsTheStorageKindOfItsStorageHint() {
+        fun kind(product: LookedUpProduct) = ScannedFoods.found("1", product, foods, hints).storageKind
+        // The name has no food of the table. The tags give the freezer.
+        assertEquals("freezer", kind(product("Ristorante Mozzarella", categories = listOf("en:meals", "en:frozen-pizzas"))))
+        // The storage text comes before the tags.
+        assertEquals("fridge", kind(product("Pizza dough", categories = listOf("en:frozen-pizzas"), storageText = "Keep at +4°C")))
+        assertEquals("freezer", kind(product("Peas", storageText = "Bei -18 °C mindestens haltbar bis: siehe Seite")))
+        // A product with no hint has no storage kind. The food of its name gives the storage area later, in the form.
+        assertNull(kind(product("Whole milk", categories = listOf("en:dairies"), storageText = "After opening keep at 7°C")))
+        // The scan keeps the storage text in the form that the app saves.
+        assertEquals(
+            "Bei -18 °C lagern.",
+            ScannedFoods.found("1", product("Peas", storageText = " Bei -18 °C\nlagern. "), foods, hints).storageText,
+        )
     }
 
     @Test

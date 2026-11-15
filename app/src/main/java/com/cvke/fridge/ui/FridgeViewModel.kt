@@ -11,14 +11,17 @@ import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.RejectionReason
+import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.PhoneId
 import com.cvke.fridge.history.HistoryContent
+import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.InventoryActions
 import com.cvke.fridge.inventory.NewChanges
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.Planned
+import com.cvke.fridge.inventory.RecentFood
 import com.cvke.fridge.lookup.LookupFailure
 import com.cvke.fridge.lookup.LookupResult
 import com.cvke.fridge.lookup.ProductLookup
@@ -35,6 +38,8 @@ import com.cvke.fridge.reminder.ReminderSettings
 import com.cvke.fridge.reminder.Reminders
 import com.cvke.fridge.settings.AppearanceSettings
 import com.cvke.fridge.settings.AppearanceSettingsSerializer
+import com.cvke.fridge.settings.RecentSettings
+import com.cvke.fridge.settings.RecentSettingsSerializer
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -45,6 +50,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -76,6 +82,7 @@ sealed interface FridgeUiState {
         val inventory: Inventory,
         val foods: FoodTable,
         val lastAreaId: String?,
+        val recent: List<RecentFood> = emptyList(),
     ) : FridgeUiState
 }
 
@@ -153,6 +160,7 @@ sealed interface FormWrite {
  * on the screen. When the message closes, and at the start, the store deletes the photos that no product needs.
  *
  * @param readFoods Reads the table of foods.
+ * @param readStorageHints Reads the table for the storage hint of a looked-up product.
  * @param today The date in the time zone of the device.
  * @param productLookup The product lookup with its cache on the phone.
  * @param reminders The daily reminder: its settings, its alarm, and the notification.
@@ -160,6 +168,7 @@ sealed interface FormWrite {
  * @param photoEncoder Makes a photo from a picture that the person selected.
  * @param cameraCaptures The files of the pictures of the camera app. A file goes after the app made the photo.
  * @param appearanceStore How the app looks.
+ * @param recentStore The products that the person removed from the recent foods of the add form.
  * @param now The instant of now, in milliseconds from 1970-01-01T00:00:00Z.
  * @param newId Makes a random identifier for a product, a batch, a storage area, or a change.
  */
@@ -167,6 +176,7 @@ class FridgeViewModel(
     private val changeLog: ChangeLogStore,
     private val phoneId: PhoneId,
     private val readFoods: suspend () -> FoodTable,
+    private val readStorageHints: suspend () -> StorageHints,
     private val today: () -> CalendarDate,
     private val productLookup: ProductLookup,
     private val reminders: Reminders,
@@ -174,6 +184,7 @@ class FridgeViewModel(
     private val photoEncoder: PhotoEncoder,
     private val cameraCaptures: CameraCaptures,
     private val appearanceStore: DataStore<AppearanceSettings>,
+    private val recentStore: DataStore<RecentSettings>,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val work: CoroutineDispatcher = Dispatchers.Default,
@@ -224,6 +235,12 @@ class FridgeViewModel(
         .catch { failure -> if (failure is IOException) emit(AppearanceSettingsSerializer.defaultValue) else throw failure }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** The products that the person removed from the recent foods, by identifier. A file that cannot be read gives none. */
+    val recentHidden: StateFlow<Map<String, Long>> = recentStore.data
+        .catch { failure -> if (failure is IOException) emit(RecentSettingsSerializer.defaultValue) else throw failure }
+        .map { it.hidden }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** What the last read or write gave. One read or write runs at a time. */
     private class Loaded(val changes: List<Change>, val inventory: Inventory, val foods: FoodTable, val origin: String)
 
@@ -232,6 +249,9 @@ class FridgeViewModel(
 
     /** The table of foods, after the first read. */
     private var foods: FoodTable? = null
+
+    /** The table for the storage hint, after the first lookup that found a product. */
+    private var storageHints: StorageHints? = null
     private var noticeCount = 0L
 
     init {
@@ -431,6 +451,12 @@ class FridgeViewModel(
         appearanceStore.updateData { it.copy(wallpaperColours = on) }
     }
 
+    /** Removes the product from the recent foods of the add form, until it is added, used, or thrown away again. */
+    fun hideRecent(productId: String) = settingsAction {
+        val at = now()
+        recentStore.updateData { it.copy(hidden = it.hidden + (productId to at)) }
+    }
+
     /** Removes the photo of the product. The message has "Undo". */
     fun removePhoto(productId: String) {
         viewModelScope.launch {
@@ -473,7 +499,8 @@ class FridgeViewModel(
                     is LookupResult.Found -> {
                         // The table of foods of the newest state, for the expiry estimate.
                         val foods = (_state.value as? FridgeUiState.Ready)?.foods ?: FoodTable(emptyList())
-                        val scanned = withContext(work) { ScannedFoods.found(barcode, result.product, foods) }
+                        val hints = storageHints ?: readHints().also { storageHints = it }
+                        val scanned = withContext(work) { ScannedFoods.found(barcode, result.product, foods, hints) }
                         LookupState.Done(++lookupCount, scanned, null)
                     }
                     LookupResult.NotFound -> LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.NOT_FOUND), null)
@@ -481,6 +508,18 @@ class FridgeViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * The table for the storage hint. The storage hint is not necessary for the add form: when the table cannot be
+     * read, the scan has no storage hint.
+     */
+    private suspend fun readHints(): StorageHints = try {
+        readStorageHints()
+    } catch (_: IOException) {
+        StorageHints(emptyList(), emptyMap())
+    } catch (_: IllegalArgumentException) {
+        StorageHints(emptyList(), emptyMap())
     }
 
     /** Stops the lookup that runs, and forgets its result. */
@@ -611,6 +650,7 @@ class FridgeViewModel(
             inventory = loaded.inventory,
             foods = loaded.foods,
             lastAreaId = (lastAdded?.body as? ChangeBody.BatchAdded)?.batch?.storageAreaId?.takeIf { it in areas },
+            recent = AddAgain.recent(loaded.changes, loaded.inventory),
         )
     }
 

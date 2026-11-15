@@ -32,8 +32,9 @@ CVKE Fridge has three repositories:
   navigation bar. It opens the add form from each tab. The form starts with a large "Scan a barcode" card that opens
   the scanner. Two floating buttons on one screen were too much. A long press on the button shows its name.
 - **Add food by hand.** One short form: the name, the category, the quantity and the unit, the storage area, and the
-  expiry date. The name field suggests the foods of the table of foods and the products in the inventory. A name of a
-  product in the inventory adds a batch to it. The expiry date starts as the estimated date for the food and the
+  expiry date. The name field suggests the foods of the table of foods and the products in the inventory. A food
+  whose name starts with the text comes before a food that agrees only by an alias, and such a food shows the alias
+  after its name, for example "Cheese · Camembert". A name of a product in the inventory adds a batch to it. The expiry date starts as the estimated date for the food and the
   storage kind, and the form shows it as an estimate. The person can enter the printed date with the Material date
   picker, or select no expiry date. The date is never today by default. "Save and add another" keeps the form open
   with the storage area. The name field of an empty form has a button that opens the scanner.
@@ -58,7 +59,8 @@ CVKE Fridge has three repositories:
   [History, add again, and the product photo](#history-add-again-and-the-product-photo).
 - **Used and thrown away, with undo.** A swipe on a card records the oldest batch as used (to the end) or as thrown
   away (to the start). The menu of a card and the screen of a food record a quantity that the person types. The
-  quantity comes from the oldest batch first. Each of these actions, each delete, and each add shows a message with
+  quantity comes from the oldest batch first. With only one item left (a quantity of 1 with no unit, or in pcs, packs,
+  bottles, or slices), they record it with no dialog for a quantity. Each of these actions, each delete, and each add shows a message with
   "Undo". A delete is for a mistake, and it is only in a menu.
 - **Messages.** The result of an action shows as a small card that floats above the content (`ui/NoticeHost.kt`): an
   icon for the kind of the message (done, deleted, information, problem), the text, and "Undo" or "Try again". It
@@ -114,6 +116,19 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   uses). The add form opens with the name (the brand and the product name), the category, the food of the table of
   foods when the name clearly names one (then the date is an estimate), and the quantity of the package when it is
   reliable. The form says "From Open Food Facts" and shows the barcode that the food keeps. Each value stays editable.
+- **The storage area of a scanned product.** The lookup also gets the storage text of the product: the text on the
+  package about how to keep it. The core makes the storage hint from it (rule 8 of `spec/rules.md`, ADR 0011 in the
+  cvkefridge repository): a temperature in the text, for example "-18 °C", and then the category tags, for example
+  `en:frozen-pizzas`. The form selects a storage area of that storage kind. With no hint, the food of the name gives
+  the storage area, as for a typed name. An area that the person selected stays. The table of the rule is
+  `spec/storage-hints.json`: the build copies it into the assets.
+- **Storage tips.** The add form and the screen of a food have the card "Storage tips" (ADR 0012 in the cvkefridge
+  repository). Its first part is the storage text of the product, with a check mark and the words "From the package".
+  A scan puts the storage text on the product, in the `productSaved` change, so the screen of the food shows it
+  later. Its second part is the general advice for the food of the table of foods: the usual place, and for each
+  storage kind the time that the food keeps and the tip of the USDA FoodKeeper data. The card says for each part
+  where it comes from. The general advice is also there for a name that the person types. On the screen of the food
+  the card is below the batches. A food with no storage text and no general advice has no card.
   "Save and scan next" saves and shows the scanner again, with the message "… added" and "Undo" above the panel, so
   the message does not cover the buttons of the panel. "Save" closes the form and the scanner.
 - **Failures.** A barcode that Open Food Facts does not have: the form opens with the barcode, and the empty name has
@@ -124,7 +139,9 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   `CVKEFridge-Android/<version>`, with no data about the person. The scanner says this below the camera. A camera
   picture stays in memory for one read. The app writes no names, barcodes, or pictures to logs.
 - **The cache.** A found product goes into `product-lookups.json` in the private files of the app (up to 1000
-  products). "Not found" and a failed lookup do not go into it. Backup is off, so the cache stays on the phone.
+  products), with its storage text. "Not found" and a failed lookup do not go into it. Backup is off, so the cache
+  stays on the phone. A product that the cache got before the storage text has none, and its storage hint comes from
+  its tags.
 - **The HTTP client.** The lookup is one GET request, so the app uses the HTTPS client of Android
   (`HttpsURLConnection`) with timeouts of 10 seconds, and `kotlinx-serialization-json` for the answer. It has no HTTP
   library. A cancelled lookup closes its connection.
@@ -134,8 +151,9 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   ML Kit sends data about its use to Google through the transport "cct" of the Firebase transport runtime. The
   manifest removes that transport, so the runtime does not keep or send the data. Logcat then shows "Transport backend
   'cct' is not registered".
-- **Rules for the shared specification.** The shared specification has no rules for barcodes or for the product
-  lookup yet. The package `lookup/` has the smallest rules that work, in plain Kotlin with unit tests. They must go
+- **Rules for the shared specification.** The shared specification has the storage hint of a looked-up product
+  (rule 8). It has no other rules for barcodes or for the product lookup yet. The package `lookup/` has the smallest
+  rules that work, in plain Kotlin with unit tests. They must go
   into `spec/` of the cvkefridge repository, so that the iOS app gives the same results: the one form of a barcode
   and its check digit (`Barcodes`), the category from the tags of Open Food Facts, the food that a name clearly names,
   the name with the brand, the quantity of a package (`ProductMapping.kt`), and one barcode for one product
@@ -176,9 +194,12 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   batches had when they were added, and the estimated date from today. The form never takes a date of an earlier
   batch. A food with no estimate has no expiry date in the form, and the person can enter the printed date. The new
   batch goes to the same product: the app makes no second product.
-- **Recent foods.** An empty name field of the add form suggests the three foods that the person had before and has
-  none of now, the last one first, below the word "Recent". In the other suggestions, such a food says "You had this
-  before". A selected recent food gets its storage area and its usual quantity. A form after a scan does not show
+- **Recent foods.** An empty name field of the add form suggests the five foods that the person added, used, or threw
+  away last, the newest first, below the word "Recent". A food in the inventory says "In your inventory", and a food
+  that the person has none of now says "You had this before", also in the other suggestions. A selected recent food
+  gets its storage area and its usual quantity. Each recent food has a button with a cross that removes it from the
+  list. It comes back when the person adds, uses, or throws away some of it again. The list of removed foods is in a
+  small file on the phone (`settings/RecentSettings.kt`), not in the change log. A form after a scan does not show
   recent foods.
 - **The product photo.** The screen of a food has "Take a photo" and "Choose a photo", and "Change photo" has the
   same two (ADR 0008). "Choose a photo" opens the photo picker of Android (`ActivityResultContracts.PickVisualMedia`,
@@ -324,11 +345,13 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
 - **Unit tests of the app** (`app/src/test`). `InventoryContentTest` checks what the two screens show for an inventory
   and a date: the batches and the totals of Home, and the cards, the filters with their counts, and the sort orders of
   My Fridge. The tests in `inventory/` check the logic of the forms and the actions with no device: the quantity
-  text, the food of a name and the estimated date (`AddFoodFormTest`), the edit forms (`EditFormsTest`), the changes
+  text, the food of a name and the estimated date (`AddFoodFormTest`), the storage tips (`StorageAdviceTest`), the
+  edit forms (`EditFormsTest`), the changes
   of each action and their result in the replay (`InventoryActionsTest`), and the instants of new changes
   (`NewChangesTest`). The tests in `lookup/` check the barcodes and their check digit (`BarcodesTest`), the answers of
   Open Food Facts and the request (`OpenFoodFactsTest`, with answers of the API in `src/test/resources/openfoodfacts`),
-  the name, the category, the food, and the quantity of a looked-up product (`ProductMappingTest`), and the cache and
+  the name, the category, the food, the quantity, and the storage kind of a looked-up product (`ProductMappingTest`),
+  and the cache and
   the limit of requests (`ProductLookupTest`). `ScanDebouncerTest` checks which reads of the camera count. The tests in
   `history/` check the order, the days, the filter, the periods, the summary, and the thrown-away foods of the
   history (`HistoryContentTest`). `AddAgainTest` checks the values of "Add again", the recent foods, and the form that
@@ -348,6 +371,9 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   hand, records food as used with a swipe and undoes it, throws away a quantity, edits a batch, and creates a storage
   area. It reads the screen and the replay of the change log on the device. `BarcodeDeviceTest` goes from a typed
   barcode to a saved food through the scanner, the lookup, and the form, and checks "not found" and "no connection".
+  It also checks that a frozen product goes to the Freezer from its storage hint, that the form shows the text
+  of its package, and that the product keeps the text. `InventoryChangesDeviceTest` also checks the general advice
+  for a typed food.
   `InventoryScreensDeviceTest` also checks that a tap on My Fridge in the navigation bar shows the Fridge with no filter.
   The test runner (`DeviceTestRunner`) gives the app a fake server in the place of the internet, so the device tests
   never call Open Food Facts. `HistoryDeviceTest` records food as used and as thrown away and finds it in History

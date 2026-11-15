@@ -49,6 +49,19 @@ class OpenFoodFactsTest {
     }
 
     @Test
+    fun theStorageTextInTheLanguageOfTheDeviceComesFirst() {
+        val body = """{"status":1,"product":{"product_name":"Pizza","conservation_conditions":"  ",""" +
+            """"conservation_conditions_de":" Bei -18 °C lagern. ","conservation_conditions_en":"Store at -18°C."}}"""
+        fun storageText(text: String, language: String) =
+            (OpenFoodFactsJson.decode(text, language) as OpenFoodFactsJson.Decoded.Product).product.storageText
+        assertEquals("Bei -18 °C lagern.", storageText(body, "de"))
+        // No French text is in the answer, and the text in the main language is empty.
+        assertEquals("Store at -18°C.", storageText(body, "fr"))
+        // A product with no storage text.
+        assertEquals(null, storageText(fixture("nutella.json"), "en"))
+    }
+
+    @Test
     fun theNameInTheLanguageOfTheDeviceComesFirst() {
         val english = OpenFoodFactsJson.decode(fixture("coca-cola.json"), "en") as OpenFoodFactsJson.Decoded.Product
         assertEquals("Coca-Cola", english.product.name)
@@ -108,7 +121,8 @@ class OpenFoodFactsTest {
         assertEquals(
             "https://world.openfoodfacts.org/api/v2/product/3017620422003?fields=" +
                 "product_name_de,product_name,product_name_en,generic_name_de,generic_name,generic_name_en," +
-                "brands,quantity,categories_tags",
+                "brands,quantity,categories_tags," +
+                "conservation_conditions_de,conservation_conditions,conservation_conditions_en",
             url,
         )
         assertEquals(mapOf("User-Agent" to "CVKEFridge-Android/0.1.0", "Accept" to "application/json"), headers)

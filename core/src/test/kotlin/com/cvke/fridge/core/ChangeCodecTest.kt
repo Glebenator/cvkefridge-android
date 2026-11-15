@@ -63,6 +63,8 @@ class ChangeCodecTest {
             "\"product\":{\"id\":\"p-1\",\"name\":\"Jam\",\"category\":\"condiment\",\"unit\":null," +
             "\"barcode\":null,\"foodId\":null,\"note\":5}}}"
         assertThrows(IllegalArgumentException::class.java) { ChangeCodec.decode(noteNotText) }
+        val storageTextNotText = noteNotText.replace("\"note\":5", "\"note\":null,\"storageText\":5")
+        assertThrows(IllegalArgumentException::class.java) { ChangeCodec.decode(storageTextNotText) }
         val withoutExpiryKeys = batchAdded().replace(",\"expiryDate\":\"2026-11-12\",\"expirySource\":\"printed\"", "")
         assertThrows(IllegalArgumentException::class.java) { ChangeCodec.decode(withoutExpiryKeys) }
     }
