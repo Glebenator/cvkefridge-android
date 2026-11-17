@@ -116,10 +116,16 @@ class InventoryChangesDeviceTest : DeviceTest() {
         // The oldest batch of the milk has 1 l.
         rule.onNode(milk).performTouchInput { swipeRight() }
         waitFor(hasText("1 l of Whole milk used"))
+        // The card of the milk has a later date now, so it goes down in the list. On a small screen it is then
+        // below the visible part, and a list does not make the cards that it does not show.
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         waitFor(milk and hasText("2 l", substring = true))
         assertEquals(listOf(Outcome.USED), (inventory().history - before.toSet()).map { it.outcome })
 
         rule.onNodeWithText("Undo").performClick()
+        // The card goes up again to its first place.
+        rule.waitForIdle()
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         waitFor(milk and hasText("3 l", substring = true))
         assertEquals(before, inventory().history)
     }
