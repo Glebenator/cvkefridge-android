@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cvke.fridge.core.BeforeDateTips
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
@@ -22,11 +23,13 @@ import com.cvke.fridge.inventory.NewChanges
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.Planned
 import com.cvke.fridge.inventory.RecentFood
+import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.lookup.LookupFailure
 import com.cvke.fridge.lookup.LookupResult
 import com.cvke.fridge.lookup.ProductLookup
 import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
+import com.cvke.fridge.lookup.ScannedCode
 import com.cvke.fridge.lookup.ScannedFoods
 import com.cvke.fridge.photo.CameraCaptures
 import com.cvke.fridge.photo.PhotoEncoder
@@ -73,6 +76,8 @@ sealed interface FridgeUiState {
      * @property history What History shows, and the history of each product.
      * @property inventory The replay of the change log. The other screens and the forms read it.
      * @property foods The table of foods. It is empty for a short time after the start, while the app reads it.
+     * @property tips The table of the before-date tips. It is empty for a short time after the start, and when the app
+     *   cannot read it. The screens then show no tip.
      * @property lastAreaId The storage area of the last batch that this phone added, or null.
      */
     data class Ready(
@@ -83,8 +88,12 @@ sealed interface FridgeUiState {
         val foods: FoodTable,
         val lastAreaId: String?,
         val recent: List<RecentFood> = emptyList(),
+        val tips: BeforeDateTips = NO_TIPS,
     ) : FridgeUiState
 }
+
+/** A table with no before-date tips. */
+val NO_TIPS = BeforeDateTips(emptyMap(), emptyList(), null)
 
 /**
  * A message for the person after an action, for the snackbar.
@@ -106,7 +115,8 @@ data class Notice(
 sealed interface LookupState {
     data object Idle : LookupState
 
-    data class Looking(val barcode: String) : LookupState
+    /** The lookup of the barcode of the [code] runs. */
+    data class Looking(val code: ScannedCode) : LookupState
 
     /**
      * The add form can open with the values of the scan. The scanner opens it and then calls
@@ -116,8 +126,8 @@ sealed interface LookupState {
      */
     data class Done(val id: Long, val scanned: Scanned, val productId: String?) : LookupState
 
-    /** The lookup failed. The scanner keeps the [barcode] for "Try again" and "Enter by hand". */
-    data class Failed(val barcode: String, val failure: LookupFailure) : LookupState
+    /** The lookup failed. The scanner keeps the [code], with its printed date, for "Try again" and "Enter by hand". */
+    data class Failed(val code: ScannedCode, val failure: LookupFailure) : LookupState
 }
 
 /**
@@ -161,6 +171,7 @@ sealed interface FormWrite {
  *
  * @param readFoods Reads the table of foods.
  * @param readStorageHints Reads the table for the storage hint of a looked-up product.
+ * @param readBeforeDateTips Reads the table of the before-date tips (rule 10 of the shared specification).
  * @param today The date in the time zone of the device.
  * @param productLookup The product lookup with its cache on the phone.
  * @param reminders The daily reminder: its settings, its alarm, and the notification.
@@ -177,6 +188,7 @@ class FridgeViewModel(
     private val phoneId: PhoneId,
     private val readFoods: suspend () -> FoodTable,
     private val readStorageHints: suspend () -> StorageHints,
+    private val readBeforeDateTips: suspend () -> BeforeDateTips,
     private val today: () -> CalendarDate,
     private val productLookup: ProductLookup,
     private val reminders: Reminders,
@@ -204,6 +216,14 @@ class FridgeViewModel(
     val lookup: StateFlow<LookupState> = _lookup.asStateFlow()
     private var lookupJob: Job? = null
     private var lookupCount = 0L
+
+    private val _scannedDates = MutableStateFlow<Map<String, ScannedDate>>(emptyMap())
+
+    /**
+     * The printed dates that the date scanner read and the person accepted, by the token of the form, each with the
+     * date type that its label words give. The form reads its date, and then calls [scannedDateRead].
+     */
+    val scannedDates: StateFlow<Map<String, ScannedDate>> = _scannedDates.asStateFlow()
 
     /** The reminder settings, or null before the first read. */
     val reminderSettings: StateFlow<ReminderSettings?> = reminders.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -250,6 +270,9 @@ class FridgeViewModel(
     /** The table of foods, after the first read. */
     private var foods: FoodTable? = null
 
+    /** The table of the before-date tips, after the first read. */
+    private var tips: BeforeDateTips? = null
+
     /** The table for the storage hint, after the first lookup that found a product. */
     private var storageHints: StorageHints? = null
     private var noticeCount = 0L
@@ -292,6 +315,7 @@ class FridgeViewModel(
                         _state.value = ready(Loaded(changes, inventory, FoodTable(emptyList()), origin).also { loaded = it })
                     }
                     val table = known ?: readFoods().also { foods = it }
+                    if (tips == null) tips = readTips()
                     inventoryChanged(inventory)
                     // No message with "Undo" can bring back a product of an earlier log.
                     cleanPhotos(inventory)
@@ -482,32 +506,56 @@ class FridgeViewModel(
     }
 
     /**
-     * Finds the product of a scanned or typed [barcode], in the form of [com.cvke.fridge.lookup.Barcodes]. A product
-     * in the inventory with the barcode comes first, with no network. Then the product lookup: the cache on the
-     * phone, and then Open Food Facts. A new lookup replaces a lookup that runs.
+     * Finds the product of a scanned or typed barcode, in the form of [com.cvke.fridge.lookup.Barcodes]. A product in
+     * the inventory with the barcode comes first, with no network. Then the product lookup: the cache on the phone, and
+     * then Open Food Facts. A new lookup replaces a lookup that runs. The printed date of a GS1 2D barcode goes with the
+     * result to the add form. The lookup sends only the barcode.
+     *
+     * When the lookup pause is on ([ProductLookup]), the add form opens at once with the barcode and no lookup.
+     * [again] is true for "Try again": the lookup then sends a request also in the pause.
      */
-    fun lookUp(barcode: String) {
+    fun lookUp(code: ScannedCode, again: Boolean = false) {
+        val barcode = code.barcode
         lookupJob?.cancel()
-        _lookup.value = LookupState.Looking(barcode)
+        _lookup.value = LookupState.Looking(code)
         lookupJob = viewModelScope.launch {
             val ready = _state.value as? FridgeUiState.Ready
             val known = ready?.let { ScannedFoods.productWithBarcode(it.inventory.products, barcode) }
             _lookup.value = if (known != null) {
-                LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.IN_INVENTORY), known.id)
+                LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.IN_INVENTORY).withDate(code), known.id)
             } else {
-                when (val result = productLookup.find(barcode)) {
+                when (val result = productLookup.find(barcode, again)) {
                     is LookupResult.Found -> {
                         // The table of foods of the newest state, for the expiry estimate.
                         val foods = (_state.value as? FridgeUiState.Ready)?.foods ?: FoodTable(emptyList())
                         val hints = storageHints ?: readHints().also { storageHints = it }
                         val scanned = withContext(work) { ScannedFoods.found(barcode, result.product, foods, hints) }
-                        LookupState.Done(++lookupCount, scanned, null)
+                        LookupState.Done(++lookupCount, scanned.withDate(code), null)
                     }
-                    LookupResult.NotFound -> LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.NOT_FOUND), null)
-                    is LookupResult.Failed -> LookupState.Failed(barcode, result.failure)
+                    LookupResult.NotFound -> LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.NOT_FOUND).withDate(code), null)
+                    is LookupResult.Failed -> LookupState.Failed(code, result.failure)
+                    LookupResult.Paused -> LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.LOOKUP_PAUSED).withDate(code), null)
                 }
             }
         }
+    }
+
+    /** The printed date that the date scanner read for a form: the form with the [token] puts it in its expiry date. */
+    fun dateScanned(token: String, date: ScannedDate) = _scannedDates.update { it + (token to date) }
+
+    /** The form with the [token] put the scanned date in its expiry date. */
+    fun scannedDateRead(token: String) = _scannedDates.update { it - token }
+
+    /**
+     * The table of the before-date tips. A tip is not necessary for the screen of a food: when the table cannot be
+     * read, the screens show no tip.
+     */
+    private suspend fun readTips(): BeforeDateTips = try {
+        readBeforeDateTips()
+    } catch (_: IOException) {
+        NO_TIPS
+    } catch (_: IllegalArgumentException) {
+        NO_TIPS
     }
 
     /**
@@ -608,7 +656,7 @@ class FridgeViewModel(
     private suspend fun write(action: InventoryAction): WriteResult {
         val current = loaded ?: return WriteResult.Failed
         val date = today()
-        val planned = when (val plan = InventoryActions.plan(action, current.inventory, date, newId)) {
+        val planned = when (val plan = InventoryActions.plan(action, current.inventory, date, current.foods, newId)) {
             is Planned.Refused -> return WriteResult.Refused(plan.reason)
             is Planned.Changes -> plan
         }
@@ -642,7 +690,7 @@ class FridgeViewModel(
             .filter { it.origin == loaded.origin && it.body is ChangeBody.BatchAdded }
             .maxWithOrNull(compareBy<Change> { it.at }.thenBy { it.id })
         FridgeUiState.Ready(
-            content = InventoryContent.of(loaded.inventory, date, sample),
+            content = InventoryContent.of(loaded.inventory, date, loaded.foods, sample),
             // The list and the summaries are ready before the person opens History, so a long history does not make
             // the screen wait. The calculation is off the main thread.
             history = HistoryContent.of(loaded.inventory, date),
@@ -651,6 +699,7 @@ class FridgeViewModel(
             foods = loaded.foods,
             lastAreaId = (lastAdded?.body as? ChangeBody.BatchAdded)?.batch?.storageAreaId?.takeIf { it in areas },
             recent = AddAgain.recent(loaded.changes, loaded.inventory),
+            tips = tips ?: NO_TIPS,
         )
     }
 

@@ -154,7 +154,7 @@ fun HomeScreen(
                 TotalsCard(content, onShowFreshness)
                 if (content?.sample == true) SampleNote(Modifier.padding(top = 16.dp))
                 // The offer is for a person with food that can expire. The permission question comes after "Turn on".
-                val offer = reminders?.takeIf { !it.enabled && !it.offerDismissed && content?.foods?.any { row -> row.expiry != null } == true }
+                val offer = reminders?.takeIf { !it.enabled && !it.offerDismissed && content?.foods?.any { row -> row.goodUntil != null } == true }
                 if (offer != null) {
                     NotificationAccessHost(
                         asked = offer.permissionAsked,
@@ -510,7 +510,7 @@ private fun AttentionCard(batch: AttentionBatch, photo: ProductPhoto?, onOpen: (
                     contentDescription = null,
                     Modifier.size(18.dp),
                 )
-                Text(expiryText(batch.daysLeft, batch.expiry), style = MaterialTheme.typography.labelLarge)
+                Text(expiryText(batch.daysLeft, batch.goodUntil), style = MaterialTheme.typography.labelLarge)
             }
         }
     }

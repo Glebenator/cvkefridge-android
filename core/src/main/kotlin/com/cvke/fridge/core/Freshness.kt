@@ -17,8 +17,11 @@ enum class Freshness(val key: String) {
         /** A batch with 0 to this number of days left is expiring. */
         const val expiringWithinDays = 2
 
-        /** The days from [today] to [expiryDate], or null when there is no expiry date. */
-        fun daysLeft(today: CalendarDate, expiryDate: CalendarDate?): Int? = expiryDate?.let { today.daysUntil(it) }
+        /**
+         * The days from [today] to [goodUntilDate], or null when there is no good-until date (rule 3). The good-until
+         * date is [GoodUntil.date]. For a batch with no opened date, it is the expiry date.
+         */
+        fun daysLeft(today: CalendarDate, goodUntilDate: CalendarDate?): Int? = goodUntilDate?.let { today.daysUntil(it) }
 
         /** The freshness for the days left. */
         fun of(daysLeft: Int?): Freshness = when {

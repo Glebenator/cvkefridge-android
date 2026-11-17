@@ -10,6 +10,23 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
+ * What the table of foods says about a food after its date. Rule 1 and rule 9.1 of `spec/rules.md`.
+ *
+ * @property key The text of the value in the shared specification.
+ */
+enum class AfterDateClass(val key: String) {
+    /** The food is not good to eat after its date, and the senses do not show if it is safe. */
+    STRICT("strict"),
+
+    /** The food is often still good after its date, and the person can check it. */
+    CHECK("check");
+
+    companion object {
+        fun fromKey(key: String): AfterDateClass? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
  * A food of the table of foods.
  *
  * @property subtitle More text for the name, or null.
@@ -20,6 +37,9 @@ import kotlinx.serialization.json.intOrNull
  * @property aliases Other names for the food, in lowercase. They give no estimate.
  * @property tips For a storage kind, a short text of the source about how to keep the food in that kind. The food can
  *   have no days for the kind. They give no estimate.
+ * @property openedDays For a storage kind, the days that the food stays good after its package is opened. The table
+ *   has them for the pantry and the fridge only. Rule 5.2 uses them.
+ * @property afterDate The after-date class. Rule 9 uses it.
  */
 data class Food(
     val id: String,
@@ -32,6 +52,8 @@ data class Food(
     val common: Boolean = false,
     val aliases: List<String> = emptyList(),
     val tips: Map<StorageKind, String> = emptyMap(),
+    val openedDays: Map<StorageKind, Int> = emptyMap(),
+    val afterDate: AfterDateClass = AfterDateClass.STRICT,
 )
 
 /**
@@ -54,11 +76,19 @@ data class FoodTable(val foods: List<Food>) {
         return dateAdded.plusDays(days)?.let { ExpiryDate(it, ExpirySource.ESTIMATED) }
     }
 
+    /**
+     * The opened days of the food with the identifier [foodId] for [kind] (rule 4), or null. It is null when [foodId]
+     * is null, when the food is not in the table, and when the food has no opened days for [kind].
+     */
+    fun openedDays(foodId: String?, kind: StorageKind): Int? = foodId?.let(::food)?.openedDays?.get(kind)
+
     companion object {
         /**
          * Reads the format of `spec/foods.json`: an object with a `foods` array. Other top-level keys have no effect.
-         * `subtitle`, `keywords`, `usualKind`, `common`, `aliases`, and `tips` can be absent. A `days` key, a `tips` key,
-         * or a `usualKind` that is not a storage kind is an error.
+         * `subtitle`, `keywords`, `usualKind`, `common`, `aliases`, `tips`, `openedDays`, and `afterDate` can be
+         * absent. A food with no `afterDate` is [AfterDateClass.STRICT]. A `days` key, a `tips` key, an `openedDays`
+         * key, or a `usualKind` that is not a storage kind is an error. An `afterDate` that is not `strict` or `check`
+         * is an error.
          *
          * @throws IllegalArgumentException when the text is not in this format.
          */
@@ -77,6 +107,8 @@ data class FoodTable(val foods: List<Food>) {
             val common = food["common"]
             val aliases = food["aliases"]
             val tips = food["tips"]
+            val openedDays = food["openedDays"]
+            val afterDate = food["afterDate"]
             return Food(
                 id = text(food["id"], "id"),
                 name = text(food["name"], "name"),
@@ -87,12 +119,7 @@ data class FoodTable(val foods: List<Food>) {
                     is JsonArray -> keywords.map { text(it, "keyword") }
                     else -> fail("keywords is not an array")
                 },
-                days = days.entries.associate { (key, value) ->
-                    val kind = StorageKind.fromKey(key) ?: fail("Unknown storage kind: $key")
-                    val count = (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                        ?: fail("The days for $key are not a whole number")
-                    kind to count
-                },
+                days = daysOf(days, "days"),
                 usualKind = if (usualKind == null || usualKind is JsonNull) {
                     null
                 } else {
@@ -114,7 +141,25 @@ data class FoodTable(val foods: List<Food>) {
                     }
                     else -> fail("tips is not an object")
                 },
+                openedDays = when (openedDays) {
+                    null, is JsonNull -> emptyMap()
+                    is JsonObject -> daysOf(openedDays, "openedDays")
+                    else -> fail("openedDays is not an object")
+                },
+                afterDate = if (afterDate == null || afterDate is JsonNull) {
+                    AfterDateClass.STRICT
+                } else {
+                    text(afterDate, "afterDate").let { AfterDateClass.fromKey(it) ?: fail("Unknown after-date class: $it") }
+                },
             )
+        }
+
+        /** A number of days for each storage kind. */
+        private fun daysOf(days: JsonObject, name: String): Map<StorageKind, Int> = days.entries.associate { (key, value) ->
+            val kind = StorageKind.fromKey(key) ?: fail("Unknown storage kind in $name: $key")
+            val count = (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                ?: fail("The $name for $key are not a whole number")
+            kind to count
         }
 
         private fun text(element: JsonElement?, name: String): String {

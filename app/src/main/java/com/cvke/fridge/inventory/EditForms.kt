@@ -3,6 +3,7 @@ package com.cvke.fridge.inventory
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.MeasureUnit
@@ -56,6 +57,10 @@ data class ProductForm(
  * What the person typed and selected in the form that edits a batch.
  *
  * @property quantity The text of the quantity field.
+ * @property dateType What the package says about the printed date, or null when it is not known. Only a printed date
+ *   has a date type (ADR 0014 in the cvkefridge repository), so the form saves it only with [ExpiryInput.Printed].
+ * @property openedDate The opened date, or null for a batch that is not opened. The form is the place where the person
+ *   corrects or removes it (ADR 0013).
  * @property checked True after the person selected "Save" one time. The form then shows the problem of each field.
  */
 data class BatchForm(
@@ -63,6 +68,8 @@ data class BatchForm(
     val storageAreaId: String,
     val dateAdded: CalendarDate,
     val expiry: ExpiryInput,
+    val dateType: DateType? = null,
+    val openedDate: CalendarDate? = null,
     val checked: Boolean = false,
 ) {
     fun quantityError(): TypedQuantity.Error? = QuantityText.parse(quantity) as? TypedQuantity.Error
@@ -77,7 +84,33 @@ data class BatchForm(
         return ExpiryChoice.suggestionForEdit(batch, storageAreaId, dateAdded, estimate)
     }
 
-    /** The action that saves the form, or null when a field has a problem. */
+    /**
+     * The form after the person selected an expiry date. A date that is not a printed date has no date type. A new
+     * printed date keeps the date type: the words on the package give it, and they do not change with the date.
+     */
+    fun withExpiry(input: ExpiryInput): BatchForm = copy(expiry = input, dateType = dateType.takeIf { input is ExpiryInput.Printed })
+
+    /**
+     * The form with the date that the person accepted on the date scanner, as its printed date. Label words give the
+     * date type. A read with no label words keeps the date type that the form has.
+     */
+    fun withScannedDate(scanned: ScannedDate): BatchForm =
+        copy(expiry = ExpiryInput.Printed(scanned.date), dateType = scanned.dateType ?: dateType)
+
+    /**
+     * The opened days of the food of the product for the storage kind of the storage area of the form, or null (rule
+     * 5.2 of the shared specification). The form says where the estimate after opening comes from.
+     */
+    fun openedDays(product: Product, areas: List<StorageArea>, foods: FoodTable): Int? =
+        areas.firstOrNull { it.id == storageAreaId }?.let { foods.openedDays(product.foodId, it.kind) }
+
+    /**
+     * The action that saves the form, or null when a field has a problem.
+     *
+     * The change replaces all values of the batch (rule 7.2 of the shared specification). The date type and the opened
+     * date are those of the form. Only a printed date gets the date type: an estimated date and a chosen date have
+     * none.
+     */
     fun action(batch: Batch, product: Product, areas: List<StorageArea>, foods: FoodTable): InventoryAction.EditBatch? {
         val typed = QuantityText.parse(quantity) as? TypedQuantity.Value ?: return null
         if (areas.none { it.id == storageAreaId }) return null
@@ -86,7 +119,8 @@ data class BatchForm(
             quantity = typed.thousandths,
             storageAreaId = storageAreaId,
             dateAdded = dateAdded,
-            expiry = ExpiryChoice.expiry(expiry, suggested(batch, product, areas, foods)),
+            expiry = ExpiryChoice.expiry(expiry, suggested(batch, product, areas, foods), dateType),
+            openedDate = openedDate,
         )
     }
 
@@ -97,6 +131,8 @@ data class BatchForm(
             storageAreaId = batch.storageAreaId,
             dateAdded = batch.dateAdded,
             expiry = ExpiryInput.of(batch.expiry),
+            dateType = batch.dateType,
+            openedDate = batch.openedDate,
         )
     }
 }

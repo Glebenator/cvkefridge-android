@@ -219,8 +219,9 @@ class HistoryDeviceTest : DeviceTest() {
         assertEquals(768 to 1024, bounds.outWidth to bounds.outHeight)
         rule.waitUntil(MESSAGE_MILLIS) { File(app.cacheDir, "camera").list().isNullOrEmpty() }
 
-        // "Change photo" has the two sources.
-        rule.onNodeWithTag("photo_change").performClick()
+        // "Change photo" has the two sources. On a small screen the list can scroll, and the new photo is then above
+        // the visible part, so the test scrolls to the button.
+        rule.onNodeWithTag("photo_change").performScrollTo().performClick()
         rule.onNodeWithTag("photo_change_choose").performClick()
         // The new photo replaces the photo of the camera. During the write, the folder also has a temporary file.
         rule.waitUntil(MESSAGE_MILLIS) { app.photos.photos.value["t-milk"]?.path.let { it != null && it != file.path } }

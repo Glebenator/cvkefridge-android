@@ -2,6 +2,7 @@ package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
@@ -28,6 +29,8 @@ enum class NameError { EMPTY, TOO_LONG, IN_USE }
  * @property hintKind The storage kind of the storage hint of the scan, or null. It comes before the usual storage
  *   kind of the food, because it is about the scanned product.
  * @property storageText The storage text of the scan, or null. The person cannot change it. The product gets it.
+ * @property dateType What the package says about the printed date, or null when it is not known. Only a printed date
+ *   has a date type (ADR 0014 in the cvkefridge repository), so the form saves it only with [ExpiryInput.Printed].
  * @property checked True after the person selected "Save" one time. The form then shows the problem of each field.
  * @property barcode The barcode of a scan, or null. The form shows it but does not let the person change it.
  * @property note The text of the note field. A product that the person selected from the suggestions, or with "Add
@@ -51,6 +54,7 @@ data class AddFoodForm(
     val note: String = "",
     val noteEdited: Boolean = false,
     val storageText: String? = null,
+    val dateType: DateType? = null,
 ) {
     /** The product in the inventory with this name. The form then adds a batch to it, and makes no second product. */
     fun product(products: List<Product>): Product? {
@@ -113,6 +117,19 @@ data class AddFoodForm(
     fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? =
         StorageAdvices.of(storageText ?: product(products)?.storageText, food(products, foods))
 
+    /**
+     * The form after the person selected an expiry date. A date that is not a printed date has no date type. A new
+     * printed date keeps the date type: the words on the package give it, and they do not change with the date.
+     */
+    fun withExpiry(input: ExpiryInput): AddFoodForm = copy(expiry = input, dateType = dateType.takeIf { input is ExpiryInput.Printed })
+
+    /**
+     * The form with the date that the person accepted on the date scanner, as its printed date. Label words give the
+     * date type. A read with no label words keeps the date type that the person selected.
+     */
+    fun withScannedDate(scanned: ScannedDate): AddFoodForm =
+        copy(expiry = ExpiryInput.Printed(scanned.date), dateType = scanned.dateType ?: dateType)
+
     /** The form after the person typed in the note field. */
     fun withNote(text: String): AddFoodForm = copy(note = text, noteEdited = true)
 
@@ -162,7 +179,7 @@ data class AddFoodForm(
             foodId = if (existing != null) existing.foodId else foodId,
             quantity = typed.thousandths,
             storageAreaId = storageAreaId,
-            expiry = ExpiryChoice.expiry(expiry, estimate(products, areas, foods, today)),
+            expiry = ExpiryChoice.expiry(expiry, estimate(products, areas, foods, today), dateType),
             barcode = barcode,
             note = Notes.clean(note),
             storageText = storageText,
@@ -180,6 +197,7 @@ data class AddFoodForm(
         areaKept = areaKept || values.storageAreaId != null,
         quantity = values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
         expiry = ExpiryInput.Suggested,
+        dateType = null,
     )
 
     /** The empty form for the next food. It keeps the storage area. */
@@ -189,9 +207,23 @@ data class AddFoodForm(
         const val DEFAULT_QUANTITY = "1"
 
         /**
+         * The expiry date of the form after a scan: the printed date of a GS1 2D barcode, or else the estimated date.
+         */
+        fun scannedExpiry(scan: Scanned?): ExpiryInput =
+            scan?.printedDate?.let(CalendarDate::parse)?.let(ExpiryInput::Printed) ?: ExpiryInput.Suggested
+
+        /**
+         * The date type of the form after a scan: the date type of the printed date of a GS1 2D barcode
+         * ([DateKind.dateType]), or null with no such date.
+         */
+        fun scannedDateType(scan: Scanned?): DateType? =
+            scan?.printedDateKind?.dateType.takeIf { scannedExpiry(scan) is ExpiryInput.Printed }
+
+        /**
          * The form after a scan, with the values of the scan. A value that the scan does not have keeps the start
-         * value of the form. The quantity of a package needs its unit. Everything stays editable, and the expiry date
-         * starts as the estimated date.
+         * value of the form. The quantity of a package needs its unit. Everything stays editable. The expiry date
+         * starts as the printed date of the barcode ([scannedExpiry]) with its date type ([scannedDateType]), or as
+         * the estimated date.
          *
          * @param decimalSeparator The decimal sign of the locale, for the quantity text.
          */
@@ -206,8 +238,10 @@ data class AddFoodForm(
                 unit = if (pack != null) unit else MeasureUnit.PCS,
                 storageAreaId = storageAreaId,
                 hintKind = scan.storageKind?.let(StorageKind::fromKey),
+                expiry = scannedExpiry(scan),
                 barcode = scan.barcode,
                 storageText = scan.storageText,
+                dateType = scannedDateType(scan),
             )
         }
 

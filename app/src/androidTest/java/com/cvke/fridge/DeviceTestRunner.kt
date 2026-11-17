@@ -11,8 +11,11 @@ import androidx.core.graphics.createBitmap
 import androidx.test.runner.AndroidJUnitRunner
 import com.cvke.fridge.lookup.HttpResponse
 import com.cvke.fridge.lookup.HttpTransport
+import com.cvke.fridge.scan.ScanRead
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * Starts the app of the device tests: the real app, with [FakeServer] in the place of the internet. The device tests
@@ -24,8 +27,9 @@ class DeviceTestRunner : AndroidJUnitRunner() {
 }
 
 /**
- * The app with [FakeServer] as the connection of the product lookup, [TestPhotoPicker] as the photo picker, and
- * [TestPhotoCamera] as the camera app. All other objects are the real ones.
+ * The app with [FakeServer] as the connection of the product lookup, [TestPhotoPicker] as the photo picker,
+ * [TestPhotoCamera] as the camera app, and [TestScanReads] as the source of the reads of the scanners. All other
+ * objects are the real ones.
  */
 class DeviceTestApplication : FridgeApplication() {
     override fun httpTransport(): HttpTransport = FakeServer
@@ -33,6 +37,22 @@ class DeviceTestApplication : FridgeApplication() {
     override fun photoPicker(): ActivityResultContract<Unit, Uri?> = TestPhotoPicker
 
     override fun photoCamera(): ActivityResultContract<Uri, Boolean> = TestPhotoCamera
+
+    override fun scanReadsWithoutCamera(): Flow<ScanRead> = TestScanReads.reads
+}
+
+/**
+ * The reads of the scanners in the device tests, in the place of the camera and its reader: the emulator of CI has no
+ * camera. A test gives the raw value of a barcode, or the lines of text of a package, and the scanner screens take
+ * them through the production code path from the reader on: the GS1 parser, the date parser, the debouncer, and the
+ * screens.
+ */
+object TestScanReads {
+    private val flow = MutableSharedFlow<ScanRead>(extraBufferCapacity = 16)
+    val reads: Flow<ScanRead> = flow
+
+    /** Gives the [read] two times, as the camera reads one package in two pictures. The scanner must be on the screen. */
+    fun read(read: ScanRead) = repeat(2) { check(flow.tryEmit(read)) }
 }
 
 /**

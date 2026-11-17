@@ -62,21 +62,46 @@ internal object SpecFiles {
 
     fun JsonObject.list(key: String): List<JsonObject> = getValue(key).jsonArray.map { it.jsonObject }
 
+    fun JsonObject.obj(key: String): JsonObject = getValue(key).jsonObject
+
     fun dateOf(text: String): CalendarDate = CalendarDate.parse(text) ?: fail("Not a date: $text")
 
     fun JsonObject.dateAt(key: String): CalendarDate = dateOf(str(key))
 
-    /** A batch in the form of the vector files. */
+    /** The text of an optional key: null when the key is missing or its value is null. */
+    private fun JsonObject.optional(key: String): String? = if (key in this) strOrNull(key) else null
+
+    /** A batch in the form of the vector files. A missing `dateType` or `openedDate` key is null. */
     fun JsonObject.batch(): Batch {
         val expiryDate = strOrNull("expiryDate")
         val expirySource = strOrNull("expirySource")
+        val dateType = optional("dateType")?.let { DateType.fromKey(it) ?: fail("Unknown date type: $it") }
         return Batch(
             id = str("id"),
             productId = str("productId"),
             quantity = long("quantity"),
             storageAreaId = str("storageAreaId"),
             dateAdded = dateOf(str("dateAdded")),
-            expiry = if (expiryDate == null) null else ExpiryDate(dateOf(expiryDate), ExpirySource.fromKey(expirySource!!)!!),
+            expiry = if (expiryDate == null) null else ExpiryDate(dateOf(expiryDate), ExpirySource.fromKey(expirySource!!)!!, dateType),
+            openedDate = optional("openedDate")?.let(::dateOf),
         )
     }
+
+    /** A product in the form of the vector files. */
+    fun JsonObject.product(): Product = Product(
+        id = str("id"),
+        name = str("name"),
+        category = Category.fromKey(str("category")) ?: fail("Unknown category in $this"),
+        unit = strOrNull("unit")?.let { MeasureUnit.fromKey(it) ?: fail("Unknown unit: $it") },
+        barcode = optional("barcode"),
+        foodId = optional("foodId"),
+        note = optional("note"),
+        storageText = optional("storageText"),
+    )
+
+    /** A storage area in the form of the vector files. They have no `fixed` key. */
+    fun JsonObject.storageArea(): StorageArea = StorageArea(str("id"), str("name"), kindAt("kind"), fixed = false)
+
+    /** The storage kind at the [key]. */
+    fun JsonObject.kindAt(key: String): StorageKind = StorageKind.fromKey(str(key)) ?: fail("Unknown storage kind in $this")
 }

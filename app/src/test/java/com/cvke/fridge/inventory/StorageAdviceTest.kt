@@ -59,6 +59,21 @@ class StorageAdviceTest {
     }
 
     @Test
+    fun theGeneralAdviceHasTheOpenedDaysOfTheStorageKind() {
+        // Ketchup: 1 year in the pantry, and 6 months in the fridge after the bottle is opened.
+        val ketchup = checkNotNull(StorageAdvices.of(null, table.food("fk-348"))?.general)
+        assertEquals(listOf(StorageKind.PANTRY, StorageKind.FRIDGE), ketchup.kinds.map { it.kind })
+        assertEquals(KeepTime(1, KeepTime.Unit.YEARS) to null, ketchup.kinds[0].time to ketchup.kinds[0].openedTime)
+        assertEquals(null to KeepTime(6, KeepTime.Unit.MONTHS), ketchup.kinds[1].time to ketchup.kinds[1].openedTime)
+        // A food with opened days and nothing else has general advice for them.
+        val bare = Food("x", "Thing", null, Category.OTHER, emptyList(), emptyMap(), openedDays = mapOf(StorageKind.FRIDGE to 7))
+        assertEquals(
+            listOf(KindAdvice(StorageKind.FRIDGE, null, null, KeepTime(1, KeepTime.Unit.WEEKS))),
+            StorageAdvices.of(null, bare)?.general?.kinds,
+        )
+    }
+
+    @Test
     fun theStorageTextOfThePackageAndTheGeneralAdviceAreTwoParts() {
         val both = checkNotNull(StorageAdvices.of("Bei -18 °C lagern.", table.food("fk-571")))
         assertEquals("Bei -18 °C lagern.", both.packageText)

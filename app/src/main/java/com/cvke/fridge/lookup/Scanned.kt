@@ -1,8 +1,10 @@
 package com.cvke.fridge.lookup
 
+import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageHints
+import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.StorageTexts
 import kotlinx.serialization.Serializable
 
@@ -17,6 +19,9 @@ enum class ScanSource {
 
     /** The lookup failed, and the person adds the food by hand. The barcode stays. */
     NOT_LOOKED_UP,
+
+    /** The lookup pause was on, so the app sent no lookup ([ProductLookup]). The person adds the food by hand. */
+    LOOKUP_PAUSED,
 
     /** A product in the inventory has the barcode. The app did not use the network. */
     IN_INVENTORY,
@@ -33,6 +38,9 @@ enum class ScanSource {
  * @property unit The key of the unit of [quantity], or null.
  * @property storageKind The key of the storage kind of the storage hint of the product, or null.
  * @property storageText The storage text of the product in the form that the app saves ([StorageTexts]), or null.
+ * @property printedDate The printed date of a GS1 2D barcode, as the text of a [CalendarDate], or null.
+ * @property printedDateKind The kind of [printedDate]: best before (AI 15) or expiration (AI 17). Its date type goes
+ *   into the add form with the date ([DateKind.dateType]).
  */
 @Serializable
 data class Scanned(
@@ -45,7 +53,22 @@ data class Scanned(
     val unit: String? = null,
     val storageKind: String? = null,
     val storageText: String? = null,
-)
+    val printedDate: String? = null,
+    val printedDateKind: DateKind? = null,
+) {
+    /** The scan with the printed date of the barcode that the camera read. */
+    fun withDate(code: ScannedCode?): Scanned =
+        if (code?.date == null) this else copy(printedDate = code.date.text, printedDateKind = code.dateKind)
+}
+
+/**
+ * One read of the scanner: the barcode in the form of [Barcodes], and the printed date of a GS1 2D barcode ([Gs1]), or
+ * null.
+ */
+data class ScannedCode(val barcode: String, val date: CalendarDate? = null, val dateKind: DateKind? = null) {
+    /** The text that tells one read from another read, for [com.cvke.fridge.scan.ScanDebouncer]. */
+    val key: String get() = listOfNotNull(barcode, date?.text, dateKind?.name).joinToString(" ")
+}
 
 /** Makes the values of the add form from a scan. */
 object ScannedFoods {

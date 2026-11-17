@@ -2,6 +2,7 @@ package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
@@ -267,6 +268,55 @@ class AddFoodFormTest {
         val scanned = AddFoodForm.scanned(Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter"), "fridge", '.')
         assertEquals(estimated("2026-12-12"), scanned.estimate(products, areas, foods, today))
         assertEquals(estimated("2026-12-12"), scanned.action(products, areas, foods, today)?.expiry)
+    }
+
+    @Test
+    fun thePrintedDateOfAGs1BarcodeIsThePrintedDateOfTheForm() {
+        val scan = Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter", printedDate = "2027-01-31", printedDateKind = DateKind.BEST_BEFORE)
+        val scanned = AddFoodForm.scanned(scan, "fridge", '.')
+        assertEquals(ExpiryInput.Printed(checkNotNull(CalendarDate.parse("2027-01-31"))), scanned.expiry)
+        // The action saves a printed date, as a typed date, with the date type that the barcode gives.
+        assertEquals(DateType.BEST_BEFORE, scanned.dateType)
+        assertEquals(ExpiryDate(date("2027-01-31"), ExpirySource.PRINTED, DateType.BEST_BEFORE), scanned.action(products, areas, foods, today)?.expiry)
+        // The expiration date of a barcode is a use-by date (ADR 0014).
+        val expiration = AddFoodForm.scanned(scan.copy(printedDateKind = DateKind.EXPIRATION), "fridge", '.')
+        assertEquals(ExpiryDate(date("2027-01-31"), ExpirySource.PRINTED, DateType.USE_BY), expiration.action(products, areas, foods, today)?.expiry)
+        // A text that is not a date gives the estimated date, and no date type.
+        assertEquals(ExpiryInput.Suggested, AddFoodForm.scannedExpiry(scan.copy(printedDate = "2027-02-30")))
+        assertNull(AddFoodForm.scannedDateType(scan.copy(printedDate = "2027-02-30")))
+        assertNull(AddFoodForm.scannedDateType(null))
+    }
+
+    @Test
+    fun theDateTypeIsSavedOnlyWithAPrintedDate() {
+        val form = AddFoodForm(name = "Butter", foodId = "f-butter", dateType = DateType.USE_BY)
+        // The date type has no effect on an estimated date, and "No expiry date" has none.
+        assertEquals(estimated("2026-12-12"), form.action(products, areas, foods, today)?.expiry)
+        assertNull(form.withExpiry(ExpiryInput.None).action(products, areas, foods, today)?.expiry)
+
+        val printed = AddFoodForm(name = "Butter", foodId = "f-butter").withExpiry(ExpiryInput.Printed(date("2026-12-01")))
+        // The date type starts as not known. The app does not guess it.
+        assertEquals(ExpiryDate(date("2026-12-01"), ExpirySource.PRINTED), printed.action(products, areas, foods, today)?.expiry)
+        val useBy = printed.copy(dateType = DateType.USE_BY)
+        assertEquals(ExpiryDate(date("2026-12-01"), ExpirySource.PRINTED, DateType.USE_BY), useBy.action(products, areas, foods, today)?.expiry)
+        // A new printed date keeps the date type. A date that is not printed removes it, also for a later printed date.
+        assertEquals(DateType.USE_BY, useBy.withExpiry(ExpiryInput.Printed(date("2026-12-05"))).dateType)
+        val again = useBy.withExpiry(ExpiryInput.Suggested).withExpiry(ExpiryInput.Printed(date("2026-12-05")))
+        assertEquals(ExpiryDate(date("2026-12-05"), ExpirySource.PRINTED), again.action(products, areas, foods, today)?.expiry)
+    }
+
+    @Test
+    fun aScannedDateBringsItsDateTypeAndAReadWithNoLabelWordsKeepsTheSelection() {
+        val form = AddFoodForm(name = "Butter")
+        val bestBefore = form.withScannedDate(ScannedDate(date("2027-03-12"), DateType.BEST_BEFORE))
+        assertEquals(ExpiryDate(date("2027-03-12"), ExpirySource.PRINTED, DateType.BEST_BEFORE), bestBefore.action(products, areas, foods, today)?.expiry)
+        // The second read has no label words: the date changes, and the date type of the form stays.
+        val second = bestBefore.withScannedDate(ScannedDate(date("2027-03-13"), null))
+        assertEquals(ExpiryDate(date("2027-03-13"), ExpirySource.PRINTED, DateType.BEST_BEFORE), second.action(products, areas, foods, today)?.expiry)
+        // A form with no selection gets no date type from such a read.
+        assertEquals(ExpiryDate(date("2027-03-13"), ExpirySource.PRINTED), form.withScannedDate(ScannedDate(date("2027-03-13"), null)).action(products, areas, foods, today)?.expiry)
+        // The next food has no date type.
+        assertNull(bestBefore.next().dateType)
     }
 
     @Test

@@ -26,11 +26,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.inventory.BatchForm
 import com.cvke.fridge.inventory.ExpiryChoice
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.ProductForm
+import com.cvke.fridge.inventory.ScannedDate
 import java.text.DecimalFormatSymbols
 import java.util.UUID
 
@@ -127,8 +129,11 @@ fun EditProductScreen(
 }
 
 /**
- * The form that edits a batch: its quantity, its storage area, its date added, and its expiry date. An estimated
- * date follows a change of the storage area or of the date added. A printed date stays.
+ * The form that edits a batch: its quantity, its storage area, its date added, its expiry date, and its opened date.
+ * An estimated date follows a change of the storage area or of the date added. A printed date stays, and it has its
+ * date type below it. "Scan date" opens the date scanner, and the date that the person accepts there becomes the
+ * printed date, with the date type that its label words give. The opened date is the last field: the person corrects
+ * it here, or removes it with "Not opened".
  */
 @Composable
 fun EditBatchScreen(
@@ -139,6 +144,9 @@ fun EditBatchScreen(
     onPerform: (InventoryAction, String) -> Unit,
     onFormWriteRead: (String) -> Unit,
     onManageAreas: () -> Unit,
+    scannedDates: Map<String, ScannedDate>,
+    onScanDate: (token: String) -> Unit,
+    onScannedDateRead: (token: String) -> Unit,
     onTryAgain: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -161,6 +169,12 @@ fun EditBatchScreen(
     val saving = formWrite == FormWrite.Saving(token)
     val failed = (formWrite as? FormWrite.Failed)?.takeIf { it.token == token }
     SavedEffect(formWrite, token, onFormWriteRead, onClose)
+    // The date that the person accepted on the date scanner is the printed date of the batch, as a typed date.
+    LaunchedEffect(scannedDates[token]) {
+        val scanned = scannedDates[token] ?: return@LaunchedEffect
+        form = form.withScannedDate(scanned)
+        onScannedDateRead(token)
+    }
 
     if (pickingDateAdded) {
         DateDialog(
@@ -215,11 +229,20 @@ fun EditBatchScreen(
             )
             ExpiryField(
                 input = form.expiry,
-                expiry = ExpiryChoice.expiry(form.expiry, suggested),
+                expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
                 suggested = suggested,
                 // The hint is true only for a date that comes from the table of foods for these values.
                 estimateHint = if (suggested != null && suggested == tableEstimate) estimateHint(food, area?.kind) else null,
-                onChange = { form = form.copy(expiry = it) },
+                onChange = { form = form.withExpiry(it) },
+                onScanDate = { onScanDate(token) },
+                dateType = form.dateType,
+                onDateTypeChange = { form = form.copy(dateType = it) },
+            )
+            OpenedDateField(
+                openedDate = form.openedDate,
+                estimateHint = openedEstimateHint(food, area?.kind),
+                today = ready.today,
+                onChange = { form = form.copy(openedDate = it) },
             )
             if (failed != null) SaveFailedNote(failed.reason)
         }
@@ -261,7 +284,9 @@ private val ProductFormSaver: Saver<ProductForm, Any> = listSaver(
 )
 
 private val BatchFormSaver: Saver<BatchForm, Any> = listSaver(
-    save = { listOf(it.quantity, it.storageAreaId, it.dateAdded.text, expiryInputText(it.expiry), it.checked) },
+    save = {
+        listOf(it.quantity, it.storageAreaId, it.dateAdded.text, expiryInputText(it.expiry), it.checked, it.dateType?.key, it.openedDate?.text)
+    },
     restore = { saved ->
         CalendarDate.parse(saved[2] as String)?.let { dateAdded ->
             BatchForm(
@@ -269,6 +294,8 @@ private val BatchFormSaver: Saver<BatchForm, Any> = listSaver(
                 storageAreaId = saved[1] as String,
                 dateAdded = dateAdded,
                 expiry = expiryInputOf(saved[3] as String),
+                dateType = (saved[5] as String?)?.let(DateType::fromKey),
+                openedDate = (saved[6] as String?)?.let(CalendarDate::parse),
                 checked = saved[4] as Boolean,
             )
         }

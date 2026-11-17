@@ -2,6 +2,7 @@ package com.cvke.fridge
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -11,9 +12,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
+import com.cvke.fridge.core.ExpiryDate
+import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.lookup.HttpResponse
+import com.cvke.fridge.scan.ScanRead
+import com.google.mlkit.vision.barcode.common.Barcode
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,7 +29,8 @@ import org.junit.Test
 /**
  * From a barcode to a saved food, through the production code path: the scanner, the product lookup with its cache,
  * the add form, and the change log. The test types the barcode, which is the second way into the same lookup: the
- * emulator has no camera picture with a barcode. [FakeServer] answers in the place of Open Food Facts.
+ * emulator has no camera picture with a barcode. For the GS1 2D barcodes, [TestScanReads] gives the raw value in the
+ * place of the camera and its barcode reader. [FakeServer] answers in the place of Open Food Facts.
  */
 class BarcodeDeviceTest : DeviceTest() {
     private fun openScanner() {
@@ -85,6 +93,56 @@ class BarcodeDeviceTest : DeviceTest() {
         assertTrue("The snackbar covers the panel", undo.bottom <= panel.top)
         assertEquals(1, FakeServer.requests.size)
         assertEquals(2, inventory().batches.count { it.productId == product.id })
+    }
+
+    @Test
+    fun aGs1BarcodeGivesTheGtinForTheLookupAndThePrintedDateForTheForm() {
+        FakeServer.answer = { HttpResponse(200, OAT_DRINK) }
+        start(emptyList())
+        openScanner()
+        rule.waitForIdle()
+
+        // A QR Code with an ordinary web link is not a barcode for the app: no lookup, and the scanner stays.
+        TestScanReads.read(ScanRead.Code(Barcode.FORMAT_QR_CODE, "https://example.com/menu"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("lookup_looking").assertDoesNotExist()
+        assertEquals(0, FakeServer.requests.size)
+
+        // A GS1 DataMatrix: the GTIN (01) goes to the lookup, and the best before date (15, day 00) to the form.
+        TestScanReads.read(ScanRead.Code(Barcode.FORMAT_DATA_MATRIX, "0109520123456788" + "15270300" + "10L4711"))
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("field_name").assertTextContains("Oat drink")
+        rule.onNodeWithTag("field_expiry").performScrollTo().assertTextContains("from the barcode", substring = true)
+        // The barcode says that the date is a best before date, so the form has that date type.
+        rule.onNodeWithTag("date_type_bestBefore").performScrollTo().assertIsSelected()
+        val endOfMarch = checkNotNull(CalendarDate.of(2027, 3, 31))
+        // Only the barcode leaves the phone.
+        val url = FakeServer.requests.single().first
+        assertTrue(url.contains("/9520123456788?") && !url.contains("270300") && !url.contains("L4711"))
+        rule.onNodeWithTag("save_scan_next").performClick()
+        waitFor(hasTestTag("scan_screen"))
+        assertEquals(ExpiryDate(endOfMarch, ExpirySource.PRINTED, DateType.BEST_BEFORE), inventory().batches.single().expiry)
+
+        // A GS1 Digital Link in a QR Code, any domain: the product is in the inventory, and the form gets the
+        // expiration date (17), which is a use-by date (ADR 0014 in the cvkefridge repository).
+        waitFor(hasText("Oat drink added"))
+        rule.waitForIdle()
+        TestScanReads.read(ScanRead.Code(Barcode.FORMAT_QR_CODE, "https://brand.example/p/01/09520123456788?17=270415"))
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("name_existing", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("field_expiry").performScrollTo().assertTextContains("from the barcode", substring = true)
+        rule.onNodeWithTag("date_type_useBy").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("save").performClick()
+        rule.waitUntil(10_000) { inventory().batches.size == 2 }
+        val expiries = inventory().batches.map { it.expiry }.toSet()
+        assertEquals(
+            setOf(
+                ExpiryDate(endOfMarch, ExpirySource.PRINTED, DateType.BEST_BEFORE),
+                ExpiryDate(checkNotNull(CalendarDate.of(2027, 4, 15)), ExpirySource.PRINTED, DateType.USE_BY),
+            ),
+            expiries,
+        )
+        assertEquals(1, FakeServer.requests.size)
     }
 
     @Test
@@ -171,6 +229,9 @@ class BarcodeDeviceTest : DeviceTest() {
 
         /** A frozen pizza in the form of an answer of Open Food Facts. It is not a real answer. */
         const val FROZEN_PIZZA = """{"code":"4006381333931","product":{"brands":"Dr. Oetker","categories_tags":["en:frozen-foods","en:meals","en:pizzas-pies-and-quiches","en:pizzas","en:frozen-pizzas-and-pies","en:frozen-pizzas"],"conservation_conditions":"$STORAGE_TEXT","product_name":"Ristorante Mozzarella","quantity":"355 g"},"status":1,"status_verbose":"product found"}"""
+
+        /** A product in the form of an answer of Open Food Facts, for the GS1 example GTIN. It is not a real answer. */
+        const val OAT_DRINK = """{"code":"9520123456788","product":{"product_name":"Oat drink","quantity":"1 l"},"status":1,"status_verbose":"product found"}"""
 
         const val NUTELLA = """{"code":"3017620422003","product":{"brands":"Ferrero, Nutella","categories_tags":["en:breakfasts","en:spreads","en:sweet-spreads","fr:pates-a-tartiner","en:hazelnut-spreads","en:confectionary-based-spreads","fr:Nutella"],"generic_name":"Hazelnut And Cocoa Spread","product_name":"Nutella","product_name_en":"Nutella","quantity":"400 g e"},"status":1,"status_verbose":"product found"}"""
     }

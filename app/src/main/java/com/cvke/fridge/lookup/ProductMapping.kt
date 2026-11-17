@@ -59,17 +59,36 @@ object ProductNames {
 /**
  * The category of a looked-up product from its category tags. A rule matches a whole tag of the taxonomy of Open Food
  * Facts. The tags of a product include the parent categories, so a few general tags are sufficient. The rules apply
- * in this order, and the first category that matches is the result: dairy, meat, beverage, bakery, condiment,
- * produce. A drinking yoghurt is then dairy, and a fruit juice is a beverage.
+ * in this order, and the first category that matches is the result. ADR 0017 in the cvkefridge repository has the
+ * reasons for the order and for each tag. The main ones:
+ *
+ * - canned comes first: canned tuna is canned, not meat, and canned soup is canned, not a meal.
+ * - meals comes before dairy and meat: a pizza with cheese is a meal.
+ * - bakery comes before snacks: the taxonomy puts biscuits, cakes, and pastries under the sweet snacks.
+ * - snacks comes before baking: chocolate for cooking is a snack, as the food "Chocolate".
+ * - baking comes before condiment: salt and spices are under the condiments. It uses the oils and the animal fats,
+ *   not all fats, because some spreads have the tag of the fats.
+ * - condiment comes before grains: peanut butter is a spread and also a legume product.
+ *
+ * The category of each food of the table agrees with these rules, because [FoodMatch] looks only at the foods of the
+ * category of the product.
  */
 object ProductCategories {
     private val rules: List<Pair<Category, Set<String>>> = listOf(
+        Category.CANNED to setOf("en:canned-foods"),
+        Category.MEALS to setOf("en:meals", "en:sandwiches", "en:hummus"),
         Category.DAIRY to setOf("en:dairies", "en:eggs"),
-        Category.MEAT to setOf("en:meats", "en:poultries", "en:fishes", "en:seafood"),
+        Category.MEAT to setOf("en:meats-and-their-products", "en:meats", "en:poultries", "en:fishes", "en:seafood"),
         Category.BEVERAGE to setOf("en:beverages"),
         Category.BAKERY to setOf("en:breads", "en:biscuits-and-cakes", "en:pastries", "en:viennoiseries"),
+        Category.SNACKS to setOf("en:snacks", "en:confectioneries", "en:chocolates", "en:desserts", "en:nuts"),
+        Category.BAKING to setOf(
+            "en:vegetable-oils", "en:animal-fats", "en:sweeteners", "en:herbs-and-spices", "en:salts", "en:flours",
+            "en:cooking-helpers",
+        ),
         Category.CONDIMENT to setOf("en:condiments", "en:sauces", "en:spreads"),
-        Category.PRODUCE to setOf("en:fruits", "en:vegetables", "en:fruits-based-foods", "en:vegetables-based-foods"),
+        Category.GRAINS to setOf("en:cereals-and-their-products", "en:pastas", "en:legumes-and-their-products", "en:seeds"),
+        Category.PRODUCE to setOf("en:fruits", "en:vegetables", "en:fruit-based-foods", "en:vegetables-based-foods"),
     )
 
     /** The category of the tags, or null when no rule matches. Case has no effect. */

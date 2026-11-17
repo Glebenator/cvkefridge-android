@@ -11,7 +11,8 @@ class UseFirstVectorsTest {
     @Test
     fun order() {
         for (case in SpecFiles.cases(file)) {
-            val order = UseFirst.order(case.list("batches").map { it.batch() })
+            // The batches have no opened date, so the good-until date is the expiry date.
+            val order = UseFirst.order(case.list("batches").map { it.batch() }) { GoodUntil.of(it, openedDays = null) }
             SpecFiles.check(file, case, json("order" to order.map { it.id }))
         }
     }

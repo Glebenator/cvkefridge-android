@@ -28,14 +28,22 @@ sealed interface ChangeBody {
     /** Adds a batch. */
     data class BatchAdded(val batch: Batch) : ChangeBody
 
-    /** Replaces the values of a batch. It makes no history entry. */
+    /**
+     * Replaces the values of a batch. It makes no history entry. It replaces all of them: an [expiry] with no date
+     * type gives the batch no date type, and an [openedDate] of null gives the batch no opened date. An app must thus
+     * give the values that the batch has now for the values that the person does not change.
+     */
     data class BatchEdited(
         val batchId: String,
         val quantity: Long,
         val storageAreaId: String,
         val dateAdded: CalendarDate,
         val expiry: ExpiryDate?,
+        val openedDate: CalendarDate?,
     ) : ChangeBody
+
+    /** Sets the opened date of a batch, or replaces the opened date that the batch has. It changes no other value. */
+    data class BatchOpened(val batchId: String, val date: CalendarDate) : ChangeBody
 
     /** Takes a quantity from a batch, as used. */
     data class BatchUsed(val batchId: String, val quantity: Long, val date: CalendarDate) : ChangeBody

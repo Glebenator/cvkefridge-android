@@ -31,6 +31,7 @@ class ChangeLogVectorsTest {
                 "id" to it.id, "productId" to it.productId, "quantity" to it.quantity,
                 "storageAreaId" to it.storageAreaId, "dateAdded" to it.dateAdded.text,
                 "expiryDate" to it.expiry?.date?.text, "expirySource" to it.expiry?.source?.key,
+                "dateType" to it.dateType?.key, "openedDate" to it.openedDate?.text,
             )
         },
         "history" to inventory.history.map {

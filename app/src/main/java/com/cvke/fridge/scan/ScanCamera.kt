@@ -17,29 +17,38 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
+import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.lookup.Barcodes
+import com.cvke.fridge.lookup.ScannedCode
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.util.Size as PixelSize
+import java.util.TimeZone
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
-/** What the camera of the scanner does. */
+/** What the camera of a scanner does. */
 enum class CameraStatus {
     /** The camera opens, or it is closed while the app is not on the screen. */
     STARTING,
 
-    /** The preview shows the picture of the camera, and the reader looks for barcodes. */
+    /** The preview shows the picture of the camera, and the reader reads the pictures. */
     RUNNING,
 
     /** The camera cannot open, for example because another app uses it. */
@@ -47,32 +56,39 @@ enum class CameraStatus {
 }
 
 /**
- * The camera of the scanner: the preview, and the barcode reader of ML Kit with the model in the app. The model works
- * with no connection and with no Google Play services. The pictures stay in memory for the time of one read. The app
- * does not keep them, and does not send them.
- *
- * The reader reads only the barcodes of retail packages: EAN-13, EAN-8, UPC-A, and UPC-E. It gives each barcode with
- * a correct check digit to [onRead], on the main thread, in the form of [Barcodes]. [ScanDebouncer] decides which
- * reads count.
+ * Reads one picture of the camera: the barcode reader or the text recogniser of ML Kit, with the model in the app. The
+ * models work with no connection and with no Google Play services.
+ */
+interface FrameReader<T> {
+    /** Reads the [image]. The task runs on the threads of ML Kit. */
+    fun read(image: InputImage): Task<T>
+
+    /** Stops the reader. */
+    fun close()
+}
+
+/**
+ * The camera of a scanner: the preview, and a [FrameReader] that reads the pictures. The pictures stay in memory for the
+ * time of one read. The app does not keep them, and does not send them. Each result of the reader goes to [onRead], on
+ * the main thread, while the camera is not [isPaused].
  *
  * Call [run] in a coroutine while the scanner is on the screen, and [close] when the scanner goes away.
+ *
+ * @param resolution The size of the pictures for the reader. A larger picture shows smaller text, and the reader is
+ *   slower.
  */
-class BarcodeCamera(private val onRead: (String) -> Unit) {
+class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, private val onRead: (T) -> Unit) {
     private val preview = Preview.Builder().build()
 
-    // A picture of about 1280 x 720 pixels is sufficient for a barcode, and the reader stays fast.
     private val analysis = ImageAnalysis.Builder()
         .setResolutionSelector(
             ResolutionSelector.Builder()
-                .setResolutionStrategy(
-                    ResolutionStrategy(PixelSize(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
-                )
+                .setResolutionStrategy(ResolutionStrategy(resolution, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                 .build(),
         )
         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
         .build()
 
-    private val reader = retailBarcodeReader()
     private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
     private val paused = AtomicBoolean(false)
 
@@ -110,16 +126,17 @@ class BarcodeCamera(private val onRead: (String) -> Unit) {
 
     /**
      * Opens the back camera for the [owner], or the front camera when the device has no back camera, and keeps it
-     * open until the coroutine is cancelled. The camera closes by itself while the [owner] is stopped.
+     * open until the coroutine is cancelled. The camera closes by itself while the [owner] is stopped. CameraX binds
+     * the camera on the main thread only, so the function runs there, also when the caller resumes on another thread.
      */
-    suspend fun run(context: Context, owner: LifecycleOwner) {
+    suspend fun run(context: Context, owner: LifecycleOwner): Unit = withContext(Dispatchers.Main.immediate) {
         val provider = try {
             ProcessCameraProvider.awaitInstance(context)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             _status.value = CameraStatus.FAILED
-            return
+            return@withContext
         }
         val bound = try {
             val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA).first(provider::hasCamera)
@@ -127,7 +144,7 @@ class BarcodeCamera(private val onRead: (String) -> Unit) {
         } catch (_: Exception) {
             // No camera that CameraX can use, or the camera cannot be bound.
             _status.value = CameraStatus.FAILED
-            return
+            return@withContext
         }
         camera = bound
         _hasTorch.value = bound.cameraInfo.hasFlashUnit()
@@ -189,32 +206,84 @@ class BarcodeCamera(private val onRead: (String) -> Unit) {
             proxy.close()
             return
         }
-        reader.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
-            .addOnSuccessListener { barcodes ->
-                if (paused.get()) return@addOnSuccessListener
-                barcodes.forEach { barcode -> barcode.retailBarcode()?.let(onRead) }
-            }
+        reader.read(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
+            .addOnSuccessListener { result -> if (!paused.get()) onRead(result) }
             // The next picture comes when this one is closed.
             .addOnCompleteListener { proxy.close() }
     }
-
 }
 
-/** The barcode reader of ML Kit for the formats of retail packages: EAN-13, EAN-8, UPC-A, and UPC-E. */
+/**
+ * The barcode reader of the scanner. It reads the barcodes of retail packages (EAN-13, EAN-8, UPC-A, UPC-E) and the
+ * GS1 2D barcodes (GS1 DataMatrix, and a QR Code or a Data Matrix with a GS1 Digital Link URI). It gives each barcode
+ * with a correct check digit in the form of [Barcodes], with the printed date of GS1 data ([Gs1]). A QR Code with no
+ * GS1 data, for example a web link, gives nothing: the app does not open it.
+ *
+ * @param today The date of today, for the century of a GS1 date.
+ */
+class BarcodeFrameReader(private val today: () -> CalendarDate = ::deviceToday) : FrameReader<List<ScannedCode>> {
+    private val scanner = retailBarcodeReader()
+
+    override fun read(image: InputImage): Task<List<ScannedCode>> =
+        scanner.process(image).continueWith { task -> task.result.mapNotNull { it.scannedCode(today()) } }
+
+    override fun close() = scanner.close()
+}
+
+/**
+ * The text recogniser of the date scanner, for the Latin alphabet. It gives the lines of text near the middle of the
+ * picture, where the scan window is, from the top to the bottom. The lines near the edges are often other text of the
+ * package.
+ */
+class TextFrameReader : FrameReader<List<String>> {
+    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+    override fun read(image: InputImage): Task<List<String>> {
+        val turned = image.rotationDegrees % 180 != 0
+        val width = if (turned) image.height else image.width
+        val height = if (turned) image.width else image.height
+        return recognizer.process(image).continueWith { task -> linesNearTheMiddle(task.result, width, height) }
+    }
+
+    override fun close() = recognizer.close()
+
+    private fun linesNearTheMiddle(text: Text, width: Int, height: Int): List<String> =
+        text.textBlocks.asSequence()
+            .flatMap { it.lines }
+            .filter { line ->
+                val box = line.boundingBox ?: return@filter true
+                box.centerY() in (height * 0.2f).toInt()..(height * 0.8f).toInt() && box.centerX() in 0..width
+            }
+            .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
+            .map { it.text }
+            .toList()
+}
+
+/** The barcode reader of ML Kit for the formats of retail packages and the GS1 2D barcodes. */
 internal fun retailBarcodeReader(): BarcodeScanner = BarcodeScanning.getClient(
     BarcodeScannerOptions.Builder()
-        .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
+        .setBarcodeFormats(
+            Barcode.FORMAT_EAN_13,
+            Barcode.FORMAT_EAN_8,
+            Barcode.FORMAT_UPC_A,
+            Barcode.FORMAT_UPC_E,
+            Barcode.FORMAT_DATA_MATRIX,
+            Barcode.FORMAT_QR_CODE,
+        )
         .build(),
 )
 
-/** The barcode of a read in the form of [Barcodes], or null for another format or a wrong check digit. */
+/** The barcode of a read of a retail format in the form of [Barcodes], or null for another format or a wrong check digit. */
 internal fun Barcode.retailBarcode(): String? {
-    val format = when (format) {
-        Barcode.FORMAT_EAN_13 -> Barcodes.Format.EAN_13
-        Barcode.FORMAT_EAN_8 -> Barcodes.Format.EAN_8
-        Barcode.FORMAT_UPC_A -> Barcodes.Format.UPC_A
-        Barcode.FORMAT_UPC_E -> Barcodes.Format.UPC_E
-        else -> return null
-    }
+    val format = retailFormat(format) ?: return null
     return rawValue?.let { Barcodes.fromScan(format, it) }
+}
+
+/** The read of a retail barcode or of a GS1 2D barcode, or null for another code ([scannedCode]). */
+internal fun Barcode.scannedCode(today: CalendarDate): ScannedCode? = scannedCode(format, rawValue, today)
+
+/** The date of now in the time zone of the device. */
+fun deviceToday(): CalendarDate {
+    val now = System.currentTimeMillis()
+    return checkNotNull(CalendarDate.ofInstant(now, TimeZone.getDefault().getOffset(now) / 1000)) { "The clock is out of range" }
 }

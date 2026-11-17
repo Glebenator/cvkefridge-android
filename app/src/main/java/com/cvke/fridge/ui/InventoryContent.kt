@@ -3,8 +3,10 @@ package com.cvke.fridge.ui
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
-import com.cvke.fridge.core.ExpiryDate
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Freshness
+import com.cvke.fridge.core.GoodUntil
+import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
@@ -14,6 +16,7 @@ import com.cvke.fridge.core.UseFirst
  * One expired or expiring batch on Home.
  *
  * @property quantity A whole number of thousandths.
+ * @property goodUntil The good-until date of the batch and its source (rule 5.2 of the shared specification).
  */
 data class AttentionBatch(
     val id: String,
@@ -22,7 +25,7 @@ data class AttentionBatch(
     val category: Category,
     val quantity: Long,
     val unit: MeasureUnit?,
-    val expiry: ExpiryDate,
+    val goodUntil: GoodUntil,
     val daysLeft: Int,
     val freshness: Freshness,
 )
@@ -37,10 +40,12 @@ data class AreaSummary(val id: String, val name: String, val foodCount: Int)
  * @property quantity The sum of the batches, in thousandths.
  * @property firstQuantity The quantity of the batch to use first, in thousandths.
  * @property dateAdded The date added of the newest batch.
- * @property expiry The expiry date of the batch to use first, or null.
+ * @property goodUntil The good-until date of the batch to use first and its source, or null.
  * @property freshness The freshness of the batch to use first.
  * @property batchFreshness The freshness of each batch. A food can have an expired batch and an expiring batch.
- * @property expiryDateCount The number of different expiry dates of the batches.
+ * @property dateCount The number of different good-until dates of the batches.
+ * @property openedDateCounted True when one of these dates comes from an opened date. The dates are then not all
+ *   expiry dates, and the card does not call them expiry dates.
  */
 data class FoodRow(
     val key: String,
@@ -54,11 +59,12 @@ data class FoodRow(
     val areaId: String,
     val areaName: String,
     val dateAdded: CalendarDate,
-    val expiry: ExpiryDate?,
+    val goodUntil: GoodUntil?,
     val daysLeft: Int?,
     val freshness: Freshness,
     val batchFreshness: Set<Freshness>,
-    val expiryDateCount: Int,
+    val dateCount: Int,
+    val openedDateCounted: Boolean = false,
     val note: String? = null,
 )
 
@@ -122,7 +128,8 @@ enum class SortKey(val ascendingFirst: Boolean) {
 }
 
 /**
- * What the two screens show, calculated from the inventory and the date of today.
+ * What the two screens show, calculated from the inventory and the date of today. The days left, the freshness, and the
+ * use-first order come from the good-until date of each batch (rule 5.2 of the shared specification).
  *
  * @property attention The first expired and expiring batches, in the use-first order.
  * @property expiredCount The number of all expired batches.
@@ -176,28 +183,32 @@ data class InventoryContent(
         /** The largest number of batches that Home shows. */
         const val ATTENTION_COUNT = 5
 
-        fun of(inventory: Inventory, today: CalendarDate, sample: Boolean = false): InventoryContent {
+        /** The content for [today]. [foods] gives the opened days for the good-until date. */
+        fun of(inventory: Inventory, today: CalendarDate, foods: FoodTable, sample: Boolean = false): InventoryContent {
             val products = inventory.products.associateBy { it.id }
+            val dates = inventory.goodUntilDates(foods)
             val areas = inventory.storageAreas.sortedWith(areaOrder)
             val areaNames = areas.associate { it.id to it.name }
             // A batch is on a screen only with its product and its storage area.
             val active = inventory.activeBatches.filter { it.productId in products && it.storageAreaId in areaNames }
 
-            val useFirst = UseFirst.order(active).mapNotNull { batch ->
-                val expiry = batch.expiry ?: return@mapNotNull null
+            val useFirst = UseFirst.order(active, dates::of).mapNotNull { batch ->
+                val goodUntil = dates.of(batch) ?: return@mapNotNull null
                 val product = products.getValue(batch.productId)
-                val daysLeft = today.daysUntil(expiry.date)
+                val daysLeft = today.daysUntil(goodUntil.date)
                 val freshness = Freshness.of(daysLeft)
                 if (freshness != Freshness.EXPIRED && freshness != Freshness.EXPIRING) return@mapNotNull null
-                AttentionBatch(batch.id, product.id, product.name, product.category, batch.quantity, product.unit, expiry, daysLeft, freshness)
+                AttentionBatch(batch.id, product.id, product.name, product.category, batch.quantity, product.unit, goodUntil, daysLeft, freshness)
             }
 
             val areaIndex = areas.withIndex().associate { (index, area) -> area.id to index }
-            val foods = active.groupBy { it.productId to it.storageAreaId }.map { (key, batches) ->
+            val rows = active.groupBy { it.productId to it.storageAreaId }.map { (key, batches) ->
                 val product = products.getValue(key.first)
-                val ordered = UseFirst.order(batches)
+                val ordered = UseFirst.order(batches, dates::of)
                 val first = ordered.first()
-                val daysLeft = Freshness.daysLeft(today, first.expiry?.date)
+                val goodUntil = dates.of(first)
+                val daysLeft = Freshness.daysLeft(today, goodUntil?.date)
+                val goodUntilDates = batches.mapNotNull(dates::of)
                 FoodRow(
                     key = "${key.first}/${key.second}",
                     productId = key.first,
@@ -210,11 +221,12 @@ data class InventoryContent(
                     areaId = key.second,
                     areaName = areaNames.getValue(key.second),
                     dateAdded = batches.maxOf { it.dateAdded },
-                    expiry = first.expiry,
+                    goodUntil = goodUntil,
                     daysLeft = daysLeft,
                     freshness = Freshness.of(daysLeft),
-                    batchFreshness = batches.mapTo(HashSet()) { Freshness.of(Freshness.daysLeft(today, it.expiry?.date)) },
-                    expiryDateCount = batches.mapNotNull { it.expiry?.date }.distinct().size,
+                    batchFreshness = batches.mapTo(HashSet()) { Freshness.of(Freshness.daysLeft(today, dates.of(it)?.date)) },
+                    dateCount = goodUntilDates.map { it.date }.distinct().size,
+                    openedDateCounted = goodUntilDates.any { it.source == GoodUntilSource.OPENED },
                     note = product.note,
                 )
             }.sortedWith(
@@ -227,16 +239,16 @@ data class InventoryContent(
                 attention = useFirst.take(ATTENTION_COUNT),
                 expiredCount = useFirst.count { it.freshness == Freshness.EXPIRED },
                 expiringCount = useFirst.count { it.freshness == Freshness.EXPIRING },
-                areas = areas.map { area -> AreaSummary(area.id, area.name, foods.count { it.areaId == area.id }) },
-                foods = foods,
+                areas = areas.map { area -> AreaSummary(area.id, area.name, rows.count { it.areaId == area.id }) },
+                foods = rows,
                 foodCount = active.map { it.productId }.distinct().size,
                 sample = sample,
             )
         }
 
         /**
-         * The rows in a sort order. Rows that are equal keep their order. A row with no expiry date is last in both
-         * directions of [SortKey.EXPIRY].
+         * The rows in a sort order. Rows that are equal keep their order. [SortKey.EXPIRY] uses the good-until date.
+         * A row with no good-until date is last in both directions of [SortKey.EXPIRY].
          */
         fun sort(foods: List<FoodRow>, key: SortKey, ascending: Boolean): List<FoodRow> {
             fun <T : Comparable<T>> by(value: (FoodRow) -> T): Comparator<FoodRow> =
@@ -249,8 +261,8 @@ data class InventoryContent(
                 SortKey.QUANTITY -> by { it.quantity }
                 SortKey.DATE_ADDED -> by { it.dateAdded }
                 SortKey.EXPIRY -> Comparator { a, b ->
-                    val first = a.expiry?.date
-                    val second = b.expiry?.date
+                    val first = a.goodUntil?.date
+                    val second = b.goodUntil?.date
                     when {
                         first == null && second == null -> 0
                         first == null -> 1

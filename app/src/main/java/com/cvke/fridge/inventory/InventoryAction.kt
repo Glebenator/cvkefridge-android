@@ -6,6 +6,7 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
@@ -42,20 +43,36 @@ sealed interface InventoryAction {
     /** Replaces the values of a product. */
     data class SaveProduct(val product: Product) : InventoryAction
 
-    /** Replaces the values of a batch. */
+    /**
+     * Replaces the values of a batch. The change replaces all of them (rule 7.2 of the shared specification): the
+     * date type is in [expiry], and an [openedDate] of null removes the opened date of the batch.
+     */
     data class EditBatch(
         val batchId: String,
         val quantity: Long,
         val storageAreaId: String,
         val dateAdded: CalendarDate,
         val expiry: ExpiryDate?,
+        val openedDate: CalendarDate?,
     ) : InventoryAction
 
     /**
      * Records a quantity of a product as used or as thrown away. The quantity comes from the batches with the
      * [batchIds], oldest batch first.
+     *
+     * @property openRest True when the person also said that the rest is in an opened package. The batch that keeps a
+     *   part of its quantity then gets the opened date of today, if it has no opened date (see [TakeSource.restBatch]).
      */
-    data class Take(val productId: String, val batchIds: List<String>, val quantity: Long, val outcome: Outcome) : InventoryAction
+    data class Take(
+        val productId: String,
+        val batchIds: List<String>,
+        val quantity: Long,
+        val outcome: Outcome,
+        val openRest: Boolean = false,
+    ) : InventoryAction
+
+    /** Records a batch as opened today (ADR 0013 in the cvkefridge repository). It changes no other value of the batch. */
+    data class OpenBatch(val batchId: String) : InventoryAction
 
     /**
      * Deletes batches that were a mistake. When the product has no other batch, active or ended, the product was the
@@ -73,7 +90,7 @@ sealed interface InventoryAction {
 
     /**
      * Gives a batch a later expiry date, because the food is still good. The date is a chosen date: not from the
-     * package and not an estimate. See [LaterExpiry].
+     * package and not an estimate. A chosen date has no date type. The batch keeps its opened date. See [LaterExpiry].
      */
     data class MoveExpiry(val batchId: String, val date: CalendarDate) : InventoryAction
 
@@ -92,6 +109,9 @@ sealed interface NoticeMessage {
 
     /** [count] is the number of batches. */
     data class BatchDeleted(val name: String, val count: Int) : NoticeMessage
+
+    /** A batch of the food got the opened date of today. */
+    data class Opened(val name: String) : NoticeMessage
 
     /** A batch of the food got a new expiry date. */
     data class ExpiryMoved(val name: String, val date: CalendarDate) : NoticeMessage
@@ -146,15 +166,19 @@ object InventoryActions {
      * The changes for the [action] on the [inventory].
      *
      * @param today The date in the time zone of the device.
+     * @param foods The table of foods. Its opened days give the good-until date for the use-first order of a use.
      * @param newId Makes a random identifier.
      */
-    fun plan(action: InventoryAction, inventory: Inventory, today: CalendarDate, newId: () -> String): Planned = when (action) {
+    fun plan(action: InventoryAction, inventory: Inventory, today: CalendarDate, foods: FoodTable, newId: () -> String): Planned = when (action) {
         is InventoryAction.AddFood -> addFood(action, inventory, today, newId)
         is InventoryAction.SaveProduct -> Planned.Changes(listOf(ChangeBody.ProductSaved(action.product)))
         is InventoryAction.EditBatch -> Planned.Changes(
-            listOf(ChangeBody.BatchEdited(action.batchId, action.quantity, action.storageAreaId, action.dateAdded, action.expiry)),
+            listOf(
+                ChangeBody.BatchEdited(action.batchId, action.quantity, action.storageAreaId, action.dateAdded, action.expiry, action.openedDate),
+            ),
         )
-        is InventoryAction.Take -> take(action, inventory, today)
+        is InventoryAction.Take -> take(action, inventory, today, foods)
+        is InventoryAction.OpenBatch -> openBatch(action, inventory, today)
         is InventoryAction.MoveExpiry -> moveExpiry(action, inventory)
         is InventoryAction.DeleteBatches -> deleteBatches(action, inventory)
         is InventoryAction.DeleteProduct -> {
@@ -211,11 +235,12 @@ object InventoryActions {
         )
     }
 
-    private fun take(action: InventoryAction.Take, inventory: Inventory, today: CalendarDate): Planned {
+    private fun take(action: InventoryAction.Take, inventory: Inventory, today: CalendarDate, foods: FoodTable): Planned {
         val product = inventory.products.firstOrNull { it.id == action.productId }
             ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         val first = action.batchIds.firstOrNull() ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val plan = UseFirst.plan(inventory.batches.filter { it.id in action.batchIds }, action.productId, action.quantity)
+        val batches = inventory.batches.filter { it.id in action.batchIds }
+        val plan = UseFirst.plan(batches, action.productId, action.quantity, inventory.goodUntilDates(foods)::of)
         // With an empty plan, the replay gives the reason: the batch is not there, it has ended, or the quantity is 0.
         val takes = plan.takes.map { it.batchId to it.quantity }.ifEmpty { listOf(first to action.quantity) }
         val bodies = takes.map { (batchId, quantity) ->
@@ -225,16 +250,30 @@ object InventoryActions {
             }
         }
         val taken = plan.takes.sumOf { it.quantity }
-        return Planned.Changes(bodies, NoticeMessage.Taken(product.name, taken, product.unit, action.outcome), undoable = true)
+        // The batch that keeps a part of its quantity. The change is after the takes: "Undo" of the action undoes all.
+        val opened = if (action.openRest) TakeSource.restBatch(batches, plan)?.let { ChangeBody.BatchOpened(it, today) } else null
+        return Planned.Changes(
+            bodies + listOfNotNull(opened),
+            NoticeMessage.Taken(product.name, taken, product.unit, action.outcome),
+            undoable = true,
+        )
+    }
+
+    /** The change `batchOpened` for today. The replay gives the reason when the batch is not there or has ended. */
+    private fun openBatch(action: InventoryAction.OpenBatch, inventory: Inventory, today: CalendarDate): Planned {
+        val batch = inventory.batches.firstOrNull { it.id == action.batchId }
+        val name = inventory.products.firstOrNull { it.id == batch?.productId }?.name.orEmpty()
+        return Planned.Changes(listOf(ChangeBody.BatchOpened(action.batchId, today)), NoticeMessage.Opened(name), undoable = true)
     }
 
     private fun moveExpiry(action: InventoryAction.MoveExpiry, inventory: Inventory): Planned {
         val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val name = inventory.products.firstOrNull { it.id == batch.productId }?.name.orEmpty()
-        // The date is not from the package and not from the table of foods (rule 5 of the shared specification).
+        // The date is not from the package and not from the table of foods (rule 5 of the shared specification), so it
+        // has no date type. The change replaces all values of the batch, so it has the opened date that the batch has.
         val expiry = ExpiryDate(action.date, ExpirySource.CHOSEN)
         return Planned.Changes(
-            listOf(ChangeBody.BatchEdited(batch.id, batch.quantity, batch.storageAreaId, batch.dateAdded, expiry)),
+            listOf(ChangeBody.BatchEdited(batch.id, batch.quantity, batch.storageAreaId, batch.dateAdded, expiry, batch.openedDate)),
             NoticeMessage.ExpiryMoved(name, action.date),
             undoable = true,
         )

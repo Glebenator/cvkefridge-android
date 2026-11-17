@@ -1,6 +1,7 @@
 package com.cvke.fridge.lookup
 
 import java.io.File
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -110,6 +111,82 @@ class ProductLookupTest {
         assertEquals(ProductLookup.MAX_REQUESTS, server.requests)
         // One minute after the first request, the app can send again.
         clock += ProductLookup.WINDOW_MILLIS
+        assertEquals(LookupResult.NotFound, lookup.find("5449000000996"))
+    }
+
+    private val serverError = { HttpResponse(500, "") }
+
+    @Test
+    fun afterAFailureOfTheServerTheNextLookupsSendNoRequestForFiveMinutes() = runBlocking {
+        val server = FakeServer({ throw SocketTimeoutException() }, found("Water"))
+        val lookup = lookup(server)
+        assertEquals(LookupResult.Failed(LookupFailure.TIMEOUT), lookup.find("5449000000996"))
+        // The pause is for each barcode, not only for the barcode that failed.
+        assertEquals(LookupResult.Paused, lookup.find("3017620422003"))
+        clock += ProductLookup.PAUSE_MILLIS - 1
+        assertEquals(LookupResult.Paused, lookup.find("5449000000996"))
+        assertEquals(1, server.requests)
+        // After 5 minutes, the next lookup asks the server again.
+        clock += 1
+        assertTrue(lookup.find("5449000000996") is LookupResult.Found)
+        assertEquals(2, server.requests)
+    }
+
+    @Test
+    fun anErrorAndARefusalOfTheServerStartThePauseAlso() = runBlocking {
+        for (answer in listOf(serverError, { HttpResponse(503, "") }, { HttpResponse(429, "") }, { HttpResponse(200, "<html>") })) {
+            val server = FakeServer(answer)
+            val lookup = lookup(server, cache(File(folder.root, "pause-${server.hashCode()}.json")))
+            assertTrue(lookup.find("5449000000996") is LookupResult.Failed)
+            assertEquals(LookupResult.Paused, lookup.find("5449000000996"))
+            assertEquals(1, server.requests)
+        }
+    }
+
+    @Test
+    fun aFailureOfTheConnectionOfThePhoneStartsNoPause() = runBlocking {
+        val server = FakeServer({ throw UnknownHostException() }, notFound)
+        val lookup = lookup(server)
+        assertEquals(LookupResult.Failed(LookupFailure.NO_CONNECTION), lookup.find("5449000000996"))
+        assertEquals(LookupResult.NotFound, lookup.find("5449000000996"))
+        assertEquals(2, server.requests)
+    }
+
+    @Test
+    fun tryAgainSendsARequestInThePauseAndAnAnswerEndsThePause() = runBlocking {
+        val server = FakeServer(serverError, serverError, notFound, found("Water"))
+        val lookup = lookup(server)
+        assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996"))
+        // "Try again" asks the server. It fails again, and the pause starts again from this failure.
+        clock += ProductLookup.PAUSE_MILLIS - 1
+        assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996", again = true))
+        clock += 1
+        assertEquals(LookupResult.Paused, lookup.find("5449000000996"))
+        // "Not found" is an answer of the server, so it ends the pause.
+        assertEquals(LookupResult.NotFound, lookup.find("5449000000996", again = true))
+        assertTrue(lookup.find("5449000000996") is LookupResult.Found)
+        assertEquals(4, server.requests)
+    }
+
+    @Test
+    fun theCacheAnswersInThePause() = runBlocking {
+        val server = FakeServer(found("Nutella"), serverError)
+        val lookup = lookup(server)
+        assertTrue(lookup.find("3017620422003") is LookupResult.Found)
+        assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996"))
+        assertEquals("Nutella", (lookup.find("3017620422003") as LookupResult.Found).product.name)
+        assertEquals(LookupResult.Paused, lookup.find("5449000000996"))
+        assertEquals(2, server.requests)
+    }
+
+    @Test
+    fun aClockThatWentBackEndsThePause() = runBlocking {
+        val server = FakeServer(serverError, notFound)
+        val lookup = lookup(server)
+        clock = 10 * ProductLookup.PAUSE_MILLIS
+        assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996"))
+        // The person set the clock back by one hour. The pause must not last for that hour.
+        clock -= 60 * 60_000L
         assertEquals(LookupResult.NotFound, lookup.find("5449000000996"))
     }
 }

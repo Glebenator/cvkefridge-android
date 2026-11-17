@@ -68,7 +68,7 @@ enum class CardAction {
 /**
  * One food, as a Material list item on a card: the photo of the product or the icon of its category, its name, its
  * quantity, the days left of the batch to use first in the colour of its freshness, and its category. A food with
- * batches of different expiry dates says how many. A tap opens the screen of the food.
+ * batches of different dates says how many. A tap opens the screen of the food.
  *
  * The fast actions are on the card (`docs/research/competitor-apps.md` in the cvkefridge repository, sections 4 and
  * 8.2). A swipe to the end records the oldest batch as used. A swipe to the start records it as thrown away. The
@@ -109,7 +109,7 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
         val status = freshnessColor(row.freshness)
         val separator = stringResource(R.string.meta_separator)
         val quantity = quantityText(row.quantity, row.unit)
-        val expiry = expiryText(row.daysLeft, row.expiry)
+        val expiry = expiryText(row.daysLeft, row.goodUntil)
         Card(
             Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
@@ -142,8 +142,11 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
                                 withStyle(SpanStyle(color = status)) { append(expiry) }
                             },
                         )
-                        if (row.expiryDateCount > 1) {
-                            Text(pluralStringResource(R.plurals.expiry_date_count, row.expiryDateCount, row.expiryDateCount))
+                        // The count is of the good-until dates. When one of them comes from an opened date, they are
+                        // not all expiry dates, and the words do not say so.
+                        if (row.dateCount > 1) {
+                            val words = if (row.openedDateCounted) R.plurals.date_count else R.plurals.expiry_date_count
+                            Text(pluralStringResource(words, row.dateCount, row.dateCount))
                         }
                         // The note of the product, on one line. The screen of the food shows all of it.
                         row.note?.let { note ->

@@ -12,30 +12,37 @@ data class Take(val batchId: String, val quantity: Long)
 data class UsePlan(val takes: List<Take>, val shortfall: Long)
 
 /**
- * The use-first order and the plan of a use.
+ * The use-first order and the plan of a use. Rules 5.3 and 6 of `spec/rules.md`.
+ *
+ * Each function takes `goodUntil`, which gives the good-until date of a batch (rule 5.2). For the batches of an
+ * inventory, use [GoodUntilDates.of]. For a batch with no opened date, the good-until date is the expiry date.
  *
  * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/UseFirst.swift` must give the same results for the same input.
  */
 object UseFirst {
     /**
-     * The active batches in the use-first order. A batch with an expiry date is first. Then the earlier expiry date,
-     * the earlier date added, and the smaller identifier are first. The source of the expiry date has no effect.
+     * The active batches in the use-first order. A batch with a good-until date is first. Then the earlier
+     * good-until date, the earlier date added, and the smaller identifier are first. The source of the good-until date
+     * has no effect.
      */
-    fun order(batches: List<Batch>): List<Batch> = batches.filter { it.isActive }.sortedWith(
-        compareBy<Batch> { it.expiry == null }
-            .thenBy(nullsLast()) { it.expiry?.date }
-            .thenBy { it.dateAdded }
-            .thenBy { it.id },
-    )
+    fun order(batches: List<Batch>, goodUntil: (Batch) -> GoodUntil?): List<Batch> {
+        val dates = batches.filter { it.isActive }.map { it to goodUntil(it)?.date }
+        return dates.sortedWith(
+            compareBy<Pair<Batch, CalendarDate?>> { it.second == null }
+                .thenBy(nullsLast()) { it.second }
+                .thenBy { it.first.dateAdded }
+                .thenBy { it.first.id },
+        ).map { it.first }
+    }
 
     /**
-     * The plan to take [quantity] of a product from its active batches. A quantity of 0 or less gives an empty plan
-     * with a shortfall of 0.
+     * The plan to take [quantity] of a product from its active batches, in the use-first order. A quantity of 0 or
+     * less gives an empty plan with a shortfall of 0.
      */
-    fun plan(batches: List<Batch>, productId: String, quantity: Long): UsePlan {
+    fun plan(batches: List<Batch>, productId: String, quantity: Long, goodUntil: (Batch) -> GoodUntil?): UsePlan {
         val takes = mutableListOf<Take>()
         var left = maxOf(quantity, 0L)
-        for (batch in order(batches.filter { it.productId == productId })) {
+        for (batch in order(batches.filter { it.productId == productId }, goodUntil)) {
             if (left == 0L) break
             val taken = minOf(left, batch.quantity)
             takes += Take(batch.id, taken)

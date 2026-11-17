@@ -122,8 +122,8 @@ fun MyFridgeScreen(
 
     // The dialog for a quantity that is used or thrown away. A swipe needs no dialog: it takes all of the oldest batch.
     var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
-    val inventory = (state as? FridgeUiState.Ready)?.inventory
-    taking?.let { request -> if (inventory != null) TakeDialog(request, inventory, onPerform, onDismiss = { taking = null }) }
+    val ready = state as? FridgeUiState.Ready
+    taking?.let { request -> if (ready != null) TakeDialog(request, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
     fun act(row: FoodRow, action: CardAction) {
         val outcome = action.outcome()
         when {
@@ -133,7 +133,7 @@ fun MyFridgeScreen(
             else -> {
                 // With one item left, there is no quantity to choose.
                 val request = TakeRequest(row.productId, row.batchIds, outcome)
-                val take = inventory?.let { request.withoutDialog(it) }
+                val take = ready?.let { request.withoutDialog(it.inventory, it.foods) }
                 if (take != null) onPerform(take) else taking = request
             }
         }

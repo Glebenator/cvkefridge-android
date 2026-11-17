@@ -92,14 +92,15 @@ abstract class CopySpecTables : DefaultTask() {
     }
 }
 
-// The app reads `spec/foods.json` and `spec/storage-hints.json` as the assets `foods.json` and `storage-hints.json`.
-// The files are not in Git a second time.
+// The app reads `spec/foods.json`, `spec/storage-hints.json`, and `spec/before-date-tips.json` as the assets
+// `foods.json`, `storage-hints.json`, and `before-date-tips.json`. The files are not in Git a second time.
 androidComponents {
     onVariants { variant ->
         val copy = tasks.register<CopySpecTables>("copy${variant.name.replaceFirstChar(Char::uppercase)}SpecTables") {
             sources.from(
                 rootProject.layout.projectDirectory.file("spec/foods.json"),
                 rootProject.layout.projectDirectory.file("spec/storage-hints.json"),
+                rootProject.layout.projectDirectory.file("spec/before-date-tips.json"),
             )
         }
         variant.sources.assets?.addGeneratedSourceDirectory(copy, CopySpecTables::outputDir)
@@ -122,6 +123,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.compose)
     implementation(libs.mlkit.barcode.scanning)
+    implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.datastore.core)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)

@@ -15,7 +15,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
-import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.StorageKind
@@ -47,7 +46,7 @@ class InventoryChangesDeviceTest : DeviceTest() {
         waitFor(hasTestTag("suggestion_food_fk-1"))
         rule.onNodeWithTag("suggestion_food_fk-1").performScrollTo().performClick()
         rule.onNodeWithTag("field_name").assertTextContains("Butter")
-        rule.onNodeWithTag("field_category").assertTextContains("Dairy")
+        rule.onNodeWithTag("field_category").assertTextContains("Dairy & eggs")
         rule.onNodeWithTag("field_expiry").assertTextContains("estimated", substring = true)
         rule.onNodeWithTag("field_quantity").performTextReplacement("2")
         rule.onNodeWithTag("field_note").performScrollTo().performTextInput("For the cake")
@@ -171,7 +170,8 @@ class InventoryChangesDeviceTest : DeviceTest() {
 
         // The form closes, and the screen of the food shows the batch with its new values.
         waitFor(hasText("6 pcs"))
-        rule.onNodeWithText("Freezer", substring = true).assertIsDisplayed()
+        // The card of the batch says "Freezer". The storage tips of the yoghurt have that word also.
+        rule.onNode(hasAnyAncestor(hasTestTag("batch_sample-batch-5")) and hasText("Freezer", substring = true)).assertIsDisplayed()
         val batch = inventory().batches.single { it.id == "sample-batch-5" }
         assertEquals(6_000L to "freezer", batch.quantity to batch.storageAreaId)
         // The printed date of the batch stays.
@@ -245,26 +245,5 @@ class InventoryChangesDeviceTest : DeviceTest() {
         waitFor(hasTestTag("my_fridge_screen"))
         rule.onNodeWithText("Cellar").performClick().assertIsSelected()
         rule.onNodeWithText("No items yet").assertIsDisplayed()
-    }
-
-    @Test
-    fun anExpiredFoodThatIsStillGoodGetsALaterExpiryDateWithUndo() {
-        start(SampleInventory.changes(today()))
-        rule.onNodeWithTag("tab_my_fridge").performClick()
-        rule.onNodeWithTag("food_sample-chicken/fridge").performClick()
-        waitFor(hasTestTag("food_screen"))
-        val inBatch = hasAnyAncestor(hasTestTag("batch_sample-batch-1"))
-        rule.onNode(inBatch and hasText("Expired yesterday, estimated", substring = true)).assertIsDisplayed()
-
-        // An expired batch starts from today: one more day is good until tomorrow.
-        rule.onNodeWithTag("later_expiry_1").performClick()
-        waitFor(inBatch and hasText("Expires tomorrow", substring = true))
-        assertEquals(ExpiryDate(checkNotNull(today().plusDays(1)), ExpirySource.CHOSEN), inventory().batches.single { it.id == "sample-batch-1" }.expiry)
-        // The new date is not from the package, and the screen does not say so.
-        rule.onNode(inBatch and hasText("Your date", substring = true)).assertIsDisplayed()
-
-        rule.onNodeWithText("Undo").performClick()
-        waitFor(inBatch and hasText("Expired yesterday, estimated", substring = true))
-        assertEquals(ExpirySource.ESTIMATED, inventory().batches.single { it.id == "sample-batch-1" }.expiry?.source)
     }
 }

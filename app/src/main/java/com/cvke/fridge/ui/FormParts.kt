@@ -8,23 +8,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -41,7 +47,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,10 +84,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
@@ -295,12 +306,21 @@ fun QuantityField(
 
 /**
  * The expiry date of a form. The field shows the date and says if it is an estimated date. A tap opens the date
- * picker for the printed date. The buttons below select no expiry date, or the estimated date again. A button is
- * there only when it changes the date.
+ * picker for the printed date. "Scan date" opens the date scanner, which reads the printed date with the camera. The
+ * other buttons below select no expiry date, or the estimated date again. Such a button is there only when it changes
+ * the date.
+ *
+ * A printed date has the date type below it: what the package says about the date (ADR 0014 in the cvkefridge
+ * repository). It is "Use by", "Best before", or "Not known", and it starts as "Not known". An estimated date and a
+ * chosen date have no date type, so the control is not there for them.
  *
  * @param expiry The expiry date that the form saves now.
+ * @param dateType The date type of the form. It shows for a printed date only.
+ * @param onDateTypeChange The person selected a date type.
  * @param suggested The estimated date, or null when there is no estimate.
  * @param estimateHint Where the estimate comes from, or null.
+ * @param printedNote The text below a printed date in the place of the usual text, for example that the date came from
+ *   the barcode, or null.
  */
 @Composable
 fun ExpiryField(
@@ -309,7 +329,11 @@ fun ExpiryField(
     suggested: ExpiryDate?,
     estimateHint: String?,
     onChange: (ExpiryInput) -> Unit,
+    onScanDate: () -> Unit,
+    dateType: DateType?,
+    onDateTypeChange: (DateType?) -> Unit,
     modifier: Modifier = Modifier,
+    printedNote: String? = null,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     if (picking) {
@@ -326,7 +350,7 @@ fun ExpiryField(
         expiry?.source == ExpirySource.ESTIMATED ->
             stringResource(R.string.expiry_help_estimated, estimateHint ?: stringResource(R.string.expiry_estimate_plain))
         expiry?.source == ExpirySource.CHOSEN -> stringResource(R.string.expiry_help_chosen)
-        expiry != null -> stringResource(R.string.expiry_help_printed)
+        expiry != null -> printedNote ?: stringResource(R.string.expiry_help_printed)
         input == ExpiryInput.None -> stringResource(R.string.expiry_help_none)
         else -> stringResource(R.string.expiry_help_no_estimate)
     }
@@ -344,6 +368,11 @@ fun ExpiryField(
             supportingText = supporting,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onScanDate, Modifier.testTag("expiry_scan")) {
+                Icon(painterResource(R.drawable.ic_camera), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.action_scan_date))
+            }
             if (expiry != null) {
                 TextButton(onClick = { onChange(ExpiryInput.None) }, Modifier.testTag("expiry_none")) {
                     Text(stringResource(R.string.no_expiry_date))
@@ -353,6 +382,86 @@ fun ExpiryField(
                 TextButton(onClick = { onChange(ExpiryInput.Suggested) }, Modifier.testTag("expiry_suggested")) {
                     Text(stringResource(R.string.expiry_use_estimate))
                 }
+            }
+        }
+        if (expiry?.source == ExpirySource.PRINTED) DateTypeField(dateType, onDateTypeChange, Modifier.padding(top = 4.dp))
+    }
+}
+
+/**
+ * What the package says about the printed date: "Use by", "Best before", or "Not known", as Material segmented buttons
+ * with one selection. The app does not guess the date type, so "Not known" is a value that the person can select again.
+ */
+@Composable
+private fun DateTypeField(dateType: DateType?, onChange: (DateType?) -> Unit, modifier: Modifier = Modifier) {
+    val options = listOf(DateType.USE_BY, DateType.BEST_BEFORE, null)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Screen readers hear the label, and then each button as one of three choices.
+        Text(
+            stringResource(R.string.date_type_label),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("field_date_type")) {
+            options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == dateType,
+                    onClick = { onChange(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                    // With large text, a label can have two lines. The three buttons then have the same height.
+                    modifier = Modifier.fillMaxHeight().testTag("date_type_${option?.key ?: "unknown"}"),
+                    label = { Text(stringResource(dateTypeLabel(option)), textAlign = TextAlign.Center) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The opened date of a batch in the edit form (ADR 0013 in the cvkefridge repository). The field shows the date, or
+ * "Not opened". A tap opens the date picker, which does not go past today. "Not opened" below the field removes the
+ * date. The text below the field says where the estimate after opening comes from, or that the app has none.
+ *
+ * @param openedDate The opened date of the form, or null.
+ * @param estimateHint Where the estimate after opening comes from, or null when the table of foods has no opened days
+ *   for the food in the storage area of the form.
+ * @param today The last date that the person can select.
+ */
+@Composable
+fun OpenedDateField(
+    openedDate: CalendarDate?,
+    estimateHint: String?,
+    today: CalendarDate,
+    onChange: (CalendarDate?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) {
+        DateDialog(
+            initial = openedDate,
+            onConfirm = {
+                picking = false
+                onChange(it)
+            },
+            onDismiss = { picking = false },
+            latest = today,
+        )
+    }
+    Column(modifier) {
+        PickerField(
+            label = stringResource(R.string.field_opened_date),
+            value = openedDate?.let { dateText(it) } ?: stringResource(R.string.opened_date_none),
+            onClick = { picking = true },
+            tag = "field_opened_date",
+            icon = R.drawable.ic_calendar,
+            supportingText = when {
+                openedDate == null -> stringResource(R.string.opened_help_none)
+                else -> estimateHint ?: stringResource(R.string.opened_help_no_estimate)
+            },
+        )
+        if (openedDate != null) {
+            TextButton(onClick = { onChange(null) }, Modifier.testTag("opened_none")) {
+                Text(stringResource(R.string.opened_date_none))
             }
         }
     }
@@ -423,6 +532,17 @@ fun estimateHint(food: Food?, kind: StorageKind?): String? {
     val days = food?.days?.get(kind) ?: return null
     val name = food.subtitle?.let { stringResource(R.string.food_with_subtitle, food.name, it) } ?: food.name
     return pluralStringResource(R.plurals.expiry_estimate_hint, days, name, stringResource(checkNotNull(kind).label()), days)
+}
+
+/**
+ * Where the estimate after opening comes from: "Estimate for Orange juice (Fridge) after opening: 7 days." It is null
+ * when the food has no opened days for the kind.
+ */
+@Composable
+fun openedEstimateHint(food: Food?, kind: StorageKind?): String? {
+    val days = food?.openedDays?.get(kind) ?: return null
+    val name = food.subtitle?.let { stringResource(R.string.food_with_subtitle, food.name, it) } ?: food.name
+    return pluralStringResource(R.plurals.opened_estimate_hint, days, name, stringResource(checkNotNull(kind).label()), days)
 }
 
 /** A write of a form failed: what failed and what to do, above the buttons. Screen readers hear it when it comes. */

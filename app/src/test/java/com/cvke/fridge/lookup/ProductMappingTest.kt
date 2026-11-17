@@ -31,9 +31,13 @@ class ProductMappingTest {
             food("fk-33", "Yogurt", null, Category.DAIRY, "yogurt"),
             food("fk-113", "Chicken", "whole", Category.MEAT, "chicken", "whole"),
             food("fk-118", "Chicken parts", "legs or thighs", Category.MEAT, "chicken parts", "legs", "thighs", "chicken", "leg", "thigh"),
-            food("fk-216", "Chocolate", "unsweetened and semi-sweet, solid", Category.OTHER, "chocolate"),
-            food("fk-383", "Milk", "canned evaporated or condensed", Category.OTHER, "milk", "canned"),
-            food("fk-387", "Peanut butter", "commercial", Category.OTHER, "peanut butter", "commercial"),
+            food("fk-216", "Chocolate", "unsweetened and semi-sweet, solid", Category.SNACKS, "chocolate"),
+            food("fk-335", "Pasta", "dry, without eggs", Category.GRAINS, "pasta", "dry", "eggs", "egg", "without egg", "without eggs"),
+            food("fk-383", "Milk", "canned evaporated or condensed", Category.DAIRY, "milk", "can", "canned", "evaporated", "condensed"),
+            food("fk-387", "Peanut butter", "commercial", Category.CONDIMENT, "peanut butter", "butter", "commercial", "peanut"),
+            food("fk-468", "Salt", "table, plain, or iodized", Category.BAKING, "salt", "table", "plain", "iodized"),
+            food("fk-617", "Tuna", "packet", Category.CANNED, "tuna packet", "tuna", "packet", "retort", "retort packaging"),
+            food("fk-618", "Tuna", "canned", Category.CANNED, "canned tuna", "tuna", "canned"),
         ),
     )
 
@@ -95,10 +99,55 @@ class ProductMappingTest {
         assertEquals(Category.MEAT, ProductCategories.of(listOf("en:fishes", "en:fatty-fishes")))
         assertEquals(Category.BAKERY, ProductCategories.of(listOf("EN:Breads")))
         assertEquals(Category.PRODUCE, ProductCategories.of(listOf("en:plant-based-foods", "en:fruits", "en:apples")))
+        assertEquals(Category.PRODUCE, ProductCategories.of(listOf("en:fruit-based-foods", "en:dried-fruits")))
+        assertEquals(Category.GRAINS, ProductCategories.of(listOf("en:pastas", "en:dry-pastas", "en:spaghetti")))
+        assertEquals(Category.GRAINS, ProductCategories.of(listOf("en:cereals-and-their-products", "en:rices")))
+        assertEquals(Category.BAKING, ProductCategories.of(listOf("en:fats", "en:vegetable-fats", "en:vegetable-oils", "en:olive-oils")))
+        assertEquals(Category.SNACKS, ProductCategories.of(listOf("en:snacks", "en:salty-snacks", "en:crisps")))
+        assertEquals(Category.MEALS, ProductCategories.of(listOf("en:meals", "en:pizzas", "en:frozen-pizzas")))
+        assertEquals(Category.CANNED, ProductCategories.of(listOf("en:canned-foods", "en:canned-plant-based-foods", "en:canned-vegetables")))
         // A part of a tag does not match: a meat analogue is not meat.
         assertNull(ProductCategories.of(listOf("en:meat-analogues", "en:meat-alternatives", "en:plant-based-foods")))
         assertNull(ProductCategories.of(listOf("fr:pates-a-tartiner")))
         assertNull(ProductCategories.of(emptyList()))
+    }
+
+    /** The tags of real products, with their parents, show why the order of the rules is as it is (ADR 0017). */
+    @Test
+    fun theOrderOfTheRulesDecidesForProductsWithTagsOfTwoCategories() {
+        // Canned tuna is canned, not meat, so that it finds the food "Tuna, canned".
+        assertEquals(Category.CANNED, ProductCategories.of(listOf("en:seafood", "en:fishes", "en:canned-foods", "en:canned-fishes", "en:tunas")))
+        // Canned soup is canned, not a meal.
+        assertEquals(Category.CANNED, ProductCategories.of(listOf("en:meals", "en:soups", "en:canned-foods", "en:canned-meals", "en:canned-soups")))
+        // A pizza with cheese is a meal, not dairy.
+        assertEquals(Category.MEALS, ProductCategories.of(listOf("en:meals", "en:pizzas", "en:dairies", "en:cheeses")))
+        // Hummus is a meal, not a sauce.
+        assertEquals(Category.MEALS, ProductCategories.of(listOf("en:condiments", "en:sauces", "en:dips", "en:spreads", "en:hummus")))
+        // Ham is under "prepared meats", which is not under "meats".
+        assertEquals(Category.MEAT, ProductCategories.of(listOf("en:meats-and-their-products", "en:prepared-meats", "en:hams")))
+        // A croissant and a cookie are bakery, though the taxonomy puts them under the sweet snacks.
+        assertEquals(
+            Category.BAKERY,
+            ProductCategories.of(listOf("en:snacks", "en:sweet-snacks", "en:sweet-pastries-and-pies", "en:viennoiseries", "en:croissants")),
+        )
+        assertEquals(Category.BAKERY, ProductCategories.of(listOf("en:snacks", "en:sweet-snacks", "en:biscuits-and-cakes", "en:biscuits")))
+        // A bread is bakery, though it is under the cereals.
+        assertEquals(Category.BAKERY, ProductCategories.of(listOf("en:cereals-and-their-products", "en:breads", "en:tortillas")))
+        // Chocolate for cooking is a snack, as the food "Chocolate".
+        assertEquals(Category.SNACKS, ProductCategories.of(listOf("en:sweet-snacks", "en:chocolates", "en:cooking-helpers")))
+        // Salt and spices are under the condiments, and honey is a spread. They are baking.
+        assertEquals(Category.BAKING, ProductCategories.of(listOf("en:condiments", "en:salts", "en:table-salts")))
+        assertEquals(Category.BAKING, ProductCategories.of(listOf("en:condiments", "en:herbs-and-spices", "en:spices", "en:cinnamon")))
+        assertEquals(Category.BAKING, ProductCategories.of(listOf("en:spreads", "en:sweet-spreads", "en:sweeteners", "en:honeys")))
+        // Some spreads have the tag of the fats. They stay condiment.
+        assertEquals(Category.CONDIMENT, ProductCategories.of(listOf("en:spreads", "en:fats", "en:sweet-spreads", "en:hazelnut-spreads")))
+        // Peanut butter is a spread and a legume product. It is condiment.
+        assertEquals(
+            Category.CONDIMENT,
+            ProductCategories.of(listOf("en:legumes-and-their-products", "en:spreads", "en:nut-butters", "en:peanut-butters")),
+        )
+        // Butter is dairy, though it is a fat and a spread.
+        assertEquals(Category.DAIRY, ProductCategories.of(listOf("en:fats", "en:animal-fats", "en:spreads", "en:dairies", "en:butters")))
     }
 
     @Test
@@ -115,10 +164,29 @@ class ProductMappingTest {
 
     @Test
     fun theCategoryOfTheTagsLimitsTheFoods() {
-        // The milk of the dairy category, not the canned milk.
         assertEquals("fk-27", FoodMatch.find("Whole Milk", Category.DAIRY, foods)?.id)
-        // Peanut butter is "other" in the table, so a spread does not get it.
-        assertNull(FoodMatch.find("Smooth Peanut Butter", Category.CONDIMENT, foods))
+        // A food of another category is not a candidate.
+        assertNull(FoodMatch.find("Smooth Peanut Butter", Category.BEVERAGE, foods))
+        assertNull(FoodMatch.find("Canned Tuna", Category.MEAT, foods))
+    }
+
+    /**
+     * A scanned product finds its food when the category of the scan rules is the category of the food in the table
+     * (ADR 0017).
+     */
+    @Test
+    fun scannedPantryFoodsFindTheirFood() {
+        fun foodOf(name: String, tags: List<String>) = FoodMatch.find(name, ProductCategories.of(tags), foods)?.id
+        assertEquals(
+            "fk-387",
+            foodOf("Smooth Peanut Butter", listOf("en:legumes-and-their-products", "en:spreads", "en:nut-butters", "en:peanut-butters")),
+        )
+        assertEquals("fk-335", foodOf("Spaghetti Pasta", listOf("en:pastas", "en:dry-pastas", "en:spaghetti")))
+        assertEquals("fk-618", foodOf("Canned Tuna in Water", listOf("en:seafood", "en:fishes", "en:canned-foods", "en:canned-fishes", "en:tunas")))
+        assertEquals("fk-468", foodOf("Iodized Table Salt", listOf("en:condiments", "en:salts", "en:table-salts")))
+        assertEquals("fk-216", foodOf("Dark Chocolate 70%", listOf("en:snacks", "en:sweet-snacks", "en:chocolates", "en:dark-chocolates")))
+        // The product name must have the name of the food: "Spaghetti" alone is not "Pasta".
+        assertNull(foodOf("Spaghetti", listOf("en:pastas", "en:dry-pastas", "en:spaghetti")))
     }
 
     @Test

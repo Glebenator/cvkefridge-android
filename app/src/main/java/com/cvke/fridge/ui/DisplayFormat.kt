@@ -11,10 +11,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.cvke.fridge.R
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Freshness
+import com.cvke.fridge.core.GoodUntil
+import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.NoOfferReason
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.NameError
@@ -55,12 +59,15 @@ fun quantityText(quantity: Long, unit: MeasureUnit?): String {
 }
 
 /**
- * The days left, with the same words on the two screens: "Expired 3d ago", "Expired yesterday", "Expires today",
- * "Expires tomorrow", "Expires in 5d", or "No expiry". A date that the app suggested ends with ", estimated".
+ * The days left to the good-until date, with the same words on the two screens: "Expired 3d ago", "Expired yesterday",
+ * "Expires today", "Expires tomorrow", "Expires in 5d", or "No expiry". A date that is an estimate ends with
+ * ", estimated". A date that comes from the opened date of the batch is an estimate also (rule 5.2 of the shared
+ * specification), and it ends with ", estimated after opening": the person then knows why the date is not the date of
+ * the package.
  */
 @Composable
-fun expiryText(daysLeft: Int?, expiry: ExpiryDate?): String {
-    if (daysLeft == null || expiry == null) return stringResource(R.string.no_expiry)
+fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?): String {
+    if (daysLeft == null || goodUntil == null) return stringResource(R.string.no_expiry)
     val text = when {
         daysLeft < -1 -> stringResource(R.string.expired_days_ago, -daysLeft)
         daysLeft == -1 -> stringResource(R.string.expired_yesterday)
@@ -68,7 +75,47 @@ fun expiryText(daysLeft: Int?, expiry: ExpiryDate?): String {
         daysLeft == 1 -> stringResource(R.string.expires_tomorrow)
         else -> stringResource(R.string.expires_in_days, daysLeft)
     }
-    return if (expiry.source == ExpirySource.ESTIMATED) stringResource(R.string.expiry_estimated, text) else text
+    return when {
+        goodUntil.source == GoodUntilSource.OPENED -> stringResource(R.string.expiry_estimated_opened, text)
+        goodUntil.source.isEstimate -> stringResource(R.string.expiry_estimated, text)
+        else -> text
+    }
+}
+
+/**
+ * The expiry date of a batch with its source, for the screen of a food: "Printed date: 18 Nov 2026", "Estimated date:
+ * 18 Nov 2026", or "Your date: 18 Nov 2026". A printed date with a date type says what the package says: "Printed date,
+ * use by: 18 Nov 2026".
+ */
+@Composable
+fun expiryDateLine(expiry: ExpiryDate): String = stringResource(
+    when (expiry.source) {
+        ExpirySource.PRINTED -> when (expiry.dateType) {
+            DateType.USE_BY -> R.string.batch_printed_date_use_by
+            DateType.BEST_BEFORE -> R.string.batch_printed_date_best_before
+            null -> R.string.batch_printed_date
+        }
+        ExpirySource.ESTIMATED -> R.string.batch_estimated_date
+        ExpirySource.CHOSEN -> R.string.batch_chosen_date
+    },
+    dateText(expiry.date),
+)
+
+/** The name of a date type in a form. Null is a date type that the app does not know. */
+@StringRes
+fun dateTypeLabel(dateType: DateType?): Int = when (dateType) {
+    DateType.USE_BY -> R.string.date_kind_use_by
+    DateType.BEST_BEFORE -> R.string.date_kind_best_before
+    null -> R.string.date_type_unknown
+}
+
+/** Why a batch has no later-date offer, in one line for the screen of a food. A batch that is not due has no line. */
+@StringRes
+fun NoOfferReason.message(): Int? = when (this) {
+    NoOfferReason.NOT_DUE -> null
+    NoOfferReason.USE_BY_DATE -> R.string.later_date_none_use_by
+    NoOfferReason.STRICT_FOOD -> R.string.later_date_none_strict
+    NoOfferReason.OPENED -> R.string.later_date_none_opened
 }
 
 /** The status colour of a freshness, for text on a surface. Always show it with text. */
@@ -88,6 +135,11 @@ fun Category.label(): Int = when (this) {
     Category.CONDIMENT -> R.string.category_condiment
     Category.BEVERAGE -> R.string.category_beverage
     Category.BAKERY -> R.string.category_bakery
+    Category.GRAINS -> R.string.category_grains
+    Category.CANNED -> R.string.category_canned
+    Category.BAKING -> R.string.category_baking
+    Category.SNACKS -> R.string.category_snacks
+    Category.MEALS -> R.string.category_meals
     Category.LEFTOVERS -> R.string.category_leftovers
     Category.OTHER -> R.string.category_other
 }
@@ -100,6 +152,11 @@ fun Category.icon(): Int = when (this) {
     Category.CONDIMENT -> R.drawable.ic_bottle_soda
     Category.BEVERAGE -> R.drawable.ic_cup
     Category.BAKERY -> R.drawable.ic_bread_slice
+    Category.GRAINS -> R.drawable.ic_rice
+    Category.CANNED -> R.drawable.ic_cylinder
+    Category.BAKING -> R.drawable.ic_shaker
+    Category.SNACKS -> R.drawable.ic_candy
+    Category.MEALS -> R.drawable.ic_food_takeout_box
     Category.LEFTOVERS, Category.OTHER -> R.drawable.ic_food_variant
 }
 

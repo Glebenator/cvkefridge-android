@@ -30,7 +30,10 @@ import com.cvke.fridge.R
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.reminder.TestReminderResult
+import com.cvke.fridge.scan.ScanRead
 import com.cvke.fridge.ui.theme.Motion
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * The app: the back stack of the screens, and the snackbar for the result of an action. The first screen has the
@@ -39,6 +42,8 @@ import com.cvke.fridge.ui.theme.Motion
  *
  * The scanner opens the add form above itself. "Save and scan next" closes the form and shows the scanner again.
  * "Save" closes the form and the scanner. "Add by hand" on the scanner opens a form with no scan above the scanner.
+ * "Scan date" on a form opens the date scanner above the form. The accepted date goes to the form through the view
+ * model, by the token of the form, with the date type that its label words give, and the date scanner closes.
  *
  * A tap on the reminder notification closes the screens above the tabs and shows My Fridge with the expiring and the
  * expired food, also when the app is open.
@@ -47,9 +52,16 @@ import com.cvke.fridge.ui.theme.Motion
  *
  * @param pickPhoto Opens the photo picker for a product photo. The device tests give a source with no screen.
  * @param takePhoto Opens the camera app for a product photo. The device tests give a camera with no screen.
+ * @param scanReads The reads of the scanners that do not come from the camera. The app has none; the device tests give
+ *   fixed reads.
  */
 @Composable
-fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit, Uri?>, takePhoto: ActivityResultContract<Uri, Boolean>) {
+fun FridgeApp(
+    viewModel: FridgeViewModel,
+    pickPhoto: ActivityResultContract<Unit, Uri?>,
+    takePhoto: ActivityResultContract<Uri, Boolean>,
+    scanReads: Flow<ScanRead> = emptyFlow(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
@@ -61,6 +73,7 @@ fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit
     val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
+    val scannedDates by viewModel.scannedDates.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     NoticeSnackbar(notice, snackbar, onAction = viewModel::noticeAction, onShown = viewModel::noticeShown)
 
@@ -142,6 +155,9 @@ fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit
                     recentHidden = recentHidden,
                     onHideRecent = viewModel::hideRecent,
                     onManageAreas = { open(Screen.StorageAreas) },
+                    scannedDates = scannedDates,
+                    onScanDate = { open(Screen.ScanDate(it)) },
+                    onScannedDateRead = viewModel::scannedDateRead,
                     onScan = {
                         // The scanner takes the place of the empty form.
                         close(screen)
@@ -166,6 +182,17 @@ fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit
                     onOpenForm = { scanned, productId -> open(Screen.AddFood(productId, screen.openAreaId, scanned)) },
                     onAddByHand = { open(Screen.AddFood(openAreaId = screen.openAreaId)) },
                     onClose = { close(screen) },
+                    readsWithoutCamera = scanReads,
+                )
+            }
+            entry<Screen.ScanDate> { screen ->
+                DateScanScreen(
+                    onUse = { date ->
+                        viewModel.dateScanned(screen.formToken, date)
+                        close(screen)
+                    },
+                    onClose = { close(screen) },
+                    readsWithoutCamera = scanReads,
                 )
             }
             entry<Screen.Food> { screen ->
@@ -209,6 +236,9 @@ fun FridgeApp(viewModel: FridgeViewModel, pickPhoto: ActivityResultContract<Unit
                     onPerform = viewModel::perform,
                     onFormWriteRead = viewModel::formWriteRead,
                     onManageAreas = { open(Screen.StorageAreas) },
+                    scannedDates = scannedDates,
+                    onScanDate = { open(Screen.ScanDate(it)) },
+                    onScannedDateRead = viewModel::scannedDateRead,
                     onTryAgain = viewModel::load,
                     onClose = { close(screen) },
                 )
@@ -264,7 +294,8 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
 }
 
 private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
-    is NoticeMessage.Added, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, NoticeMessage.RemindersOn -> NoticeTone.DONE
+    is NoticeMessage.Added, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, NoticeMessage.RemindersOn ->
+        NoticeTone.DONE
     is NoticeMessage.FoodDeleted, is NoticeMessage.BatchDeleted, is NoticeMessage.StorageAreaDeleted, NoticeMessage.PhotoRemoved ->
         NoticeTone.REMOVED
     NoticeMessage.RemindersInSettings -> NoticeTone.INFO
@@ -289,6 +320,7 @@ private fun noticeText(message: NoticeMessage): String = when (message) {
     is NoticeMessage.BatchDeleted -> pluralStringResource(R.plurals.notice_batches_deleted, message.count, message.count, message.name)
     is NoticeMessage.StorageAreaDeleted -> stringResource(R.string.notice_deleted, message.name)
     is NoticeMessage.ExpiryMoved -> stringResource(R.string.notice_expiry_moved, message.name, dateText(message.date))
+    is NoticeMessage.Opened -> stringResource(R.string.notice_opened, message.name)
     NoticeMessage.SaveFailed -> stringResource(R.string.save_failed)
     is NoticeMessage.Refused -> stringResource(message.reason.message())
     NoticeMessage.RemindersOn -> stringResource(R.string.reminders_on)

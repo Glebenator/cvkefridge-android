@@ -7,10 +7,13 @@ import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.Food
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.core.StorageKind
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -34,7 +37,10 @@ class ReminderRulesTest {
     private fun inventory(vararg bodies: ChangeBody): Inventory =
         Inventory.replay(bodies.mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) })
 
-    private fun foods(inventory: Inventory, leadDays: Int = ReminderRules.DEFAULT_LEAD_DAYS) = ReminderRules.foods(inventory, today, leadDays)
+    /** A table with no foods: no batch has opened days, so the good-until date is the expiry date. */
+    private val table = FoodTable(emptyList())
+
+    private fun foods(inventory: Inventory, leadDays: Int = ReminderRules.DEFAULT_LEAD_DAYS) = ReminderRules.foods(inventory, today, leadDays, table)
 
     @Test
     fun theDefaultLeadTimeIsTheExpiringRuleOfTheCore() {
@@ -60,9 +66,26 @@ class ReminderRulesTest {
     @Test
     fun anExpiredBatchIsOnlyInTheReminderOfTheFirstDayAfterItsExpiryDate() {
         val milk = inventory(product("milk"), batch("b1", "milk", "2026-11-11"))
-        assertEquals(listOf(-1), ReminderRules.foods(milk, date("2026-11-12"), 2).map { it.daysLeft })
-        assertEquals(emptyList<ReminderFood>(), ReminderRules.foods(milk, date("2026-11-13"), 2))
-        assertEquals(emptyList<ReminderFood>(), ReminderRules.foods(milk, date("2026-12-01"), 2))
+        assertEquals(listOf(-1), ReminderRules.foods(milk, date("2026-11-12"), 2, table).map { it.daysLeft })
+        assertEquals(emptyList<ReminderFood>(), ReminderRules.foods(milk, date("2026-11-13"), 2, table))
+        assertEquals(emptyList<ReminderFood>(), ReminderRules.foods(milk, date("2026-12-01"), 2, table))
+    }
+
+    @Test
+    fun anOpenedBatchIsInTheReminderOfItsGoodUntilDateAsAnEstimate() {
+        // Ham keeps 3 days in the fridge after its package is opened: the opened pack is good until 2026-11-13.
+        val ham = Food("f-ham", "Ham", null, Category.MEAT, emptyList(), mapOf(StorageKind.FRIDGE to 14), openedDays = mapOf(StorageKind.FRIDGE to 3))
+        val inventory = inventory(
+            ChangeBody.ProductSaved(Product("ham", "Ham", Category.MEAT, MeasureUnit.PACK, null, "f-ham")),
+            batch("b1", "ham", "2026-11-30"),
+            ChangeBody.BatchOpened("b1", date("2026-11-10")),
+        )
+        assertEquals(emptyList<ReminderFood>(), foods(inventory))
+        // The date comes from the opened date. It is an estimate, and the reminder says where it comes from.
+        assertEquals(
+            listOf(ReminderFood("ham", "Ham", 1, estimated = true, opened = true)),
+            ReminderRules.foods(inventory, today, 2, FoodTable(listOf(ham))),
+        )
     }
 
     @Test

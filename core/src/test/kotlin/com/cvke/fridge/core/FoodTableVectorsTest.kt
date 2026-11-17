@@ -31,6 +31,18 @@ class FoodTableVectorsTest {
         assertEquals(expect.getValue("aliases"), SpecFiles.element(table.foods.sumOf { it.aliases.size }))
         val withTips = StorageKind.entries.associate { kind -> kind.key to table.foods.count { kind in it.tips } }
         assertEquals(expect.getValue("withTips"), SpecFiles.element(JsonObject(withTips.mapValues { SpecFiles.element(it.value) })))
+        val withOpened = StorageKind.entries.associate { kind -> kind.key to table.foods.count { kind in it.openedDays } }
+        assertEquals(expect.getValue("withOpenedDays"), JsonObject(withOpened.mapValues { SpecFiles.element(it.value) }))
+        val classes = AfterDateClass.entries.associate { entry -> entry.key to table.foods.count { it.afterDate == entry } }
+        assertEquals(expect.getValue("afterDate"), JsonObject(classes.mapValues { SpecFiles.element(it.value) }))
+        val categories = Category.entries.associate { entry -> entry.key to table.foods.count { it.category == entry } }
+        assertEquals(expect.getValue("category"), JsonObject(categories.mapValues { SpecFiles.element(it.value) }))
+        // A new fact in the vector file must get a check here.
+        val checked = setOf(
+            "count", "withDays", "withUsualKind", "common", "aliases", "withTips", "withOpenedDays", "afterDate", "category",
+            "samples",
+        )
+        assertEquals("$file has facts that this test does not check", checked, expect.keys)
 
         val samples = expect.getValue("samples").jsonArray.map { it.jsonObject }
         assertTrue("$file has no samples", samples.isNotEmpty())
@@ -47,6 +59,8 @@ class FoodTableVectorsTest {
                 "common" to food.common,
                 "aliases" to JsonArray(food.aliases.map { SpecFiles.element(it) }),
                 "tips" to JsonObject(food.tips.entries.associate { it.key.key to SpecFiles.element(it.value) }),
+                "openedDays" to JsonObject(food.openedDays.entries.associate { it.key.key to SpecFiles.element(it.value) }),
+                "afterDate" to food.afterDate.key,
             )
             assertEquals("$file, sample ${food.id}", sample, actual)
         }
@@ -71,6 +85,14 @@ class FoodTableVectorsTest {
     }
 
     @Test
+    fun anOpenedDaysKeyThatIsNotAStorageKindOrAnUnknownAfterDateClassIsAnError() {
+        val opened = "{\"foods\":[{\"id\":\"a\",\"name\":\"A\",\"category\":\"dairy\",\"days\":{},\"openedDays\":{\"shelf\":3}}]}"
+        assertThrows(IllegalArgumentException::class.java) { FoodTable.decode(opened) }
+        val afterDate = "{\"foods\":[{\"id\":\"a\",\"name\":\"A\",\"category\":\"dairy\",\"days\":{},\"afterDate\":\"safe\"}]}"
+        assertThrows(IllegalArgumentException::class.java) { FoodTable.decode(afterDate) }
+    }
+
+    @Test
     fun subtitleAndKeywordsCanBeAbsent() {
         val text = "{\"other\":1,\"foods\":[{\"id\":\"a\",\"name\":\"A\",\"category\":\"dairy\",\"days\":{\"fridge\":3}}]}"
         val food = FoodTable.decode(text).food("a")
@@ -81,5 +103,8 @@ class FoodTableVectorsTest {
         assertEquals(false, food.common)
         assertEquals(emptyList<String>(), food.aliases)
         assertEquals(emptyMap<StorageKind, String>(), food.tips)
+        assertEquals(emptyMap<StorageKind, Int>(), food.openedDays)
+        // A food with no afterDate key is strict (rule 4).
+        assertEquals(AfterDateClass.STRICT, food.afterDate)
     }
 }

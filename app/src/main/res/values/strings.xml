@@ -51,6 +51,9 @@
     <string name="no_expiry">No expiry</string>
     <!-- The days left when the app suggested the expiry date. %1$s is the text, for example "Expires in 3d". -->
     <string name="expiry_estimated">%1$s, estimated</string>
+    <!-- The days left when the date comes from the opened date of the batch. This date is an estimate. %1$s is the
+         text, for example "Expires in 3d". -->
+    <string name="expiry_estimated_opened">%1$s, estimated after opening</string>
 
     <!-- My Fridge -->
     <string name="search_placeholder">Search items</string>
@@ -78,6 +81,11 @@
     <plurals name="expiry_date_count">
         <item quantity="one">%1$d expiry date</item>
         <item quantity="other">%1$d expiry dates</item>
+    </plurals>
+    <!-- The dates of the batches of a food, when one of them comes from an opened date and is thus not an expiry date. -->
+    <plurals name="date_count">
+        <item quantity="one">%1$d date</item>
+        <item quantity="other">%1$d different dates</item>
     </plurals>
 
     <!-- History: what was used and what was thrown away. -->
@@ -134,11 +142,16 @@
 
     <!-- Categories -->
     <string name="category_produce">Produce</string>
-    <string name="category_dairy">Dairy</string>
-    <string name="category_meat">Meat</string>
+    <string name="category_dairy">Dairy &amp; eggs</string>
+    <string name="category_meat">Meat &amp; fish</string>
     <string name="category_condiment">Condiment</string>
     <string name="category_beverage">Beverage</string>
     <string name="category_bakery">Bakery</string>
+    <string name="category_grains">Pasta, rice &amp; grains</string>
+    <string name="category_canned">Canned &amp; jarred</string>
+    <string name="category_baking">Baking &amp; spices</string>
+    <string name="category_snacks">Snacks &amp; sweets</string>
+    <string name="category_meals">Ready meals &amp; deli</string>
     <string name="category_leftovers">Leftovers</string>
     <string name="category_other">Other</string>
 
@@ -217,9 +230,33 @@
     <string name="food_add_batch">Add a batch</string>
     <!-- %1$s is a date. -->
     <string name="batch_printed_date">Printed date: %1$s</string>
+    <!-- A printed date with its date type: what the words on the package say about the date. -->
+    <string name="batch_printed_date_use_by">Printed date, use by: %1$s</string>
+    <string name="batch_printed_date_best_before">Printed date, best before: %1$s</string>
     <string name="batch_estimated_date">Estimated date: %1$s</string>
     <string name="batch_chosen_date">Your date: %1$s</string>
     <string name="batch_date_added">Added %1$s</string>
+    <!-- The date from the opened date of the batch and the opened days of its food. It is an estimate. -->
+    <string name="batch_opened_estimated_date">Estimated date after opening: %1$s</string>
+    <!-- The opened date of a batch. %1$s is a date. -->
+    <string name="batch_opened_date">Opened %1$s</string>
+    <!-- Below the opened date, when the table of foods has no opened days for the food in this storage area. -->
+    <string name="batch_opened_no_estimate">No estimate after opening for this food here.</string>
+    <!-- The button on a batch that records it as opened today. -->
+    <string name="action_opened_today">Opened today</string>
+    <!-- For screen readers: what the button does. -->
+    <string name="action_opened_today_description">Record this batch as opened today</string>
+
+    <!-- In the place of "Still good?", for a batch that is expiring or expired and has no later-date offer. -->
+    <string name="later_date_none_use_by">No later date: this batch has a use-by date.</string>
+    <string name="later_date_none_strict">No later date for this kind of food.</string>
+    <string name="later_date_none_opened">No later date: this date comes from the opened date. You can correct the opened date.</string>
+
+    <!-- The card with the before-date tips of a food. Each text has the words of its source. -->
+    <string name="before_date_tips_title">Before the date</string>
+    <!-- %1$s is the name of the source of a tip. -->
+    <string name="before_date_tip_source">Source: %1$s</string>
+    <string name="before_date_tips_note">This advice is about the food in general. It is not a check of this food.</string>
     <!-- The history of one food, below its batches. -->
     <string name="food_history">History</string>
     <!-- %1$s is a quantity with its unit, %2$d the number of batches: "Used: 3 l from 2 batches". -->
@@ -254,6 +291,8 @@
     <string name="take_available">%1$s: you have %2$s. The quantity comes from the oldest batch first.</string>
     <!-- %1$s is a quantity with its unit. -->
     <string name="error_take_too_much">You have only %1$s.</string>
+    <!-- The dialog for a used quantity, when a part of a batch with no opened date stays. -->
+    <string name="take_open_rest">Record the rest as opened today</string>
 
     <!-- Delete is for a mistake. -->
     <string name="action_delete">Delete</string>
@@ -322,6 +361,23 @@
         <item quantity="one">About %d year.</item>
         <item quantity="other">About %d years.</item>
     </plurals>
+    <!-- The opened days of a food in a storage kind, as general advice. The time is an estimate. -->
+    <plurals name="keep_time_opened_days">
+        <item quantity="one">After opening: about %d day.</item>
+        <item quantity="other">After opening: about %d days.</item>
+    </plurals>
+    <plurals name="keep_time_opened_weeks">
+        <item quantity="one">After opening: about %d week.</item>
+        <item quantity="other">After opening: about %d weeks.</item>
+    </plurals>
+    <plurals name="keep_time_opened_months">
+        <item quantity="one">After opening: about %d month.</item>
+        <item quantity="other">After opening: about %d months.</item>
+    </plurals>
+    <plurals name="keep_time_opened_years">
+        <item quantity="one">After opening: about %d year.</item>
+        <item quantity="other">After opening: about %d years.</item>
+    </plurals>
     <string name="food_edit_note">Edit the note</string>
     <string name="edit_food_unit_note">The unit is the unit of all batches of this food.</string>
     <string name="field_date_added">Date added</string>
@@ -343,6 +399,21 @@
     <plurals name="expiry_estimate_hint">
         <item quantity="one">Estimate for %1$s (%2$s): %3$d day.</item>
         <item quantity="other">Estimate for %1$s (%2$s): %3$d days.</item>
+    </plurals>
+
+    <!-- The date type of a printed date in a form: what the words on the package say about the date. -->
+    <string name="date_type_label">The package says</string>
+    <string name="date_type_unknown">Not known</string>
+
+    <!-- The opened date of a batch in the edit form. -->
+    <string name="field_opened_date">Opened date</string>
+    <string name="opened_date_none">Not opened</string>
+    <string name="opened_help_none">Select the field to enter the date on which you opened the package.</string>
+    <string name="opened_help_no_estimate">The app has no estimate after opening for this food here.</string>
+    <!-- %1$s is the food, %2$s the storage kind, %3$d the opened days: "Estimate for Orange juice (Fridge) after opening: 7 days." -->
+    <plurals name="opened_estimate_hint">
+        <item quantity="one">Estimate for %1$s (%2$s) after opening: %3$d day.</item>
+        <item quantity="other">Estimate for %1$s (%2$s) after opening: %3$d days.</item>
     </plurals>
 
     <!-- Storage kinds -->
@@ -408,6 +479,8 @@
     <string name="later_expiry_week_description">Still good: expires 1 week later</string>
     <string name="later_expiry_other_description">Still good: select a new expiry date</string>
     <string name="notice_expiry_moved">%1$s now expires on %2$s</string>
+    <!-- The snackbar after "Opened today". %1$s is the name of the food. -->
+    <string name="notice_opened">%1$s recorded as opened</string>
     <string name="photo_choose">Choose a photo</string>
     <string name="field_photo">Photo</string>
     <string name="photo_camera_title">Take a photo with the camera</string>
@@ -446,7 +519,7 @@
 
     <!-- The camera permission. The explanation comes before Android asks. -->
     <string name="camera_ask_title">Scan barcodes with the camera</string>
-    <string name="camera_ask_body">CVKE Fridge uses the camera to read barcodes, and to take a photo of a food when you ask. The pictures stay on your phone. The app does not send them.</string>
+    <string name="camera_ask_body">CVKE Fridge uses the camera to read barcodes and printed dates, and to take a photo of a food when you ask. The pictures stay on your phone. The app does not send them.</string>
     <string name="camera_allow">Allow the camera</string>
     <string name="camera_denied_title">Camera access is off</string>
     <string name="camera_denied_body">To scan a barcode, allow the camera. You can also type the barcode, or add the food by hand.</string>
@@ -478,11 +551,53 @@
     <string name="error_barcode_check_digit">A digit is not correct. Check the digits.</string>
     <string name="action_look_up">Look up</string>
 
+    <!-- The date scanner: the camera reads the printed date on the package, on the phone. -->
+    <string name="action_scan_date">Scan date</string>
+    <string name="date_scan_title">Scan the printed date</string>
+    <string name="date_scan_hint">Point the camera at the date on the package.</string>
+    <!-- After some seconds with no date. -->
+    <string name="date_scan_hint_slow">Can\'t read the date? Hold the package still, 10 to 15 cm from the camera, with the date in the window. Turn on the light, or enter the date.</string>
+    <string name="date_scan_privacy">The phone reads the text. Nothing leaves your phone, and the app keeps no picture.</string>
+    <string name="date_scan_camera_description">Camera picture. Point the camera at the printed date.</string>
+    <string name="action_enter_date">Enter the date</string>
+    <string name="date_camera_ask_title">Scan dates with the camera</string>
+    <string name="date_camera_denied_body">To scan a date, allow the camera. You can also enter the date.</string>
+    <string name="date_camera_none_body">Enter the date.</string>
+    <string name="date_camera_failed_body">Another app can use the camera now. Close that app, or enter the date.</string>
+    <!-- The date that the camera read. The person must accept it: the app does not save it by itself. -->
+    <string name="date_result_one_title">Is this the date on the package?</string>
+    <string name="date_result_many_title">Which date is on the package?</string>
+    <string name="date_result_many_body">The text can be more than one date. Select the date that the package shows.</string>
+    <!-- %1$s is the text that the camera read, for example "03/04/26". -->
+    <string name="date_result_read">Read: %1$s</string>
+    <!-- %1$s is the kind of date that the label words give, for example "Best before". -->
+    <string name="date_result_label">Label: %1$s</string>
+    <string name="date_kind_use_by">Use by</string>
+    <string name="date_kind_best_before">Best before</string>
+    <string name="date_kind_expiration">Expiry date</string>
+    <string name="date_result_month_only">The package shows only the month. This is the last day of the month.</string>
+    <string name="date_result_year_assumed">The package shows no year. Check the year.</string>
+    <!-- %1$d is the number of days, more than 30. -->
+    <plurals name="date_result_long_ago">
+        <item quantity="one">This date is more than %1$d day ago. The camera can read a digit wrong. Check the date on the package.</item>
+        <item quantity="other">This date is more than %1$d days ago. The camera can read a digit wrong. Check the date on the package.</item>
+    </plurals>
+    <string name="action_use_date">Use this date</string>
+    <!-- For screen readers: a tap on a date of the list puts it in the form. -->
+    <string name="date_result_use_description">Use this date</string>
+
+    <!-- Below a printed date that came from a GS1 2D barcode. -->
+    <string name="expiry_help_barcode">Printed date, from the barcode. Check it on the package. You can change it.</string>
+    <!-- %1$s is the kind of date: "Best before", "Expiry date". -->
+    <string name="expiry_help_barcode_kind">Printed date (%1$s), from the barcode. Check it on the package. You can change it.</string>
+
     <!-- The add form after a scan. %1$s is a barcode. -->
     <string name="action_save_and_scan_next">Save and scan next</string>
     <string name="scan_from_open_food_facts">From Open Food Facts. Check the values before you save.</string>
     <string name="scan_not_found">Open Food Facts has no product with this barcode. Type the name.</string>
     <string name="scan_not_looked_up">The app could not look up this barcode. Type the name.</string>
+    <!-- The lookup pause: Open Food Facts failed in the last 5 minutes, so the app sent no lookup for this barcode. -->
+    <string name="scan_lookup_paused">Open Food Facts did not answer a few minutes ago, so the app did not look up this barcode. Type the name.</string>
     <string name="scan_barcode">Barcode %1$s. The app keeps it with the food, so the next scan finds it.</string>
 
     <!-- The settings. The button on Home has this name for screen readers. -->

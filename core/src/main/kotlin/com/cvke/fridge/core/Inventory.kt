@@ -71,6 +71,9 @@ data class Inventory(
     val activeBatches: List<Batch>
         get() = batches.filter { it.isActive }
 
+    /** Finds the good-until date of each batch of this inventory, with the opened days of [foods] (rule 5.2). */
+    fun goodUntilDates(foods: FoodTable): GoodUntilDates = GoodUntilDates(foods, products, storageAreas)
+
     companion object {
         /**
          * The inventory that results from the changes (rule 7 of `spec/rules.md`). The changes can be in any order
@@ -165,7 +168,13 @@ data class Inventory(
                         storageAreaId = body.storageAreaId,
                         dateAdded = body.dateAdded,
                         expiry = body.expiry,
+                        openedDate = body.openedDate,
                     )
+                }
+                is ChangeBody.BatchOpened -> {
+                    val batch = batches[body.batchId] ?: return RejectionReason.UNKNOWN_BATCH
+                    if (batch.quantity == 0L) return RejectionReason.BATCH_ENDED
+                    batches[batch.id] = batch.copy(openedDate = body.date)
                 }
                 is ChangeBody.BatchUsed -> return take(change.id, body.batchId, body.quantity, Outcome.USED, body.date)
                 is ChangeBody.BatchThrownAway ->

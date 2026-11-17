@@ -47,15 +47,17 @@ data class KeepTime(val count: Int, val unit: Unit) {
  *
  * @property time The time that the food keeps in the storage kind, or null.
  * @property tip The tip of the table for the storage kind, or null.
+ * @property openedTime The opened days of the food for the storage kind (ADR 0013), as a time, or null.
  */
-data class KindAdvice(val kind: StorageKind, val time: KeepTime?, val tip: String?)
+data class KindAdvice(val kind: StorageKind, val time: KeepTime?, val tip: String?, val openedTime: KeepTime? = null)
 
 /**
  * The advice of the table of foods for a food. It is about the food in general, not about one product.
  *
  * @property foodName The name of the food of the table.
  * @property usualKind The usual storage kind of the food, or null.
- * @property kinds The storage kinds for which the food has a time or a tip, in the order pantry, fridge, freezer.
+ * @property kinds The storage kinds for which the food has a time, a tip, or opened days, in the order pantry, fridge,
+ *   freezer.
  */
 data class GeneralAdvice(val foodName: String, val usualKind: StorageKind?, val kinds: List<KindAdvice>)
 
@@ -72,14 +74,20 @@ data class StorageAdvice(val packageText: String?, val general: GeneralAdvice?)
 object StorageAdvices {
     /**
      * The storage tips for a storage text and a food of the table of foods. The general advice is there when the food
-     * has a usual storage kind, a time, or a tip. With no storage text and no general advice, the result is null.
+     * has a usual storage kind, a time, a tip, or opened days. With no storage text and no general advice, the result
+     * is null.
      */
     fun of(storageText: String?, food: Food?): StorageAdvice? {
         val kinds = food?.let { table ->
             StorageKind.entries.mapNotNull { kind ->
                 val days = table.days[kind]
                 val tip = table.tips[kind]
-                if (days == null && tip == null) null else KindAdvice(kind, days?.let(KeepTime::ofDays), tip)
+                val opened = table.openedDays[kind]
+                if (days == null && tip == null && opened == null) {
+                    null
+                } else {
+                    KindAdvice(kind, days?.let(KeepTime::ofDays), tip, opened?.let(KeepTime::ofDays))
+                }
             }
         }.orEmpty()
         val general = food?.takeIf { it.usualKind != null || kinds.isNotEmpty() }?.let { GeneralAdvice(it.name, it.usualKind, kinds) }

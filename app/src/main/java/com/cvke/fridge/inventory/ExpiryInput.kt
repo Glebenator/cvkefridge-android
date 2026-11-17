@@ -2,6 +2,7 @@ package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 
@@ -35,10 +36,14 @@ sealed interface ExpiryInput {
 
 /** The expiry date that a form saves. */
 object ExpiryChoice {
-    /** The expiry date for the selection. [suggested] is the estimated date, or null when there is no estimate. */
-    fun expiry(input: ExpiryInput, suggested: ExpiryDate?): ExpiryDate? = when (input) {
+    /**
+     * The expiry date for the selection. [suggested] is the estimated date, or null when there is no estimate.
+     * [dateType] is what the package says about a printed date, or null when it is not known. Only a printed date gets
+     * it (rule 1 of the shared specification).
+     */
+    fun expiry(input: ExpiryInput, suggested: ExpiryDate?, dateType: DateType? = null): ExpiryDate? = when (input) {
         ExpiryInput.Suggested -> suggested
-        is ExpiryInput.Printed -> ExpiryDate(input.date, ExpirySource.PRINTED)
+        is ExpiryInput.Printed -> ExpiryDate(input.date, ExpirySource.PRINTED, dateType)
         is ExpiryInput.Chosen -> ExpiryDate(input.date, ExpirySource.CHOSEN)
         ExpiryInput.None -> null
     }

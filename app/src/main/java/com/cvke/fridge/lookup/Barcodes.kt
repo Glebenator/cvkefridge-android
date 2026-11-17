@@ -70,6 +70,17 @@ object Barcodes {
      */
     fun normalize(text: String): String? = (parseTyped(text) as? Typed.Valid)?.barcode
 
+    /**
+     * The barcode in the form of the app for the 14 digits of a GTIN in GS1 data (AI 01), or null when the check digit
+     * is wrong. GS1 data puts each GTIN in 14 digits, with zeroes at the start: a GTIN-8 has six zeroes, a GTIN-12 two,
+     * and a GTIN-13 one. A GTIN-8 then becomes its EAN-8, so that the 2D barcode and the EAN-8 of one package give the
+     * same text.
+     */
+    fun fromGtin14(digits: String): String? {
+        if (digits.length != 14 || !hasValidCheckDigit(digits)) return null
+        return if (digits.startsWith("000000")) digits.drop(6) else canonical(digits)
+    }
+
     /** True when the last digit is the GS1 check digit of the other digits. */
     fun hasValidCheckDigit(digits: String): Boolean =
         digits.length >= 2 && digits.all(::isDigit) && checkDigit(digits.dropLast(1)) == digits.last().digitToInt()

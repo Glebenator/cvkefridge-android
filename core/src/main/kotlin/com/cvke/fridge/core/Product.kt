@@ -1,7 +1,8 @@
 package com.cvke.fridge.core
 
 /**
- * The category of a product.
+ * The category of a product (rule 1). The first eight values come from the old app. ADR 0017 adds the five from
+ * [GRAINS] to [MEALS]. The order is the order of the category menu and of the forms.
  *
  * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/Product.swift` must give the same results for the same input.
  *
@@ -14,6 +15,11 @@ enum class Category(val key: String) {
     CONDIMENT("condiment"),
     BEVERAGE("beverage"),
     BAKERY("bakery"),
+    GRAINS("grains"),
+    CANNED("canned"),
+    BAKING("baking"),
+    SNACKS("snacks"),
+    MEALS("meals"),
     LEFTOVERS("leftovers"),
     OTHER("other");
 

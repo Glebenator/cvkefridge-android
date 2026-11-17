@@ -7,6 +7,7 @@ import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
@@ -40,13 +41,16 @@ class InventoryActionsTest {
     ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
     private val inventory = Inventory.replay(log)
 
+    /** A table with no foods: no batch has opened days, so the good-until date is the expiry date. */
+    private val foods = FoodTable(emptyList())
+
     private var count = 0
     private val newId: () -> String = { "new-${count++}" }
 
     /** The changes of the action, and the inventory after them. A change that the core rejects fails the test. */
-    private fun apply(action: InventoryAction, from: List<Change> = log): Pair<Planned.Changes, List<Change>> {
+    private fun apply(action: InventoryAction, from: List<Change> = log, table: FoodTable = foods): Pair<Planned.Changes, List<Change>> {
         val before = Inventory.replay(from)
-        val planned = InventoryActions.plan(action, before, today, newId) as Planned.Changes
+        val planned = InventoryActions.plan(action, before, today, table, newId) as Planned.Changes
         val changes = from + NewChanges.stamp(planned.bodies, from, 1_000, "phone", newId)
         assertNull(NewChanges.rejection(before, Inventory.replay(changes)))
         return planned to changes
@@ -71,8 +75,17 @@ class InventoryActionsTest {
     }
 
     @Test
+    fun aLaterExpiryDateKeepsTheOpenedDateAndHasNoDateType() {
+        val opened = log + Change("c-open", 100, "test", ChangeBody.BatchOpened("m-old", date("2026-11-10")))
+        val (_, changes) = apply(InventoryAction.MoveExpiry("m-old", date("2026-11-20")), opened)
+        val moved = Inventory.replay(changes).batches.single { it.id == "m-old" }
+        assertEquals(date("2026-11-10"), moved.openedDate)
+        assertNull(moved.dateType)
+    }
+
+    @Test
     fun aLaterExpiryDateOfABatchThatIsNotThereIsRefused() {
-        val planned = InventoryActions.plan(InventoryAction.MoveExpiry("none", today), inventory, today, newId)
+        val planned = InventoryActions.plan(InventoryAction.MoveExpiry("none", today), inventory, today, foods, newId)
         assertEquals(Planned.Refused(RejectionReason.UNKNOWN_BATCH), planned)
     }
 
@@ -178,6 +191,21 @@ class InventoryActionsTest {
     }
 
     @Test
+    fun aUseTakesFromTheBatchWithTheEarliestGoodUntilDateFirst() {
+        // Ham keeps 3 days in the fridge after its package is opened, so the opened pack is good until 2026-11-14.
+        val ham = Food("f-ham", "Ham", null, Category.MEAT, emptyList(), mapOf(StorageKind.FRIDGE to 14), openedDays = mapOf(StorageKind.FRIDGE to 3))
+        val hams = log + listOf(
+            ChangeBody.ProductSaved(Product("ham", "Ham", Category.MEAT, MeasureUnit.PACK, null, "f-ham")),
+            batch("h-closed", "ham", 1_000, "fridge", "2026-11-15"),
+            batch("h-opened", "ham", 1_000, "fridge", "2026-11-30"),
+            ChangeBody.BatchOpened("h-opened", date("2026-11-11")),
+        ).mapIndexed { index, body -> Change("h$index", 100L + index, "test", body) }
+        val (_, changes) = apply(InventoryAction.Take("ham", listOf("h-closed", "h-opened"), 1_000, Outcome.USED), hams, FoodTable(listOf(ham)))
+        assertEquals(0L, quantities(changes)["h-opened"])
+        assertEquals(1_000L, quantities(changes)["h-closed"])
+    }
+
+    @Test
     fun aThrowAwayOfOneBatchDoesNotTakeFromTheOthers() {
         val (planned, changes) = apply(InventoryAction.Take("milk", listOf("m-new"), 2_000, Outcome.THROWN_AWAY))
         assertEquals(0L, quantities(changes)["m-new"])
@@ -190,12 +218,12 @@ class InventoryActionsTest {
     fun theCoreGivesTheReasonWhenABatchHasNothingToTake() {
         val (_, ended) = apply(InventoryAction.Take("rice", listOf("r1"), 1_000, Outcome.USED))
         val before = Inventory.replay(ended)
-        val planned = InventoryActions.plan(InventoryAction.Take("rice", listOf("r1"), 1_000, Outcome.USED), before, today, newId) as Planned.Changes
+        val planned = InventoryActions.plan(InventoryAction.Take("rice", listOf("r1"), 1_000, Outcome.USED), before, today, foods, newId) as Planned.Changes
         val after = Inventory.replay(ended + NewChanges.stamp(planned.bodies, ended, 2_000, "phone", newId))
         assertEquals(RejectionReason.BATCH_ENDED, NewChanges.rejection(before, after))
         assertEquals(
             Planned.Refused(RejectionReason.UNKNOWN_BATCH),
-            InventoryActions.plan(InventoryAction.Take("rice", emptyList(), 1_000, Outcome.USED), inventory, today, newId),
+            InventoryActions.plan(InventoryAction.Take("rice", emptyList(), 1_000, Outcome.USED), inventory, today, foods, newId),
         )
     }
 
@@ -214,7 +242,7 @@ class InventoryActionsTest {
 
     @Test
     fun aStorageAreaWithFoodCannotBeDeleted() {
-        val planned = InventoryActions.plan(InventoryAction.DeleteStorageArea("pantry"), inventory, today, newId) as Planned.Changes
+        val planned = InventoryActions.plan(InventoryAction.DeleteStorageArea("pantry"), inventory, today, foods, newId) as Planned.Changes
         val after = Inventory.replay(log + NewChanges.stamp(planned.bodies, log, 1_000, "phone", newId))
         assertEquals(RejectionReason.STORAGE_AREA_IN_USE, NewChanges.rejection(inventory, after))
 
@@ -235,13 +263,84 @@ class InventoryActionsTest {
     }
 
     @Test
+    fun aBatchIsRecordedAsOpenedTodayAndUndoRemovesTheOpenedDate() {
+        val (planned, changes) = apply(InventoryAction.OpenBatch("m-old"))
+        assertEquals(listOf(ChangeBody.BatchOpened("m-old", today)), planned.bodies)
+        assertEquals(NoticeMessage.Opened("Milk"), planned.message)
+        assertTrue(planned.undoable)
+        val opened = Inventory.replay(changes).batches.single { it.id == "m-old" }
+        assertEquals(today, opened.openedDate)
+        // The change has no other effect on the batch.
+        assertEquals(inventory.batches.single { it.id == "m-old" }, opened.copy(openedDate = null))
+
+        val ids = changes.takeLast(planned.bodies.size).map { it.id }
+        val (_, undone) = apply(InventoryAction.Undo(ids), changes)
+        assertNull(Inventory.replay(undone).batches.single { it.id == "m-old" }.openedDate)
+    }
+
+    @Test
+    fun aBatchThatIsNotThereOrHasEndedIsNotRecordedAsOpened() {
+        fun rejection(action: InventoryAction, from: List<Change>): RejectionReason? {
+            val before = Inventory.replay(from)
+            val planned = InventoryActions.plan(action, before, today, foods, newId) as Planned.Changes
+            return NewChanges.rejection(before, Inventory.replay(from + NewChanges.stamp(planned.bodies, from, 1_000, "phone", newId)))
+        }
+        assertEquals(RejectionReason.UNKNOWN_BATCH, rejection(InventoryAction.OpenBatch("gone"), log))
+        val (_, ended) = apply(InventoryAction.Take("milk", listOf("m-old"), 1_000, Outcome.USED))
+        assertEquals(RejectionReason.BATCH_ENDED, rejection(InventoryAction.OpenBatch("m-old"), ended))
+    }
+
+    @Test
+    fun aUseOfAPartCanRecordTheRestAsOpenedInTheSameAction() {
+        // 1.5 l: all of the oldest batch, and a part of the next batch. Only the batch that keeps a part is opened.
+        val (planned, changes) = apply(InventoryAction.Take("milk", listOf("m-new", "m-old"), 1_500, Outcome.USED, openRest = true))
+        assertEquals(
+            listOf(ChangeBody.BatchUsed("m-old", 1_000, today), ChangeBody.BatchUsed("m-new", 500, today), ChangeBody.BatchOpened("m-new", today)),
+            planned.bodies,
+        )
+        val after = Inventory.replay(changes)
+        assertEquals(today, after.batches.single { it.id == "m-new" }.openedDate)
+        assertNull(after.batches.single { it.id == "m-old" }.openedDate)
+        // "Undo" of the message undoes the use and the opened date.
+        val ids = changes.takeLast(planned.bodies.size).map { it.id }
+        val (_, undone) = apply(InventoryAction.Undo(ids), changes)
+        assertEquals(inventory.batches, Inventory.replay(undone).batches)
+
+        // With no rest, there is nothing to open. Without the selection, the action only takes.
+        val (all, _) = apply(InventoryAction.Take("milk", listOf("m-old"), 1_000, Outcome.USED, openRest = true))
+        assertEquals(listOf(ChangeBody.BatchUsed("m-old", 1_000, today)), all.bodies)
+        val (plain, _) = apply(InventoryAction.Take("milk", listOf("m-new"), 500, Outcome.USED))
+        assertEquals(listOf(ChangeBody.BatchUsed("m-new", 500, today)), plain.bodies)
+        // A batch that has an opened date keeps it.
+        val opened = log + Change("c-open", 100, "test", ChangeBody.BatchOpened("m-new", date("2026-11-05")))
+        val (kept, _) = apply(InventoryAction.Take("milk", listOf("m-new"), 500, Outcome.USED, openRest = true), opened)
+        assertEquals(listOf(ChangeBody.BatchUsed("m-new", 500, today)), kept.bodies)
+    }
+
+    @Test
+    fun theDialogOffersTheOpenedDateOnlyForAUseThatLeavesAPartOfABatchThatIsNotOpened() {
+        val both = TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED)
+        assertTrue(both.leavesUnopenedRest(inventory, foods, 500))
+        assertTrue(both.leavesUnopenedRest(inventory, foods, 1_500))
+        // All of the oldest batch, or all of the two batches: no batch keeps a part.
+        assertFalse(both.leavesUnopenedRest(inventory, foods, 1_000))
+        assertFalse(both.leavesUnopenedRest(inventory, foods, 3_000))
+        // A throw away has no offer.
+        assertFalse(both.copy(outcome = Outcome.THROWN_AWAY).leavesUnopenedRest(inventory, foods, 500))
+        // The batch with the rest is opened already.
+        val opened = Inventory.replay(log + Change("c-open", 100, "test", ChangeBody.BatchOpened("m-old", date("2026-11-05"))))
+        assertFalse(both.leavesUnopenedRest(opened, foods, 500))
+        assertTrue(both.leavesUnopenedRest(opened, foods, 1_500))
+    }
+
+    @Test
     fun theSourceOfATakeStartsWithTheOldestBatch() {
-        val source = checkNotNull(TakeSource.of(inventory, TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED)))
+        val source = checkNotNull(TakeSource.of(inventory, TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED), foods))
         assertEquals(TakeSource("Milk", MeasureUnit.L, firstQuantity = 1_000, available = 3_000), source)
         assertEquals(TakeCheck.Quantity(3_000), source.check("3"))
         assertEquals(TakeCheck.TooMuch, source.check("3.001"))
         assertEquals(TakeCheck.Problem(TypedQuantity.Error.NOT_POSITIVE), source.check("0"))
-        assertNull(TakeSource.of(inventory, TakeRequest("milk", listOf("gone"), Outcome.USED)))
+        assertNull(TakeSource.of(inventory, TakeRequest("milk", listOf("gone"), Outcome.USED), foods))
     }
 
     @Test
@@ -263,10 +362,10 @@ class InventoryActionsTest {
         )
         assertEquals(
             InventoryAction.Take("egg", listOf("e1"), 1_000, Outcome.THROWN_AWAY),
-            TakeRequest("egg", listOf("e1"), Outcome.THROWN_AWAY).withoutDialog(eggs),
+            TakeRequest("egg", listOf("e1"), Outcome.THROWN_AWAY).withoutDialog(eggs, foods),
         )
         // One litre of milk can be divided, and three litres are more than one item.
-        assertNull(TakeRequest("milk", listOf("m-old"), Outcome.USED).withoutDialog(inventory))
-        assertNull(TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED).withoutDialog(inventory))
+        assertNull(TakeRequest("milk", listOf("m-old"), Outcome.USED).withoutDialog(inventory, foods))
+        assertNull(TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED).withoutDialog(inventory, foods))
     }
 }

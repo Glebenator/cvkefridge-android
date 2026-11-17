@@ -14,6 +14,7 @@ junit = "4.13.2"
 kotlinxSerializationJson = "1.9.0"
 camerax = "1.6.2"
 mlkitBarcodeScanning = "17.3.0"
+mlkitTextRecognition = "16.0.1"
 datastore = "1.3.0"
 
 [libraries]
@@ -32,6 +33,9 @@ androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", versi
 androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
 # The bundled model: the scanner works with no connection and with no Google Play services.
 mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitBarcodeScanning" }
+# The bundled model for the Latin alphabet: the date scanner reads text with no connection and with no Google Play
+# services. The unbundled model (play-services-mlkit-text-recognition) is downloaded later, so the app does not use it.
+mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
 # A typed store for the reminder settings. The app has its own serializer, so it needs no protobuf.
 androidx-datastore-core = { module = "androidx.datastore:datastore-core", version.ref = "datastore" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }

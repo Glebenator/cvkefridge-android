@@ -63,8 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
-import com.cvke.fridge.core.ExpirySource
-import com.cvke.fridge.core.Freshness
+import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.history.DayName
 import com.cvke.fridge.history.HistoryContent
@@ -81,9 +80,14 @@ import com.cvke.fridge.ui.theme.Size
 
 /**
  * The screen of one food: the product, and its batches in the use-first order. Each batch shows its quantity, its
- * days left in the colour of its freshness, its expiry date with "printed" or "estimated", its storage area, and its
- * date added. The days left of a card on My Fridge are short, so the full date is here
+ * days left in the colour of its freshness, its good-until date with its source, its storage area, its date added, and
+ * its opened date. The days left of a card on My Fridge are short, so the full date is here
  * (`docs/research/competitor-apps.md` in the cvkefridge repository, section 8.2).
+ *
+ * A batch that is not opened has "Opened today", which records the opened date with one tap (ADR 0013). A batch that
+ * is expiring or expired has "Still good?" only when rule 9 of the shared specification gives the later-date offer
+ * (ADR 0014). If not, the card says why in one line. Below the batches, the before-date tips of the expiring batches
+ * show with the names of their sources (ADR 0015).
  *
  * A food with no active batch, for example after the person used all of it, says so and has "Add again". "Add again"
  * and "Add a batch" open the add form with the storage area of the newest batch and the usual quantity.
@@ -132,8 +136,8 @@ fun FoodDetailScreen(
     onBack: () -> Unit,
 ) {
     val ready = state as? FridgeUiState.Ready
-    val detail = remember(ready?.inventory, ready?.today, screen.productId) {
-        ready?.let { FoodDetail.of(it.inventory, screen.productId, it.today) }
+    val detail = remember(ready?.inventory, ready?.today, ready?.foods, ready?.tips, screen.productId) {
+        ready?.let { FoodDetail.of(it.inventory, screen.productId, it.today, it.foods, it.tips) }
     }
     if (ready != null && detail == null) LaunchedEffect(Unit) { onBack() }
     val storageAdvice = remember(detail?.product, ready?.foods) {
@@ -151,10 +155,10 @@ fun FoodDetailScreen(
     val sources = rememberPhotoSources(pickPhoto, takePhoto, newCapture, onPhotoPicked)
 
     var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
-    taking?.let { request -> if (ready != null) TakeDialog(request, ready.inventory, onPerform, onDismiss = { taking = null }) }
+    taking?.let { request -> if (ready != null) TakeDialog(request, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
     // With one item left, there is no quantity to choose, so the dialog does not open.
     fun take(request: TakeRequest) {
-        val action = ready?.inventory?.let { request.withoutDialog(it) }
+        val action = ready?.let { request.withoutDialog(it.inventory, it.foods) }
         if (action != null) onPerform(action) else taking = request
     }
 
@@ -237,6 +241,7 @@ fun FoodDetailScreen(
                             onDelete = { onPerform(InventoryAction.DeleteBatches(screen.productId, listOf(batch.id))) },
                             today = today,
                             onMoveExpiry = { onPerform(InventoryAction.MoveExpiry(batch.id, it)) },
+                            onOpened = { onPerform(InventoryAction.OpenBatch(batch.id)) },
                         )
                     }
                     item(key = "add") {
@@ -246,6 +251,10 @@ fun FoodDetailScreen(
                             Text(stringResource(R.string.food_add_batch))
                         }
                     }
+                }
+                // The before-date tips are for the batches that are expiring now, so they come before the storage tips.
+                if (detail.tips.isNotEmpty()) {
+                    item(key = "before_date_tips") { BeforeDateTipsCard(detail.tips, detail.tipsAttribution, Modifier.padding(top = 8.dp)) }
                 }
                 // The storage tips are below the batches, so that "Used" and "Thrown away" stay near the top.
                 storageAdvice?.let { advice ->
@@ -469,15 +478,24 @@ private fun FoodMenu(onDelete: () -> Unit) {
 }
 
 /**
- * One batch: its quantity, its days left, its expiry date with the source, its storage area, and its date added.
- * The menu at the end of the card has the actions for this batch.
+ * One batch: its quantity, its days left, its good-until date with the source, its storage area, its date added, and
+ * its opened date. The menu at the end of the card has the actions for this batch.
  *
- * A batch that is expiring or expired also has "Still good?" with "+1 day", "+1 week", and "Other date". A date on a
- * package or an estimate is not always right, and food can be good after it. The new date comes from [LaterExpiry],
- * and the message has "Undo".
+ * A printed date says its date type when the batch has one: "Printed date, use by: 18 Nov 2026". A good-until date
+ * that comes from the opened date is an estimate, and the card says so: "Estimated date after opening". The expiry
+ * date of the batch then stays on the card, below that date, so that the person sees why the date moved.
+ *
+ * A batch with no opened date has "Opened today". It records the opened date with one tap, and the message has
+ * "Undo". The edit form corrects or removes the date.
+ *
+ * A batch that is expiring or expired has "Still good?" with "+1 day", "+1 week", and "Other date", when rule 9 of the
+ * shared specification gives the later-date offer. The new date comes from [LaterExpiry], and the message has "Undo".
+ * With no offer, the card says why in one line. Below that line, an expired batch has "Thrown away", and a batch with a
+ * date from its opened date has "Edit batch".
  *
  * @param today The date of today, or null before the inventory is read.
  * @param onMoveExpiry Gives the batch the new expiry date.
+ * @param onOpened Records the batch as opened today.
  */
 @Composable
 private fun BatchCard(
@@ -489,6 +507,7 @@ private fun BatchCard(
     onDelete: () -> Unit,
     today: CalendarDate?,
     onMoveExpiry: (CalendarDate) -> Unit,
+    onOpened: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -499,7 +518,7 @@ private fun BatchCard(
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
     ) {
         val expiry = batch.expiry
-        val late = batch.freshness == Freshness.EXPIRING || batch.freshness == Freshness.EXPIRED
+        val goodUntil = batch.goodUntil
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (useFirst) {
@@ -507,20 +526,27 @@ private fun BatchCard(
                 }
                 Text(quantityText(batch.quantity, detail.product.unit), color = scheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    expiryText(batch.daysLeft, batch.expiry),
+                    expiryText(batch.daysLeft, batch.goodUntil),
                     color = freshnessColor(batch.freshness),
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                if (expiry != null) {
+                if (goodUntil != null) {
                     Text(
-                        stringResource(
-                            when (expiry.source) {
-                                ExpirySource.PRINTED -> R.string.batch_printed_date
-                                ExpirySource.ESTIMATED -> R.string.batch_estimated_date
-                                ExpirySource.CHOSEN -> R.string.batch_chosen_date
-                            },
-                            dateText(expiry.date),
-                        ),
+                        // The good-until date is the expiry date, or a date from the opened date (rule 5.2).
+                        if (goodUntil.source == GoodUntilSource.OPENED || expiry == null) {
+                            stringResource(R.string.batch_opened_estimated_date, dateText(goodUntil.date))
+                        } else {
+                            expiryDateLine(expiry)
+                        },
+                        Modifier.testTag("batch_good_until_${batch.id}"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                batch.expiryBelowGoodUntil?.let { below ->
+                    Text(
+                        expiryDateLine(below),
+                        Modifier.testTag("batch_expiry_${batch.id}"),
                         color = scheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -531,6 +557,22 @@ private fun BatchCard(
                     color = scheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                batch.openedDate?.let { opened ->
+                    Text(
+                        stringResource(R.string.batch_opened_date, dateText(opened)),
+                        Modifier.testTag("batch_opened_${batch.id}"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (batch.openedWithNoEstimate) {
+                    Text(
+                        stringResource(R.string.batch_opened_no_estimate),
+                        Modifier.testTag("batch_opened_no_estimate_${batch.id}"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { open = true }, Modifier.testTag("batch_menu_${batch.id}")) {
@@ -572,8 +614,125 @@ private fun BatchCard(
                 }
             }
         }
-        if (late && expiry != null && today != null) {
-            LaterExpiryRow(expiry.date, today, onMoveExpiry, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+        val below = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        if (batch.openedDate == null) {
+            val description = stringResource(R.string.action_opened_today_description)
+            AssistChip(
+                onClick = onOpened,
+                label = { Text(stringResource(R.string.action_opened_today)) },
+                modifier = Modifier
+                    .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+                    .semantics { contentDescription = description }
+                    .testTag("batch_open_${batch.id}"),
+            )
+        }
+        val reason = batch.noOfferReason?.message()
+        if (batch.offer.isOffered && expiry != null && today != null) {
+            LaterExpiryRow(expiry.date, today, onMoveExpiry, below)
+        } else if (reason != null) {
+            NoLaterDate(
+                reason = stringResource(reason),
+                actions = batch.noOfferActions,
+                onEdit = onEdit,
+                onThrownAway = { onTake(Outcome.THROWN_AWAY) },
+                modifier = below.testTag("no_later_date_${batch.id}"),
+            )
+        }
+    }
+}
+
+/**
+ * In the place of "Still good?": why the batch has no later-date offer, in one line (rule 9 of the shared
+ * specification). The actions below the line are actions of the menu of the batch: "Edit batch" opens the edit form,
+ * where the person corrects the opened date, and "Thrown away" records the batch as thrown away.
+ */
+@Composable
+private fun NoLaterDate(
+    reason: String,
+    actions: List<NoOfferAction>,
+    onEdit: () -> Unit,
+    onThrownAway: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Text(
+            reason,
+            Modifier.testTag("no_later_date_reason"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (actions.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                actions.forEach { action ->
+                    when (action) {
+                        NoOfferAction.EDIT -> AssistChip(
+                            onClick = onEdit,
+                            label = { Text(stringResource(R.string.edit_batch)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null, Modifier.size(AssistChipDefaults.IconSize)) },
+                            modifier = Modifier.testTag("no_later_date_edit"),
+                        )
+                        NoOfferAction.THROWN_AWAY -> AssistChip(
+                            onClick = onThrownAway,
+                            label = { Text(stringResource(R.string.action_thrown_away)) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_trash), contentDescription = null, Modifier.size(AssistChipDefaults.IconSize)) },
+                            modifier = Modifier.testTag("no_later_date_thrown_away"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The before-date tips of the expiring batches of the food (rule 10 of the shared specification, ADR 0015 in the
+ * cvkefridge repository). Each text has the words of its source, as they are in the table, and the name of the source
+ * is below it. The card has no check mark: a tip is advice about the food in general, and the card says so. The last
+ * line is the statement that the licences of the sources ask for.
+ */
+@Composable
+private fun BeforeDateTipsCard(tips: List<TipLine>, attribution: String?, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        modifier.fillMaxWidth().testTag("before_date_tips"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                stringResource(R.string.before_date_tips_title),
+                Modifier.semantics { heading() },
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            tips.forEach { tip ->
+                Column(
+                    Modifier.semantics(mergeDescendants = true) {}.testTag("before_date_tip_${tip.id}"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(tip.text, color = scheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(R.string.before_date_tip_source, tip.sourceName),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.before_date_tips_note),
+                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (attribution != null) {
+                    Text(
+                        attribution,
+                        Modifier.testTag("before_date_tips_attribution"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
         }
     }
 }

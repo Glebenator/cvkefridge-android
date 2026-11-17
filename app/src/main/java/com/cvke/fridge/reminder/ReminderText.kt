@@ -21,6 +21,7 @@ interface TextSource {
  * @property text The first names, for the notification when it is collapsed: "Chicken thighs, Baby spinach and 2 more".
  * @property lines One line for each food when the notification is expanded, and a last line for the foods that do not
  *   fit: "Expires today, estimated: Baby spinach". The days left are first, because Android cuts a long line at its end.
+ *   A date from the opened date has the words of the screens: "Expires today, estimated after opening: Orange juice".
  */
 data class ReminderMessage(val title: String, val text: String, val lines: List<String>)
 
@@ -62,7 +63,11 @@ object ReminderText {
             food.daysLeft == 1 -> text.string(R.string.expires_tomorrow)
             else -> text.plural(R.plurals.reminder_expires_in_days, food.daysLeft, food.daysLeft)
         }
-        val shown = if (food.estimated) text.string(R.string.expiry_estimated, daysLeft) else daysLeft
+        val shown = when {
+            food.opened -> text.string(R.string.expiry_estimated_opened, daysLeft)
+            food.estimated -> text.string(R.string.expiry_estimated, daysLeft)
+            else -> daysLeft
+        }
         return text.string(R.string.reminder_line, shown, food.name)
     }
 

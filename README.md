@@ -51,10 +51,29 @@ CVKE Fridge has three repositories:
   keeps it. The card on My Fridge shows the first line, and the search of My Fridge finds it. An empty note on the
   screen of the food or in the edit form is removed (`inventory/Notes`).
 - **Still good?** A batch that is expiring or expired has "+1 day", "+1 week", and "Other date" on the screen of
-  the food. A date on a package or an estimate is not always right. An expired batch starts from today, so "+1 day"
-  means good until tomorrow (`inventory/LaterExpiry`). The message has "Undo". The new date is a chosen date (ADR 0009
-  in the cvkefridge repository), and the screen shows it as "Your date". The edit form keeps it while the person does
-  not select another date.
+  the food, when rule 9 of `spec/rules.md` gives the later-date offer (ADR 0014 in the cvkefridge repository). A batch
+  with a use-by date, a batch of a strict food, and a batch with a date from its opened date have none. The card then
+  says why in one line. Below that line, an expired batch has "Thrown away", and a batch with a date from its opened
+  date has "Edit batch". An expired batch starts from today, so "+1 day" means good until tomorrow
+  (`inventory/LaterExpiry`). The message has "Undo". The new date is a chosen date (ADR 0009), and the screen shows it
+  as "Your date". The edit form keeps it while the person does not select another date.
+- **Opened food.** A batch that is not opened has "Opened today" on the screen of the food (ADR 0013). One tap writes
+  a `batchOpened` change, and the message has "Undo". The card then shows the opened date. When the date of the batch
+  comes from the opened date, the card says "estimated after opening", and it keeps the expiry date of the batch below
+  that date. When the table of foods has no opened days for the food in that storage area, the card says that the
+  estimate is missing. The edit form of a batch has the opened date: the person corrects it there, or removes it with
+  "Not opened". The dialog for a used quantity has the check box "Record the rest as opened today" when a part of a
+  batch with no opened date stays (`inventory/TakeQuantity`). It is not selected at the start: a batch can be more
+  than one package. The cards of My Fridge, Home, and the reminder use the same words for such a date.
+- **The date type.** A printed date has "The package says" below it in the add form and in the edit form: "Use by",
+  "Best before", or "Not known" (ADR 0014). It starts as "Not known". The date scanner and a GS1 barcode fill it in:
+  "use by" and an expiration date give "Use by", and "best before" gives "Best before" (`DateKind.dateType`). The
+  screen of a food shows the date type with the printed date.
+- **Before-date tips.** The screen of a food shows the tips of its expiring batches in the card "Before the date"
+  (rule 10 of `spec/rules.md`, ADR 0015). Each text has the words of its source, with the name of the source below it.
+  A tip that two batches give shows one time. An expired batch gives no tip. The card says that the advice is about
+  the food in general, and it has the statement that the licence of the sources asks for. The app has no screen for
+  licences: each card that shows data from a source names that source.
 - **History.** The third tab shows what was used and what was thrown away, with a summary. See
   [History, add again, and the product photo](#history-add-again-and-the-product-photo).
 - **Used and thrown away, with undo.** A swipe on a card records the oldest batch as used (to the end) or as thrown
@@ -73,6 +92,11 @@ CVKE Fridge has three repositories:
   person becomes changes with random identifiers. The app runs the replay before the write, and it does not write a
   change that the core rejects. A write that fails leaves a form as it is, with a message. The table of foods is
   `spec/foods.json`: the build copies it into the assets.
+- **The good-until date.** The days left, the freshness, the use-first order, and the reminders use the good-until
+  date of each batch (rule 5.2 of `spec/rules.md`, ADR 0013 in the cvkefridge repository): the earlier of the expiry
+  date and the opened date plus the opened days of the food. Each `batchEdited` change that the app writes has the
+  opened date and the date type of the batch. The table of the before-date tips, `spec/before-date-tips.json`, is
+  also in the assets (`FridgeApplication.readBeforeDateTips`). When the app cannot read it, the screens show no tip.
 - **Navigation.** Jetpack Navigation 3 keeps the back stack. The three tabs (Home, My Fridge, and History) are the
   first screen, and the other screens open above them with no navigation bar.
 - **Application ID.** The application ID is `com.cvke.fridge`. The debug build has the ID `com.cvke.fridge.debug` and the name
@@ -106,6 +130,13 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   3 seconds. A read gives a short vibration, and screen readers hear "Looking up barcode …". The top app bar has a
   light button when the camera has a flash. A tap on the picture focuses the camera there. After 10 seconds with no
   barcode, a hint says what helps. On a wide screen, the panel is at the side of the camera.
+- **GS1 2D barcodes.** The reader also reads GS1 DataMatrix, and a QR Code or a Data Matrix with a GS1 Digital Link
+  URI (any domain, `/01/<gtin>` in the path, `15=` or `17=` in the query string). The GTIN (AI 01) goes to the
+  lookup. The expiration date (AI 17), or else the best before date (AI 15), goes into the add form as the printed
+  date, and the field says "from the barcode"; the person can change it. Day 00 is the last day of the month, and the
+  century of the year follows the GS1 General Specifications 26.0 (section 7.12). A QR Code with no GS1 data, for
+  example a web link, is not a barcode for the app: nothing happens, and the app does not open it (`lookup/Gs1.kt`).
+  ML Kit does not read GS1 DataBar, so a DataBar Expanded is not read.
 - **No camera and no permission.** "Type the barcode" and "Add by hand" are always below the camera, so the feature
   works with no camera. Before Android asks for the camera, the screen explains why the app needs it. When the person
   does not allow the camera, the screen says so and can ask again. When Android does not ask again, "Open settings"
@@ -135,6 +166,10 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   the focus. No connection, a timeout, too many lookups, or a server error: the scanner says which, and offers "Try
   again", "Enter by hand" (the form with the barcode), and "Scan again". A typed number with a wrong check digit gets
   a message. The app never sends a lookup again by itself, and it sends not more than 30 lookups in one minute.
+- **The lookup pause.** After a timeout, a server error, or a refusal of Open Food Facts, the app sends no lookup by
+  itself for 5 minutes (ADR 0018). A scan in this time opens the form at once with the barcode, and the form says
+  that Open Food Facts did not answer. The inventory and the cache still answer. "Try again" sends a request also in
+  the pause, and an answer of the server ends the pause. A failure of the connection of the phone starts no pause.
 - **What leaves the phone.** Only the barcode number, in the request to `world.openfoodfacts.org`. The User-Agent is
   `CVKEFridge-Android/<version>`, with no data about the person. The scanner says this below the camera. A camera
   picture stays in memory for one read. The app writes no names, barcodes, or pictures to logs.
@@ -151,13 +186,30 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   ML Kit sends data about its use to Google through the transport "cct" of the Firebase transport runtime. The
   manifest removes that transport, so the runtime does not keep or send the data. Logcat then shows "Transport backend
   'cct' is not registered".
+- **The date scanner.** "Scan date" below the expiry date of the add form and of the edit form of a batch opens the
+  date scanner (`ui/DateScanScreen.kt`). The camera reads the text near the scan window with the text recogniser of
+  ML Kit, on the phone, and `inventory/PrintedDates` finds the dates in it: numbers in each usual order, a month and a
+  year (the last day of the month), month names in six languages, and the Canadian form `27 JA 30`. The label words
+  give the kind of date (use by, best before, expiration). A packaging date, a production date, a sell-by date, and a
+  lot number are not offered. The scan never saves by itself: when two reads agree, the panel asks "Is this the date
+  on the package?", with the read text and the label. A text that can be two dates (`03/04/27`) shows both, in the
+  order of the locale, and the person selects one. A date more than 30 days ago has a warning that the camera can
+  read a digit wrong. "Use this date" puts it in the form as a printed date, as the date picker does, with the date
+  type that the label words give. A read with no label words keeps the date type of the form. "Enter the date" opens
+  the date picker, so the screen works with no camera. Nothing leaves the phone, and the app keeps no picture.
+- **ML Kit text recognition.** The model for the Latin alphabet is in the app (`com.google.mlkit:text-recognition`,
+  the bundled model), so the date scanner works with no connection and with no Google Play services. It is large: a
+  native library of 6.8 MB (armeabi-v7a) to 11.6 MB (x86_64) for each ABI, and 1.3 MB of model files. The universal
+  release APK grew from 27.2 MB to 70.0 MB on 17 November 2026; a Play download for arm64-v8a grows by about 12.8 MB.
+  The manifest rule for the transport "cct" also covers it.
 - **Rules for the shared specification.** The shared specification has the storage hint of a looked-up product
   (rule 8). It has no other rules for barcodes or for the product lookup yet. The package `lookup/` has the smallest
   rules that work, in plain Kotlin with unit tests. They must go
   into `spec/` of the cvkefridge repository, so that the iOS app gives the same results: the one form of a barcode
   and its check digit (`Barcodes`), the category from the tags of Open Food Facts, the food that a name clearly names,
   the name with the brand, the quantity of a package (`ProductMapping.kt`), and one barcode for one product
-  (`InventoryActions`).
+  (`InventoryActions`), the GTIN and the date of GS1 data (`Gs1.kt`), and the dates of the text of a package
+  (`inventory/PrintedDates.kt`).
 
 ## History, add again, and the product photo
 
@@ -344,15 +396,18 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   ```
 - **Unit tests of the app** (`app/src/test`). `InventoryContentTest` checks what the two screens show for an inventory
   and a date: the batches and the totals of Home, and the cards, the filters with their counts, and the sort orders of
-  My Fridge. The tests in `inventory/` check the logic of the forms and the actions with no device: the quantity
+  My Fridge. `FoodDetailTest` checks what the screen of a food shows for an opened batch, for the later-date offer,
+  and for the before-date tips. The tests in `inventory/` check the logic of the forms and the actions with no device: the quantity
   text, the food of a name and the estimated date (`AddFoodFormTest`), the storage tips (`StorageAdviceTest`), the
-  edit forms (`EditFormsTest`), the changes
+  edit forms with the date type and the opened date (`EditFormsTest`), the changes
   of each action and their result in the replay (`InventoryActionsTest`), and the instants of new changes
   (`NewChangesTest`). The tests in `lookup/` check the barcodes and their check digit (`BarcodesTest`), the answers of
   Open Food Facts and the request (`OpenFoodFactsTest`, with answers of the API in `src/test/resources/openfoodfacts`),
   the name, the category, the food, the quantity, and the storage kind of a looked-up product (`ProductMappingTest`),
-  and the cache and
-  the limit of requests (`ProductLookupTest`). `ScanDebouncerTest` checks which reads of the camera count. The tests in
+  and the cache,
+  the limit of requests, and the lookup pause (`ProductLookupTest`). `Gs1Test` checks the GTIN and the date of GS1 element strings and GS1
+  Digital Link URIs, also with bad data. `PrintedDatesTest` checks the dates, the kinds, and the excluded dates of the
+  text of a package. `ScanDebouncerTest` checks which reads of the camera count. The tests in
   `history/` check the order, the days, the filter, the periods, the summary, and the thrown-away foods of the
   history (`HistoryContentTest`). `AddAgainTest` checks the values of "Add again", the recent foods, and the form that
   they make. The tests in `photo/` check the names of the photo files, the files that no product needs, the sizes
@@ -372,8 +427,15 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   area. It reads the screen and the replay of the change log on the device. `BarcodeDeviceTest` goes from a typed
   barcode to a saved food through the scanner, the lookup, and the form, and checks "not found" and "no connection".
   It also checks that a frozen product goes to the Freezer from its storage hint, that the form shows the text
-  of its package, and that the product keeps the text. `InventoryChangesDeviceTest` also checks the general advice
-  for a typed food.
+  of its package, and that the product keeps the text. It also checks a GS1 DataMatrix and a GS1 Digital Link QR Code
+  (the GTIN goes to the lookup, the date into the form) and a QR Code with a plain web link (nothing happens).
+  `DateScanDeviceTest` reads a date into the add form and into the edit form of a batch, with the two dates of
+  `03/04/27` and the warning for a date long ago. These tests give the reads with `TestScanReads` in the place of the
+  camera and its reader, because the emulator of CI has no camera: they do not prove the reading of a real package.
+  `InventoryChangesDeviceTest` also checks the general advice for a typed food. `OpenedFoodDeviceTest` records a
+  batch as opened and undoes it, records the rest of a used batch as opened, checks "Still good?" for a check food and
+  the reason for no later date for a strict food and for a use-by date, saves the date type and removes the opened
+  date in the edit form, and checks that an expiring batch shows its tips one time and an expired batch shows none.
   `InventoryScreensDeviceTest` also checks that a tap on My Fridge in the navigation bar shows the Fridge with no filter.
   The test runner (`DeviceTestRunner`) gives the app a fake server in the place of the internet, so the device tests
   never call Open Food Facts. `HistoryDeviceTest` records food as used and as thrown away and finds it in History
@@ -410,7 +472,9 @@ adb shell am start -S -n com.cvke.fridge.debug/com.cvke.fridge.MainActivity --es
 
 Each date of the sample is a number of days from today, so the app calculates the days left as for real food. The
 sample also has a history of the last five weeks: food that was used and thrown away, and five foods that the person
-had before and has none of now. It has no photos: the photos stay on the phone.
+had before and has none of now. It has no photos: the photos stay on the phone. Some products of the sample have a
+food of the table of foods, one batch of the milk has a use-by date, and the orange juice is opened, so the screens
+show opened food, the date type, and the later-date offer.
 
 ## Project structure
 
@@ -426,10 +490,10 @@ app/src/main/java/com/cvke/fridge/
   data/                                       The change log, the identifier of the phone, and the HTTPS client
   history/                                    The list and the summary of the history, in plain Kotlin
   inventory/                                  The actions, the forms, "Add again", and their checks, in plain Kotlin
-  lookup/                                     Barcodes, the product lookup, its cache, and the values of a scan
+  lookup/                                     Barcodes, GS1 data, the product lookup, its cache, and the values of a scan
   photo/                                      The product photos: the picker, the file rules, the store, and the loader
   reminder/                                   The daily reminder: its rules, its settings, the alarm, and the notification
-  scan/                                       The camera and the barcode reader of the scanner
+  scan/                                       The camera, the barcode reader, and the text recogniser of the scanners
   ui/                                         The screens, the back stack, and the view model
   ui/theme/                                   The colour scheme, the theme, and the brand parts of the design system
 ```

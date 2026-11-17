@@ -3,6 +3,7 @@ package com.cvke.fridge.reminder
 import androidx.annotation.VisibleForTesting
 import androidx.datastore.core.DataStore
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.data.ChangeLogStore
 import java.io.IOException
@@ -30,6 +31,9 @@ enum class TestReminderResult { SENT, NOTHING_TO_SEND, NOT_ALLOWED }
  * [ReminderRules]. The notification shows only when a food needs attention. Each operation runs off the main thread,
  * one at a time.
  *
+ * @param readFoods Reads the table of foods. The rules need its opened days for the good-until date. The first read
+ *   that succeeds stays. When the table cannot be read, the rules use an empty table: the good-until date is then the
+ *   expiry date.
  * @param now The instant of now.
  * @param zone The time zone of the device now.
  * @param work The thread of the operations.
@@ -40,12 +44,16 @@ class Reminders(
     private val changeLog: ChangeLogStore,
     private val notifier: ReminderNotifier,
     private val alarm: ReminderAlarm,
+    private val readFoods: suspend () -> FoodTable,
     private val now: () -> Instant = Instant::now,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val work: CoroutineDispatcher = Dispatchers.Default,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val mutex = Mutex()
+
+    /** The table of foods after the first read that succeeded. */
+    private var foodTable: FoodTable? = null
 
     /** The settings. A file that cannot be read gives the default settings. */
     val settings: Flow<ReminderSettings> = store.data.catch { failure ->
@@ -197,9 +205,18 @@ class Reminders(
         null
     }
 
-    private fun foodsOf(inventory: Inventory?, today: LocalDate, leadDays: Int): List<ReminderFood> {
+    private suspend fun foodsOf(inventory: Inventory?, today: LocalDate, leadDays: Int): List<ReminderFood> {
         inventory ?: return emptyList()
         val date = checkNotNull(CalendarDate.of(today.year, today.monthValue, today.dayOfMonth)) { "The date is out of range" }
-        return ReminderRules.foods(inventory, date, leadDays)
+        return ReminderRules.foods(inventory, date, leadDays, foods())
+    }
+
+    /** The table of foods, or an empty table when it cannot be read. The operations run one at a time. */
+    private suspend fun foods(): FoodTable = foodTable ?: try {
+        readFoods().also { foodTable = it }
+    } catch (_: IOException) {
+        FoodTable(emptyList())
+    } catch (_: IllegalArgumentException) {
+        FoodTable(emptyList())
     }
 }

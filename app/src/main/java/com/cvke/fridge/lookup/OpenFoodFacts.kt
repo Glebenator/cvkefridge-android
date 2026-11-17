@@ -51,6 +51,9 @@ sealed interface LookupResult {
     data object NotFound : LookupResult
 
     data class Failed(val failure: LookupFailure) : LookupResult
+
+    /** The app sent no request, because the lookup pause is on (see [ProductLookup]). */
+    data object Paused : LookupResult
 }
 
 /** An answer of the server: the HTTP status code and the text of the body. */

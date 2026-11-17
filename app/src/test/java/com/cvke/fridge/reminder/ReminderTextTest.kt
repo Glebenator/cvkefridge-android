@@ -16,7 +16,8 @@ import org.w3c.dom.Element
 class ReminderTextTest {
     private val text = EnglishResources()
 
-    private fun food(name: String, daysLeft: Int, estimated: Boolean = false) = ReminderFood("id-$name", name, daysLeft, estimated)
+    private fun food(name: String, daysLeft: Int, estimated: Boolean = false, opened: Boolean = false) =
+        ReminderFood("id-$name", name, daysLeft, estimated, opened)
 
     @Test
     fun noFoodsGiveNoReminder() {
@@ -51,6 +52,20 @@ class ReminderTextTest {
         )
         // The collapsed notification names two foods, and counts the others.
         assertEquals("Chicken thighs, Baby spinach and 2 more", message.text)
+    }
+
+    @Test
+    fun aDateFromTheOpenedDateSaysThatItIsAnEstimateAfterOpening() {
+        val message = checkNotNull(
+            ReminderText.message(
+                listOf(food("Orange juice", 0, estimated = true, opened = true), food("Ham", -1, estimated = true, opened = true)),
+                text,
+            ),
+        )
+        assertEquals(
+            listOf("Expires today, estimated after opening: Orange juice", "Expired yesterday, estimated after opening: Ham"),
+            message.lines,
+        )
     }
 
     @Test

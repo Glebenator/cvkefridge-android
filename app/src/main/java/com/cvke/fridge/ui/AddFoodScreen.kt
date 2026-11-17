@@ -65,13 +65,16 @@ import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.AddFoodForm
+import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.ExpiryChoice
 import com.cvke.fridge.inventory.ExpiryInput
 import com.cvke.fridge.inventory.InventoryAction
+import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.inventory.Suggestion
 import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
@@ -95,8 +98,12 @@ import java.util.UUID
  * the form.
  *
  * After a scan ([Screen.AddFood.scan]), the form opens with the values of the product lookup: the name, the category,
- * the food of the table of foods, and the quantity of the package. The form says where the values come from, and the
- * expiry date shows that it is an estimate. Everything stays editable. When Open Food Facts does not have the
+ * the food of the table of foods, and the quantity of the package. The form says where the values come from. The
+ * expiry date is the printed date of a GS1 2D barcode, and the field says that it came from the barcode; with no such
+ * date, the field shows that the date is an estimate. Everything stays editable. "Scan date" below the expiry date
+ * opens the date scanner ([DateScanScreen]), and the date that the person accepts there becomes the printed date. A
+ * printed date has its date type below it ("Use by", "Best before", or "Not known"). The barcode and the date scanner
+ * fill it in when they give it. When Open Food Facts does not have the
  * barcode, the name is empty and has the focus, and the barcode stays. "Save and scan next" saves and shows the
  * scanner again. The name field of an empty form has a button that opens the scanner.
  *
@@ -133,6 +140,9 @@ fun AddFoodScreen(
     recentHidden: Map<String, Long>,
     onHideRecent: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
+    scannedDates: Map<String, ScannedDate>,
+    onScanDate: (token: String) -> Unit,
+    onScannedDateRead: (token: String) -> Unit,
     onScan: () -> Unit,
     onTryAgain: () -> Unit,
     onClose: () -> Unit,
@@ -156,7 +166,13 @@ fun AddFoodScreen(
             when {
                 existing != null && screen.again ->
                     AddFoodForm.again(existing, AddAgain.values(ready.inventory, existing.id), area, separator)
-                existing != null -> AddFoodForm(name = existing.name, storageAreaId = area, barcode = scan?.barcode)
+                existing != null -> AddFoodForm(
+                    name = existing.name,
+                    storageAreaId = area,
+                    barcode = scan?.barcode,
+                    expiry = AddFoodForm.scannedExpiry(scan),
+                    dateType = AddFoodForm.scannedDateType(scan),
+                )
                 scan != null -> AddFoodForm.scanned(scan, area, separator).withUsualArea(ready.foods, areas)
                 else -> AddFoodForm(storageAreaId = area)
             },
@@ -171,6 +187,12 @@ fun AddFoodScreen(
         photo?.let { onDiscardPhoto(PreparedPhoto(it)) }
         photo = made.photo.path
         onFormPhotoRead(token)
+    }
+    // The date that the person accepted on the date scanner is the printed date of the form, as a typed date.
+    LaunchedEffect(scannedDates[token]) {
+        val scanned = scannedDates[token] ?: return@LaunchedEffect
+        form = form.withScannedDate(scanned)
+        onScannedDateRead(token)
     }
     val sources = rememberPhotoSources(pickPhoto, takePhoto, newCapture) { onMakePhoto(token, it) }
     val nameFocus = remember { FocusRequester() }
@@ -345,10 +367,14 @@ fun AddFoodScreen(
             form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
             ExpiryField(
                 input = form.expiry,
-                expiry = ExpiryChoice.expiry(form.expiry, suggested),
+                expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
                 suggested = suggested,
                 estimateHint = estimateHint(form.food(products, ready.foods), area?.kind),
-                onChange = { form = form.copy(expiry = it) },
+                onChange = { form = form.withExpiry(it) },
+                onScanDate = { onScanDate(token) },
+                dateType = form.dateType,
+                onDateTypeChange = { form = form.copy(dateType = it) },
+                printedNote = barcodeDateNote(scan, form.expiry),
             )
             OutlinedTextField(
                 value = form.note,
@@ -529,6 +555,7 @@ private fun ScanNote(scan: Scanned, modifier: Modifier = Modifier) {
         ScanSource.FOUND -> R.string.scan_from_open_food_facts
         ScanSource.NOT_FOUND -> R.string.scan_not_found
         ScanSource.NOT_LOOKED_UP -> R.string.scan_not_looked_up
+        ScanSource.LOOKUP_PAUSED -> R.string.scan_lookup_paused
         ScanSource.IN_INVENTORY -> return
     }
     OutlinedCard(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("scan_note")) {
@@ -544,6 +571,28 @@ private fun ScanNote(scan: Scanned, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * The text below the expiry date while it is the printed date of the GS1 barcode of the scan: the date came from the
+ * barcode, with its kind when the barcode gives it. It is null for another date.
+ */
+@Composable
+private fun barcodeDateNote(scan: Scanned?, expiry: ExpiryInput): String? {
+    val fromBarcode = AddFoodForm.scannedExpiry(scan)
+    if (fromBarcode !is ExpiryInput.Printed || expiry != fromBarcode) return null
+    return when (val kind = scan?.printedDateKind?.takeIf { it != DateKind.UNKNOWN }) {
+        null -> stringResource(R.string.expiry_help_barcode)
+        else -> stringResource(R.string.expiry_help_barcode_kind, stringResource(kind.label()))
+    }
+}
+
+/** The name of a kind of printed date, for example "Best before". */
+@androidx.annotation.StringRes
+fun DateKind.label(): Int = when (this) {
+    DateKind.USE_BY -> R.string.date_kind_use_by
+    DateKind.BEST_BEFORE -> R.string.date_kind_best_before
+    DateKind.EXPIRATION, DateKind.UNKNOWN -> R.string.date_kind_expiration
 }
 
 /** Keeps the form when Android stops the app in the background, and while another screen is above the form. */
@@ -566,6 +615,7 @@ private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
             form.noteEdited,
             form.hintKind?.key,
             form.storageText,
+            form.dateType?.key,
         )
     },
     restore = { saved ->
@@ -586,6 +636,7 @@ private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
             noteEdited = saved[13] as Boolean,
             hintKind = (saved[14] as String?)?.let(StorageKind::fromKey),
             storageText = saved[15] as String?,
+            dateType = (saved[16] as String?)?.let(DateType::fromKey),
         )
     },
 )

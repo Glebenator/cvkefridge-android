@@ -104,11 +104,11 @@ private fun General(general: GeneralAdvice) {
     }
 }
 
-/** One storage kind: its name, the time that the food keeps there, and the tip. */
+/** One storage kind: its name, the time that the food keeps there, the time after its package is opened, and the tip. */
 @Composable
 private fun KindLine(line: KindAdvice) {
     val name = stringResource(line.kind.label())
-    val details = listOfNotNull(line.time?.let { keepTimeText(it) }, line.tip).joinToString(" ")
+    val details = listOfNotNull(line.time?.let { keepTimeText(it) }, line.openedTime?.let { openedTimeText(it) }, line.tip).joinToString(" ")
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
@@ -129,6 +129,19 @@ private fun keepTimeText(time: KeepTime): String = pluralStringResource(
         KeepTime.Unit.WEEKS -> R.plurals.keep_time_weeks
         KeepTime.Unit.MONTHS -> R.plurals.keep_time_months
         KeepTime.Unit.YEARS -> R.plurals.keep_time_years
+    },
+    time.count,
+    time.count,
+)
+
+/** "After opening: about 1 week." for the opened days of a food. The time is an estimate, and the text says so. */
+@Composable
+private fun openedTimeText(time: KeepTime): String = pluralStringResource(
+    when (time.unit) {
+        KeepTime.Unit.DAYS -> R.plurals.keep_time_opened_days
+        KeepTime.Unit.WEEKS -> R.plurals.keep_time_opened_weeks
+        KeepTime.Unit.MONTHS -> R.plurals.keep_time_opened_months
+        KeepTime.Unit.YEARS -> R.plurals.keep_time_opened_years
     },
     time.count,
     time.count,

@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import com.cvke.fridge.core.BeforeDateTips
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.data.ChangeLogStore
@@ -26,6 +27,7 @@ import com.cvke.fridge.reminder.ReminderAlarm
 import com.cvke.fridge.reminder.ReminderNotifier
 import com.cvke.fridge.reminder.ReminderSettingsSerializer
 import com.cvke.fridge.reminder.Reminders
+import com.cvke.fridge.scan.ScanRead
 import com.cvke.fridge.settings.AppearanceSettings
 import com.cvke.fridge.settings.AppearanceSettingsSerializer
 import com.cvke.fridge.settings.RecentSettings
@@ -35,11 +37,13 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
 
 /**
  * Holds the objects that live as long as the app. The device tests use a subclass with a different [httpTransport],
- * a different [photoPicker], and a different [photoCamera].
+ * a different [photoPicker], a different [photoCamera], and reads in [scanReadsWithoutCamera].
  */
 open class FridgeApplication : Application() {
     /** The change log in the private files of the app. Backup is off, so it stays on the phone. */
@@ -75,6 +79,7 @@ open class FridgeApplication : Application() {
             changeLog = changeLog,
             notifier = ReminderNotifier(this),
             alarm = ReminderAlarm(this),
+            readFoods = ::readFoodTable,
         )
     }
 
@@ -137,6 +142,12 @@ open class FridgeApplication : Application() {
     open fun photoCamera(): ActivityResultContract<Uri, Boolean> = ActivityResultContracts.TakePicture()
 
     /**
+     * The reads of the scanners that do not come from the camera. The app has none: each read comes from the camera
+     * and its reader. The device tests give fixed reads here, because the emulator of CI has no camera.
+     */
+    open fun scanReadsWithoutCamera(): Flow<ScanRead> = emptyFlow()
+
+    /**
      * Reads the table of foods. It is the file `spec/foods.json` of the shared specification, which the build puts in
      * the assets.
      *
@@ -156,5 +167,16 @@ open class FridgeApplication : Application() {
      */
     suspend fun readStorageHints(): StorageHints = withContext(Dispatchers.IO) {
         StorageHints.decode(assets.open("storage-hints.json").use { it.readBytes().decodeToString() })
+    }
+
+    /**
+     * Reads the table of the before-date tips and their sources (rule 10). It is the file `spec/before-date-tips.json`
+     * of the shared specification, which the build puts in the assets. The screen of a food shows the tips.
+     *
+     * @throws java.io.IOException when the asset cannot be read.
+     * @throws IllegalArgumentException when the asset is not a table of before-date tips.
+     */
+    suspend fun readBeforeDateTips(): BeforeDateTips = withContext(Dispatchers.IO) {
+        BeforeDateTips.decode(assets.open("before-date-tips.json").use { it.readBytes().decodeToString() })
     }
 }

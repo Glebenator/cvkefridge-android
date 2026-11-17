@@ -39,6 +39,14 @@ sealed interface Screen : NavKey {
     @Serializable
     data class Scan(val openAreaId: String? = null) : Screen
 
+    /**
+     * The date scanner: the camera reads the printed date on the package, and the person accepts it.
+     *
+     * @property formToken The token of the form that gets the date.
+     */
+    @Serializable
+    data class ScanDate(val formToken: String) : Screen
+
     /** One product with its batches. */
     @Serializable
     data class Food(val productId: String) : Screen

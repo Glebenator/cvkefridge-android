@@ -7,12 +7,18 @@ import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.Food
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Freshness
+import com.cvke.fridge.core.GoodUntil
+import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The content of the screens for a given inventory and date. The freshness rules have their own tests in `:core`. */
@@ -31,7 +37,7 @@ class InventoryContentTest {
 
     private fun content(vararg bodies: ChangeBody): InventoryContent {
         val changes = bodies.mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
-        return InventoryContent.of(Inventory.replay(changes), today)
+        return InventoryContent.of(Inventory.replay(changes), today, FoodTable(emptyList()))
     }
 
     private val sample = content(
@@ -81,10 +87,37 @@ class InventoryContentTest {
         )
         val milk = sample.foods.first { it.key == "milk/fridge" }
         assertEquals(3_000L, milk.quantity)
-        assertEquals(2, milk.expiryDateCount)
+        assertEquals(2, milk.dateCount)
+        assertFalse(milk.openedDateCounted)
         assertEquals(1, milk.daysLeft)
         assertEquals(date("2026-11-10"), milk.dateAdded)
         assertEquals(Freshness.NO_EXPIRY_DATE, sample.foods.first { it.key == "rice/pantry" }.freshness)
+    }
+
+    @Test
+    fun anOpenedBatchGivesASecondDateThatIsNotAnExpiryDate() {
+        // Two cartons with the same printed date. One is opened: juice keeps 7 days in the fridge after that.
+        val juice = Food("f-juice", "Juice", null, Category.BEVERAGE, emptyList(), emptyMap(), openedDays = mapOf(StorageKind.FRIDGE to 7))
+        val changes = listOf(
+            ChangeBody.ProductSaved(Product("juice", "Juice", Category.BEVERAGE, MeasureUnit.PCS, null, "f-juice")),
+            batch("b1", "juice", "fridge", "2026-11-01", "2026-12-20"),
+            batch("b2", "juice", "fridge", "2026-11-01", "2026-12-20"),
+            ChangeBody.BatchOpened("b2", date("2026-11-06")),
+        ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
+
+        val closed = InventoryContent.of(Inventory.replay(changes.dropLast(1)), today, FoodTable(listOf(juice))).foods.single()
+        assertEquals(1, closed.dateCount)
+        assertFalse(closed.openedDateCounted)
+
+        val row = InventoryContent.of(Inventory.replay(changes), today, FoodTable(listOf(juice))).foods.single()
+        assertEquals(2, row.dateCount)
+        assertTrue(row.openedDateCounted)
+        // The opened carton is first, and the row has its date and its source.
+        assertEquals(GoodUntil(date("2026-11-13"), GoodUntilSource.OPENED), row.goodUntil)
+        assertEquals(2, row.daysLeft)
+        // The batch on Home has the source also, so the card says that the date is an estimate after opening.
+        val attention = InventoryContent.of(Inventory.replay(changes), today, FoodTable(listOf(juice))).attention.single()
+        assertEquals("b2" to GoodUntilSource.OPENED, attention.id to attention.goodUntil.source)
     }
 
     @Test
