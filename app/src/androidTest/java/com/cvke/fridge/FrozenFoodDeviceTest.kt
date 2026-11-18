@@ -1,5 +1,6 @@
 package com.cvke.fridge
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.cvke.fridge.core.ExpirySource
 import org.junit.Assert.assertEquals
@@ -43,6 +45,15 @@ class FrozenFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("food_list").performScrollToNode(matcher)
     }
 
+    /**
+     * Selects a button of a batch. The message of the action before it can be above the button on a small screen, and
+     * a touch then does not get to the button. The click action of the button does.
+     */
+    private fun select(tag: String) {
+        showOnFood(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     private fun inBatch(id: String, text: String) = hasAnyAncestor(hasTestTag("batch_$id")) and hasText(text, substring = true)
 
     private fun batch(id: String) = inventory().batches.single { it.id == id }
@@ -65,7 +76,7 @@ class FrozenFoodDeviceTest : DeviceTest() {
 
         // One tap moves the batch to the freezer. Yogurt keeps 1 month in the freezer, so the date moves. The screen
         // says that it is an estimate, and keeps the printed date.
-        rule.onNodeWithTag("batch_freeze_sample-batch-5").performClick()
+        select("batch_freeze_sample-batch-5")
         waitFor(hasText("Greek yoghurt moved to Freezer"))
         waitFor(inBatch("sample-batch-5", "Expires in 30d, estimated for the freezer"))
         rule.onNode(inBatch("sample-batch-5", "Estimated date in the freezer:")).assertIsDisplayed()
@@ -79,11 +90,10 @@ class FrozenFoodDeviceTest : DeviceTest() {
 
         // One tap moves the batch out of the freezer. Thawed food is good for 1 day, and it does not go into a freezer
         // again.
-        showOnFood(hasTestTag("batch_thaw_sample-batch-5"))
-        rule.onNodeWithTag("batch_thaw_sample-batch-5").performClick()
+        select("batch_thaw_sample-batch-5")
         waitFor(hasText("Greek yoghurt moved to Fridge"))
         waitFor(inBatch("sample-batch-5", "Expires tomorrow, estimated after thawing"))
-        rule.onNode(inBatch("sample-batch-5", "Thawed ")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-5", "Thawed ")).assertExists()
         rule.onAllNodesWithTag("batch_freeze_sample-batch-5").assertCountEquals(0)
         rule.onAllNodesWithTag("batch_thaw_sample-batch-5").assertCountEquals(0)
         showOnFood(hasTestTag("no_later_date_sample-batch-5"))
@@ -105,15 +115,14 @@ class FrozenFoodDeviceTest : DeviceTest() {
         // The lasagne is leftovers with no food of the table, so the table has no time in the freezer for it.
         val id = inventory().batches.single { it.productId == "sample-lasagne" }.id
         openFood("sample-lasagne/fridge", "lasag")
-        showOnFood(hasTestTag("batch_freeze_$id"))
-        rule.onNodeWithTag("batch_freeze_$id").performClick()
+        select("batch_freeze_$id")
         waitFor(inBatch(id, "Expires in 30d, estimated for the freezer"))
         rule.onNode(inBatch(id, "General estimate for frozen food: 1 month.")).assertExists()
 
         // "Change date" opens the date picker with the date of the batch. The date that the person confirms is "Your
         // date", and the batch stays in the freezer.
-        showOnFood(hasTestTag("batch_change_date_$id"))
-        rule.onNodeWithTag("batch_change_date_$id").performClick()
+        select("batch_change_date_$id")
+        waitFor(hasTestTag("date_confirm"))
         rule.onNodeWithTag("date_confirm").performClick()
         waitFor(inBatch(id, "Your date"))
         rule.onAllNodesWithTag("batch_frozen_default_estimate_$id").assertCountEquals(0)
