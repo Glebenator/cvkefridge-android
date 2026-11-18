@@ -44,7 +44,7 @@ data class AreaSummary(val id: String, val name: String, val foodCount: Int)
  * @property freshness The freshness of the batch to use first.
  * @property batchFreshness The freshness of each batch. A food can have an expired batch and an expiring batch.
  * @property dateCount The number of different good-until dates of the batches.
- * @property openedDateCounted True when one of these dates comes from an opened date. The dates are then not all
+ * @property openedDateCounted True when one of these dates comes from an opened date, a frozen date, or a thawed date. The dates are then not all
  *   expiry dates, and the card does not call them expiry dates.
  */
 data class FoodRow(
@@ -226,7 +226,7 @@ data class InventoryContent(
                     freshness = Freshness.of(daysLeft),
                     batchFreshness = batches.mapTo(HashSet()) { Freshness.of(Freshness.daysLeft(today, dates.of(it)?.date)) },
                     dateCount = goodUntilDates.map { it.date }.distinct().size,
-                    openedDateCounted = goodUntilDates.any { it.source == GoodUntilSource.OPENED },
+                    openedDateCounted = goodUntilDates.any { it.source in notExpiryDates },
                     note = product.note,
                 )
             }.sortedWith(
@@ -274,6 +274,9 @@ data class InventoryContent(
             }
             return foods.sortedWith(order)
         }
+
+        /** The sources of a good-until date that is not the expiry date of the batch (rule 5.2). */
+        private val notExpiryDates = setOf(GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED)
 
         private val areaOrder: Comparator<StorageArea> = compareBy<StorageArea> {
             when (it.id) {

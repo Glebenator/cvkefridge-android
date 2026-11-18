@@ -16,7 +16,13 @@ enum class NoOfferReason(val key: String) {
     STRICT_FOOD("strictFood"),
 
     /** The good-until date comes from the opened date. A chosen date cannot move it. */
-    OPENED("opened");
+    OPENED("opened"),
+
+    /** The good-until date comes from the frozen date. A chosen date cannot move it. */
+    FROZEN("frozen"),
+
+    /** The good-until date comes from the thawed date. A chosen date cannot move it. */
+    THAWED("thawed");
 
     companion object {
         fun fromKey(key: String): NoOfferReason? = entries.firstOrNull { it.key == key }
@@ -56,7 +62,8 @@ data class LaterDateOffer(val reason: NoOfferReason?) {
         /**
          * The offer for [batch] of [product] on [today] (rule 9.2). [kind] is the storage kind of the storage area of
          * the batch. The first line that is true gives the result: not expiring and not expired, a use-by date, a
-         * strict food, a good-until date from the opened date, and in each other case the offer.
+         * strict food, a good-until date from the opened date, from the frozen date, or from the thawed date, and in
+         * each other case the offer.
          */
         fun of(product: Product, batch: Batch, kind: StorageKind, today: CalendarDate, foods: FoodTable): LaterDateOffer {
             val goodUntil = GoodUntil.of(batch, product, kind, foods)
@@ -66,6 +73,8 @@ data class LaterDateOffer(val reason: NoOfferReason?) {
                 goodUntil?.source == GoodUntilSource.PRINTED && batch.dateType == DateType.USE_BY -> NoOfferReason.USE_BY_DATE
                 afterDateClass(product, foods) == AfterDateClass.STRICT -> NoOfferReason.STRICT_FOOD
                 goodUntil?.source == GoodUntilSource.OPENED -> NoOfferReason.OPENED
+                goodUntil?.source == GoodUntilSource.FROZEN -> NoOfferReason.FROZEN
+                goodUntil?.source == GoodUntilSource.THAWED -> NoOfferReason.THAWED
                 else -> null
             }
             return LaterDateOffer(reason)

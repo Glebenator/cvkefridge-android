@@ -1,12 +1,15 @@
 package com.cvke.fridge.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,17 +22,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.NoFreezeReason
 import com.cvke.fridge.inventory.BatchForm
 import com.cvke.fridge.inventory.ExpiryChoice
+import com.cvke.fridge.inventory.FreezerMove
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.ProductForm
 import com.cvke.fridge.inventory.ScannedDate
@@ -200,7 +208,7 @@ fun EditBatchScreen(
         close = true,
         bottomBar = {
             SaveButton(saving) {
-                val action = form.action(batch, product, areas, ready.foods)
+                val action = form.action(batch, product, areas, ready.foods, ready.today)
                 if (action == null) form = form.copy(checked = true) else onPerform(action, token)
             }
         },
@@ -219,6 +227,10 @@ fun EditBatchScreen(
                 onSelect = { form = form.copy(storageAreaId = it) },
                 onManageAreas = onManageAreas,
                 error = form.checked && area == null,
+            )
+            FreezerMoveNote(
+                move = form.freezerMove(batch, areas),
+                problem = form.freezeProblem(batch, product, areas, ready.foods, ready.today),
             )
             PickerField(
                 label = stringResource(R.string.field_date_added),
@@ -244,7 +256,63 @@ fun EditBatchScreen(
                 today = ready.today,
                 onChange = { form = form.copy(openedDate = it) },
             )
+            FrozenDatesNote(
+                frozenDate = form.frozenDate,
+                thawedDate = form.thawedDate,
+                onRemove = { form = form.copy(frozenDate = null, thawedDate = null) },
+            )
             if (failed != null) SaveFailedNote(failed.reason)
+        }
+    }
+}
+
+/**
+ * Below the storage area of the edit form, when the form moves the batch to a freezer or out of a freezer (ADR 0016 in
+ * the cvkefridge repository): what the move does to the date of the batch. When the freeze check does not permit the
+ * move to a freezer, the text is the reason, as a problem of the form, and "Save" does not save.
+ */
+@Composable
+private fun FreezerMoveNote(move: FreezerMove?, problem: NoFreezeReason?) {
+    if (move == null) return
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        stringResource(
+            when {
+                problem != null -> problem.message()
+                move == FreezerMove.INTO -> R.string.edit_freeze_into
+                else -> R.string.edit_freeze_out
+            },
+        ),
+        Modifier
+            .padding(horizontal = 16.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag(if (problem != null) "error_freeze" else "freezer_move_note"),
+        color = if (problem != null) scheme.error else scheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/**
+ * The frozen date and the thawed date of the batch in the edit form. The person cannot enter them: "Move to freezer",
+ * "Move to fridge", and a new storage area in this form set them. The button removes the two dates. The batch then has
+ * its expiry date again. It is for a move that was a mistake.
+ */
+@Composable
+private fun FrozenDatesNote(frozenDate: CalendarDate?, thawedDate: CalendarDate?, onRemove: () -> Unit) {
+    if (frozenDate == null && thawedDate == null) return
+    Column(Modifier.testTag("frozen_dates")) {
+        Text(
+            if (thawedDate != null) {
+                stringResource(R.string.edit_thawed_note, dateText(thawedDate))
+            } else {
+                stringResource(R.string.edit_frozen_note, dateText(checkNotNull(frozenDate)))
+            },
+            Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(onClick = onRemove, Modifier.testTag("frozen_dates_remove")) {
+            Text(stringResource(if (thawedDate != null) R.string.edit_thawed_remove else R.string.edit_frozen_remove))
         }
     }
 }
@@ -285,7 +353,10 @@ private val ProductFormSaver: Saver<ProductForm, Any> = listSaver(
 
 private val BatchFormSaver: Saver<BatchForm, Any> = listSaver(
     save = {
-        listOf(it.quantity, it.storageAreaId, it.dateAdded.text, expiryInputText(it.expiry), it.checked, it.dateType?.key, it.openedDate?.text)
+        listOf(
+            it.quantity, it.storageAreaId, it.dateAdded.text, expiryInputText(it.expiry), it.checked, it.dateType?.key,
+            it.openedDate?.text, it.frozenDate?.text, it.thawedDate?.text,
+        )
     },
     restore = { saved ->
         CalendarDate.parse(saved[2] as String)?.let { dateAdded ->
@@ -296,6 +367,8 @@ private val BatchFormSaver: Saver<BatchForm, Any> = listSaver(
                 expiry = expiryInputOf(saved[3] as String),
                 dateType = (saved[5] as String?)?.let(DateType::fromKey),
                 openedDate = (saved[6] as String?)?.let(CalendarDate::parse),
+                frozenDate = (saved[7] as String?)?.let(CalendarDate::parse),
+                thawedDate = (saved[8] as String?)?.let(CalendarDate::parse),
                 checked = saved[4] as Boolean,
             )
         }

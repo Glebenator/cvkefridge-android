@@ -201,4 +201,101 @@ class FoodDetailTest {
         val mixed = detail("chicken", batch("b1", "chicken", "2026-11-16"), batch("b2", "chicken", "2026-11-18"))
         assertEquals(listOf("freeze", "cook"), mixed.tips.map { it.id })
     }
+
+    @Test
+    fun aBatchThatTheFreezeCheckPermitsHasMoveToFreezerAndABatchInAFreezerHasMoveToFridge() {
+        val batches = detail(
+            "chicken",
+            ChangeBody.StorageAreaSaved("chest", "Chest freezer", StorageKind.FREEZER),
+            batch("fresh", "chicken", "2026-11-18"),
+            batch("late", "chicken", "2026-11-16"),
+            batch("cold", "chicken", "2027-08-01", area = "freezer", source = ExpirySource.ESTIMATED),
+        ).batches.associateBy { it.id }
+        // Fridge and Freezer are first, and then the storage areas of the person.
+        assertEquals(listOf(MoveTarget("freezer", "Freezer"), MoveTarget("chest", "Chest freezer")), batches.getValue("fresh").freezeTargets)
+        assertTrue(batches.getValue("fresh").thawTargets.isEmpty())
+        // An expired batch does not go into a freezer.
+        assertTrue(batches.getValue("late").freezeTargets.isEmpty())
+        assertTrue(batches.getValue("late").thawTargets.isEmpty())
+        // A batch in a freezer can move out of it, to a fridge.
+        assertTrue(batches.getValue("cold").freezeTargets.isEmpty())
+        assertEquals(listOf(MoveTarget("fridge", "Fridge")), batches.getValue("cold").thawTargets)
+    }
+
+    @Test
+    fun aFrozenBatchWithAnEstimatedDateDoesNotKeepTheOldEstimateOnTheScreen() {
+        val line = detail(
+            "chicken",
+            batch("b1", "chicken", "2026-11-18", source = ExpirySource.ESTIMATED),
+            ChangeBody.BatchFrozen("b1", "freezer", date("2026-11-16")),
+        ).batches.single()
+        assertEquals(GoodUntilSource.FROZEN, line.goodUntil?.source)
+        assertNull(line.expiryBelowGoodUntil)
+    }
+
+    @Test
+    fun aFrozenBatchAndAThawedBatchShowTheirEstimateAndKeepTheirExpiryDateOnTheScreen() {
+        val batches = detail(
+            "chicken",
+            batch("b1", "chicken", "2026-11-18", dateType = DateType.USE_BY),
+            batch("b2", "chicken", "2026-11-18"),
+            ChangeBody.BatchFrozen("b1", "freezer", date("2026-11-16")),
+            ChangeBody.BatchFrozen("b2", "freezer", date("2026-11-01")),
+            ChangeBody.BatchThawed("b2", "fridge", date("2026-11-17")),
+        ).batches.associateBy { it.id }
+        // The date comes from the frozen date: 16 November plus the 270 days of chicken for the freezer.
+        val frozen = batches.getValue("b1")
+        assertEquals(GoodUntil(date("2027-08-13"), GoodUntilSource.FROZEN), frozen.goodUntil)
+        assertEquals(date("2026-11-16"), frozen.frozenDate)
+        assertEquals(ExpiryDate(date("2026-11-18"), ExpirySource.PRINTED, DateType.USE_BY), frozen.expiryBelowGoodUntil)
+        assertFalse(frozen.frozenWithDefaultDays)
+        // The date comes from the frozen date, so the person can change it on the screen.
+        assertTrue(frozen.canChangeFrozenDate)
+        assertEquals(listOf(MoveTarget("fridge", "Fridge")), frozen.thawTargets)
+        // The date comes from the thawed date: 17 November plus 1 day.
+        val thawed = batches.getValue("b2")
+        assertEquals(GoodUntil(date("2026-11-18"), GoodUntilSource.THAWED), thawed.goodUntil)
+        assertEquals(1, thawed.daysLeft)
+        assertEquals(date("2026-11-17"), thawed.thawedDate)
+        assertEquals(ExpiryDate(date("2026-11-18"), ExpirySource.PRINTED), thawed.expiryBelowGoodUntil)
+        // Thawed food does not go into a freezer again.
+        assertTrue(thawed.freezeTargets.isEmpty())
+        assertTrue(thawed.thawTargets.isEmpty())
+        assertFalse(thawed.canChangeFrozenDate)
+    }
+
+    @Test
+    fun aFrozenBatchOfAFoodWithNoDaysForTheFreezerHasTheDefaultDaysAndSaysSo() {
+        val line = detail(
+            "juice",
+            batch("b1", "juice", "2026-12-20"),
+            ChangeBody.BatchFrozen("b1", "freezer", date("2026-11-16")),
+        ).batches.single()
+        // The table has no days for the freezer for juice: 16 November plus the 30 default freezer days.
+        assertEquals(GoodUntil(date("2026-12-16"), GoodUntilSource.FROZEN), line.goodUntil)
+        assertEquals(29, line.daysLeft)
+        assertTrue(line.frozenWithDefaultDays)
+        assertTrue(line.canChangeFrozenDate)
+        // The date that the person selected is a chosen date. The batch can get a different date again.
+        val chosen = detail(
+            "juice",
+            batch("b1", "juice", "2027-01-20", area = "freezer", source = ExpirySource.CHOSEN),
+        ).batches.single()
+        assertEquals(GoodUntil(date("2027-01-20"), GoodUntilSource.CHOSEN), chosen.goodUntil)
+        assertFalse(chosen.frozenWithDefaultDays)
+        assertTrue(chosen.canChangeFrozenDate)
+        // A printed date in the freezer and a chosen date in the fridge have no "Change date".
+        assertFalse(detail("juice", batch("b1", "juice", "2027-01-20", area = "freezer")).batches.single().canChangeFrozenDate)
+        assertFalse(detail("juice", batch("b1", "juice", "2027-01-20", source = ExpirySource.CHOSEN)).batches.single().canChangeFrozenDate)
+        // A thawed batch has the thawed days, and no default freezer days.
+        val thawed = detail(
+            "juice",
+            batch("b1", "juice", "2026-12-20"),
+            ChangeBody.BatchFrozen("b1", "freezer", date("2026-11-16")),
+            ChangeBody.BatchThawed("b1", "fridge", date("2026-11-17")),
+        ).batches.single()
+        assertEquals(GoodUntil(date("2026-11-18"), GoodUntilSource.THAWED), thawed.goodUntil)
+        assertFalse(thawed.frozenWithDefaultDays)
+        assertEquals(NoOfferReason.THAWED, thawed.noOfferReason)
+    }
 }

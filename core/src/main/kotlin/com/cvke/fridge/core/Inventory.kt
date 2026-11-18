@@ -71,7 +71,10 @@ data class Inventory(
     val activeBatches: List<Batch>
         get() = batches.filter { it.isActive }
 
-    /** Finds the good-until date of each batch of this inventory, with the opened days of [foods] (rule 5.2). */
+    /**
+     * Finds the good-until date of each batch of this inventory, with the opened days and the days for the freezer of
+     * [foods] (rule 5.2).
+     */
     fun goodUntilDates(foods: FoodTable): GoodUntilDates = GoodUntilDates(foods, products, storageAreas)
 
     companion object {
@@ -169,12 +172,24 @@ data class Inventory(
                         dateAdded = body.dateAdded,
                         expiry = body.expiry,
                         openedDate = body.openedDate,
+                        frozenDate = body.frozenDate,
+                        thawedDate = body.thawedDate,
                     )
                 }
                 is ChangeBody.BatchOpened -> {
                     val batch = batches[body.batchId] ?: return RejectionReason.UNKNOWN_BATCH
                     if (batch.quantity == 0L) return RejectionReason.BATCH_ENDED
                     batches[batch.id] = batch.copy(openedDate = body.date)
+                }
+                is ChangeBody.BatchFrozen -> {
+                    val batch = batches[body.batchId] ?: return RejectionReason.UNKNOWN_BATCH
+                    moveRejection(batch, body.storageAreaId)?.let { return it }
+                    batches[batch.id] = batch.copy(storageAreaId = body.storageAreaId, frozenDate = body.date, thawedDate = null)
+                }
+                is ChangeBody.BatchThawed -> {
+                    val batch = batches[body.batchId] ?: return RejectionReason.UNKNOWN_BATCH
+                    moveRejection(batch, body.storageAreaId)?.let { return it }
+                    batches[batch.id] = batch.copy(storageAreaId = body.storageAreaId, thawedDate = body.date)
                 }
                 is ChangeBody.BatchUsed -> return take(change.id, body.batchId, body.quantity, Outcome.USED, body.date)
                 is ChangeBody.BatchThrownAway ->
@@ -186,6 +201,16 @@ data class Inventory(
                 is ChangeBody.ChangeUndone -> return undoRejection
             }
             return null
+        }
+
+        /**
+         * Why a `batchFrozen` or a `batchThawed` change cannot move [batch] to the storage area, or null: the batch
+         * has ended, or the storage area is not there. The checks are in this order.
+         */
+        private fun moveRejection(batch: Batch, storageAreaId: String): RejectionReason? = when {
+            batch.quantity == 0L -> RejectionReason.BATCH_ENDED
+            storageAreaId !in areas -> RejectionReason.UNKNOWN_STORAGE_AREA
+            else -> null
         }
 
         private fun take(changeId: String, batchId: String, quantity: Long, outcome: Outcome, date: CalendarDate): RejectionReason? {

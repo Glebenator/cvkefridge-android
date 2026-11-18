@@ -82,6 +82,13 @@ data class FoodTable(val foods: List<Food>) {
      */
     fun openedDays(foodId: String?, kind: StorageKind): Int? = foodId?.let(::food)?.openedDays?.get(kind)
 
+    /**
+     * The days of the food for the freezer, or null: with no [foodId], for a food that is not in the table, and for a
+     * food with no days for the freezer. Step 2 of rule 5.2 uses them for a batch with a frozen date. With null, that
+     * step uses [GoodUntil.defaultFreezerDays].
+     */
+    fun freezerDays(foodId: String?): Int? = foodId?.let(::food)?.days?.get(StorageKind.FREEZER)
+
     companion object {
         /**
          * Reads the format of `spec/foods.json`: an object with a `foods` array. Other top-level keys have no effect.

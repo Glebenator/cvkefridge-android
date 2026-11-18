@@ -58,13 +58,13 @@ data class BeforeDateTips(val sources: Map<String, TipSource>, val tips: List<Be
      * The tips that [batch] of [product] shows on [today], in the order of the table. [kind] is the storage kind of
      * the storage area of the batch. A tip shows when the food of the product is in [foods] and in the list of the
      * tip, and the batch is expiring with its good-until date. A tip of the kind [TipKind.FREEZE] also needs days for
-     * the freezer and a storage area that is not a freezer.
+     * the freezer, and a batch that the freeze check permits (see [FreezeCheck]).
      */
     fun of(product: Product, batch: Batch, kind: StorageKind, today: CalendarDate, foods: FoodTable): List<BeforeDateTip> {
         val food = product.foodId?.let(foods::food) ?: return emptyList()
-        val goodUntil = GoodUntil.of(batch, food.openedDays[kind])
+        val goodUntil = GoodUntil.of(batch, product, kind, foods)
         if (Freshness.of(Freshness.daysLeft(today, goodUntil?.date)) != Freshness.EXPIRING) return emptyList()
-        val canFreeze = StorageKind.FREEZER in food.days && kind != StorageKind.FREEZER
+        val canFreeze = StorageKind.FREEZER in food.days && FreezeCheck.of(product, batch, kind, today, foods).isPermitted
         return tips.filter { tip -> food.id in tip.foods && (tip.kind != TipKind.FREEZE || canFreeze) }
     }
 

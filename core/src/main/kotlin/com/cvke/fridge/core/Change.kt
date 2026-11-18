@@ -30,8 +30,9 @@ sealed interface ChangeBody {
 
     /**
      * Replaces the values of a batch. It makes no history entry. It replaces all of them: an [expiry] with no date
-     * type gives the batch no date type, and an [openedDate] of null gives the batch no opened date. An app must thus
-     * give the values that the batch has now for the values that the person does not change.
+     * type gives the batch no date type, and an [openedDate], a [frozenDate], or a [thawedDate] of null gives the
+     * batch no such date. An app must thus give the values that the batch has now for the values that the person does
+     * not change.
      */
     data class BatchEdited(
         val batchId: String,
@@ -40,10 +41,25 @@ sealed interface ChangeBody {
         val dateAdded: CalendarDate,
         val expiry: ExpiryDate?,
         val openedDate: CalendarDate?,
+        val frozenDate: CalendarDate?,
+        val thawedDate: CalendarDate?,
     ) : ChangeBody
 
     /** Sets the opened date of a batch, or replaces the opened date that the batch has. It changes no other value. */
     data class BatchOpened(val batchId: String, val date: CalendarDate) : ChangeBody
+
+    /**
+     * Moves a batch to a storage area, sets its frozen date to [date], and removes its thawed date. It changes no
+     * other value. The replay does not do the freeze check: the app does it before it writes the change (see
+     * [FreezeCheck]).
+     */
+    data class BatchFrozen(val batchId: String, val storageAreaId: String, val date: CalendarDate) : ChangeBody
+
+    /**
+     * Moves a batch to a storage area, and sets its thawed date to [date]. It changes no other value: the batch keeps
+     * its frozen date.
+     */
+    data class BatchThawed(val batchId: String, val storageAreaId: String, val date: CalendarDate) : ChangeBody
 
     /** Takes a quantity from a batch, as used. */
     data class BatchUsed(val batchId: String, val quantity: Long, val date: CalendarDate) : ChangeBody

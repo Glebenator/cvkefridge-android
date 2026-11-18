@@ -71,7 +71,10 @@ internal object SpecFiles {
     /** The text of an optional key: null when the key is missing or its value is null. */
     private fun JsonObject.optional(key: String): String? = if (key in this) strOrNull(key) else null
 
-    /** A batch in the form of the vector files. A missing `dateType` or `openedDate` key is null. */
+    /**
+     * A batch in the form of the vector files. A missing `dateType`, `openedDate`, `frozenDate`, or `thawedDate` key is
+     * null.
+     */
     fun JsonObject.batch(): Batch {
         val expiryDate = strOrNull("expiryDate")
         val expirySource = strOrNull("expirySource")
@@ -84,6 +87,8 @@ internal object SpecFiles {
             dateAdded = dateOf(str("dateAdded")),
             expiry = if (expiryDate == null) null else ExpiryDate(dateOf(expiryDate), ExpirySource.fromKey(expirySource!!)!!, dateType),
             openedDate = optional("openedDate")?.let(::dateOf),
+            frozenDate = optional("frozenDate")?.let(::dateOf),
+            thawedDate = optional("thawedDate")?.let(::dateOf),
         )
     }
 

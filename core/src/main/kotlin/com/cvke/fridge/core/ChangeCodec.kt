@@ -16,8 +16,8 @@ import kotlinx.serialization.json.put
  * not need to write the same bytes.
  *
  * A key with the value null must be in the JSON. The exceptions are the `note` and the `storageText` of a product, and
- * the `dateType` and the `openedDate` of a batch and of a `batchEdited` body: changes from before these values do not
- * have the keys, and a missing key is null. [encode] always writes these keys. A batch and a `batchEdited` body have
+ * the `dateType`, the `openedDate`, the `frozenDate`, and the `thawedDate` of a batch and of a `batchEdited` body:
+ * changes from before these values do not have the keys, and a missing key is null. [encode] always writes these keys. A batch and a `batchEdited` body have
  * `expiryDate` and `expirySource`: both are null, or both have a value. A `dateType` that is not null needs the
  * source `printed`.
  */
@@ -61,9 +61,13 @@ object ChangeCodec {
             storageAreaId = body.text("storageAreaId"),
             dateAdded = body.date("dateAdded"),
             expiry = body.expiry(),
-            openedDate = body.openedDate(),
+            openedDate = body.optionalDate("openedDate"),
+            frozenDate = body.optionalDate("frozenDate"),
+            thawedDate = body.optionalDate("thawedDate"),
         )
         "batchOpened" -> ChangeBody.BatchOpened(body.text("batchId"), body.date("date"))
+        "batchFrozen" -> ChangeBody.BatchFrozen(body.text("batchId"), body.text("storageAreaId"), body.date("date"))
+        "batchThawed" -> ChangeBody.BatchThawed(body.text("batchId"), body.text("storageAreaId"), body.date("date"))
         "batchUsed" -> ChangeBody.BatchUsed(body.text("batchId"), body.long("quantity"), body.date("date"))
         "batchThrownAway" -> ChangeBody.BatchThrownAway(body.text("batchId"), body.long("quantity"), body.date("date"))
         "batchDeleted" -> ChangeBody.BatchDeleted(body.text("batchId"))
@@ -89,7 +93,9 @@ object ChangeCodec {
         storageAreaId = batch.text("storageAreaId"),
         dateAdded = batch.date("dateAdded"),
         expiry = batch.expiry(),
-        openedDate = batch.openedDate(),
+        openedDate = batch.optionalDate("openedDate"),
+        frozenDate = batch.optionalDate("frozenDate"),
+        thawedDate = batch.optionalDate("thawedDate"),
     )
 
     private fun encodeBody(body: ChangeBody): JsonObject = buildJsonObject {
@@ -135,6 +141,8 @@ object ChangeCodec {
                     put("expirySource", body.batch.expiry?.source?.key)
                     put("dateType", body.batch.expiry?.dateType?.key)
                     put("openedDate", body.batch.openedDate?.text)
+                    put("frozenDate", body.batch.frozenDate?.text)
+                    put("thawedDate", body.batch.thawedDate?.text)
                 })
             }
             is ChangeBody.BatchEdited -> {
@@ -147,10 +155,24 @@ object ChangeCodec {
                 put("expirySource", body.expiry?.source?.key)
                 put("dateType", body.expiry?.dateType?.key)
                 put("openedDate", body.openedDate?.text)
+                put("frozenDate", body.frozenDate?.text)
+                put("thawedDate", body.thawedDate?.text)
             }
             is ChangeBody.BatchOpened -> {
                 put("type", "batchOpened")
                 put("batchId", body.batchId)
+                put("date", body.date.text)
+            }
+            is ChangeBody.BatchFrozen -> {
+                put("type", "batchFrozen")
+                put("batchId", body.batchId)
+                put("storageAreaId", body.storageAreaId)
+                put("date", body.date.text)
+            }
+            is ChangeBody.BatchThawed -> {
+                put("type", "batchThawed")
+                put("batchId", body.batchId)
+                put("storageAreaId", body.storageAreaId)
                 put("date", body.date.text)
             }
             is ChangeBody.BatchUsed -> {
@@ -221,6 +243,6 @@ object ChangeCodec {
         return ExpiryDate(date, source, dateType)
     }
 
-    /** The opened date. A missing `openedDate` key is null. */
-    private fun JsonObject.openedDate(): CalendarDate? = if ("openedDate" in this) dateOrNull("openedDate") else null
+    /** The opened date, the frozen date, or the thawed date at the [key]. A missing key is null. */
+    private fun JsonObject.optionalDate(key: String): CalendarDate? = if (key in this) dateOrNull(key) else null
 }

@@ -351,7 +351,7 @@ class FridgeViewModel(
                 _formWrite.value = when (result) {
                     is WriteResult.Done -> FormWrite.Saved(formToken)
                     is WriteResult.Refused -> FormWrite.Failed(formToken, result.reason)
-                    WriteResult.Failed -> FormWrite.Failed(formToken, null)
+                    WriteResult.FreezeRefused, WriteResult.Failed -> FormWrite.Failed(formToken, null)
                 }
             }
             val notice = when (result) {
@@ -360,6 +360,7 @@ class FridgeViewModel(
                 }
                 // A form shows its failed write on the form.
                 is WriteResult.Refused -> Notice(++noticeCount, NoticeMessage.Refused(result.reason)).takeIf { formToken == null }
+                WriteResult.FreezeRefused -> Notice(++noticeCount, NoticeMessage.FreezeNotPermitted).takeIf { formToken == null }
                 WriteResult.Failed -> Notice(++noticeCount, NoticeMessage.SaveFailed, retry = action).takeIf { formToken == null }
             }
             if (notice != null) _notice.value = notice
@@ -650,6 +651,9 @@ class FridgeViewModel(
 
         data class Refused(val reason: RejectionReason) : WriteResult
 
+        /** The freeze check does not permit the move to a freezer. Nothing is in the change log. */
+        data object FreezeRefused : WriteResult
+
         data object Failed : WriteResult
     }
 
@@ -658,6 +662,7 @@ class FridgeViewModel(
         val date = today()
         val planned = when (val plan = InventoryActions.plan(action, current.inventory, date, current.foods, newId)) {
             is Planned.Refused -> return WriteResult.Refused(plan.reason)
+            Planned.FreezeRefused -> return WriteResult.FreezeRefused
             is Planned.Changes -> plan
         }
         val added = NewChanges.stamp(planned.bodies, current.changes, now(), current.origin, newId)

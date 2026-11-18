@@ -15,7 +15,7 @@ class PlanUseVectorsTest {
         for (case in SpecFiles.cases(file)) {
             val batches = case.list("batches").map { it.batch() }
             // The batches have no opened date, so the good-until date is the expiry date.
-            val plan = UseFirst.plan(batches, case.str("productId"), case.long("quantity")) { GoodUntil.of(it, openedDays = null) }
+            val plan = UseFirst.plan(batches, case.str("productId"), case.long("quantity")) { GoodUntil.of(it, openedDays = null, freezerDays = null) }
             val takes = plan.takes.map { json("batchId" to it.batchId, "quantity" to it.quantity) }
             SpecFiles.check(file, case, json("takes" to takes, "shortfall" to plan.shortfall))
         }

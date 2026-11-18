@@ -58,6 +58,10 @@ data class ExpiryDate(val date: CalendarDate, val source: ExpirySource, val date
  * @property quantity A whole number of thousandths. 1500 is 1.5. A batch with quantity 0 has ended.
  * @property expiry The expiry date, or null.
  * @property openedDate The date on which the person opened the package, or null. It can be before [dateAdded].
+ * @property frozenDate The date on which the person moved the batch to a freezer, or null. A batch that the person
+ *   adds to a freezer has none.
+ * @property thawedDate The date on which the person moved the batch out of a freezer, or null. A batch can have the
+ *   two dates: it was frozen, and then it was thawed.
  */
 data class Batch(
     val id: String,
@@ -67,6 +71,8 @@ data class Batch(
     val dateAdded: CalendarDate,
     val expiry: ExpiryDate?,
     val openedDate: CalendarDate? = null,
+    val frozenDate: CalendarDate? = null,
+    val thawedDate: CalendarDate? = null,
 ) {
     /** True when the quantity is above 0. */
     val isActive: Boolean

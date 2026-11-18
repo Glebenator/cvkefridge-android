@@ -54,6 +54,10 @@
     <!-- The days left when the date comes from the opened date of the batch. This date is an estimate. %1$s is the
          text, for example "Expires in 3d". -->
     <string name="expiry_estimated_opened">%1$s, estimated after opening</string>
+    <!-- The days left when the date comes from the frozen date or from the thawed date of the batch. These dates are
+         estimates. %1$s is the days left. -->
+    <string name="expiry_estimated_frozen">%1$s, estimated for the freezer</string>
+    <string name="expiry_estimated_thawed">%1$s, estimated after thawing</string>
 
     <!-- My Fridge -->
     <string name="search_placeholder">Search items</string>
@@ -242,6 +246,24 @@
     <string name="batch_opened_date">Opened %1$s</string>
     <!-- Below the opened date, when the table of foods has no opened days for the food in this storage area. -->
     <string name="batch_opened_no_estimate">No estimate after opening for this food here.</string>
+    <!-- The date from the frozen date of the batch and the days of its food for the freezer. It is an estimate. -->
+    <string name="batch_frozen_estimated_date">Estimated date in the freezer: %1$s</string>
+    <!-- The date from the thawed date of the batch. It is an estimate. -->
+    <string name="batch_thawed_estimated_date">Estimated date after thawing: %1$s</string>
+    <!-- The frozen date and the thawed date of a batch. %1$s is a date. -->
+    <string name="batch_frozen_date">Frozen %1$s</string>
+    <string name="batch_thawed_date">Thawed %1$s</string>
+    <!-- Below the frozen date, when the table of foods has no days for the freezer for the food. The date then comes
+         from the default freezer days, which are 30. -->
+    <string name="batch_frozen_default_estimate">General estimate for frozen food: 1 month. You can change the date.</string>
+    <!-- The button on a batch in a freezer that opens the date picker for its date. -->
+    <string name="action_change_frozen_date">Change date</string>
+    <string name="action_change_frozen_date_description">Select a different date for this frozen batch</string>
+    <!-- The buttons on a batch that move it to a freezer, and out of a freezer. -->
+    <string name="action_move_to_freezer">Move to freezer</string>
+    <string name="action_move_to_freezer_description">Move this batch to a freezer today</string>
+    <string name="action_move_to_fridge">Move to fridge</string>
+    <string name="action_move_to_fridge_description">Move this batch out of the freezer today. It is then good for 1 day.</string>
     <!-- The button on a batch that records it as opened today. -->
     <string name="action_opened_today">Opened today</string>
     <!-- For screen readers: what the button does. -->
@@ -251,6 +273,8 @@
     <string name="later_date_none_use_by">No later date: this batch has a use-by date.</string>
     <string name="later_date_none_strict">No later date for this kind of food.</string>
     <string name="later_date_none_opened">No later date: this date comes from the opened date. You can correct the opened date.</string>
+    <string name="later_date_none_frozen">No later date: this date comes from the time in the freezer.</string>
+    <string name="later_date_none_thawed">No later date: use thawed food in 1 day.</string>
 
     <!-- The card with the before-date tips of a food. Each text has the words of its source. -->
     <string name="before_date_tips_title">Before the date</string>
@@ -410,6 +434,17 @@
     <string name="opened_date_none">Not opened</string>
     <string name="opened_help_none">Select the field to enter the date on which you opened the package.</string>
     <string name="opened_help_no_estimate">The app has no estimate after opening for this food here.</string>
+    <!-- Below the storage area of the edit form, when the form moves the batch to a freezer or out of a freezer. -->
+    <string name="edit_freeze_into">The batch gets the frozen date of today. Its date then comes from the time in the freezer.</string>
+    <string name="edit_freeze_out">The batch gets the thawed date of today. Thawed food is good for 1 day.</string>
+    <string name="edit_freeze_after_date">This batch is past its date. Don\'t freeze it.</string>
+    <string name="edit_freeze_thawed">This batch was thawed. Don\'t freeze it again.</string>
+    <string name="edit_freeze_in_freezer">This batch is in a freezer.</string>
+    <!-- The frozen date and the thawed date of a batch in the edit form. %1$s is a date. -->
+    <string name="edit_frozen_note">Frozen %1$s. The date of this batch comes from the time in the freezer, not from its expiry date.</string>
+    <string name="edit_thawed_note">Thawed %1$s. This batch is good for 1 day after that date. Its expiry date has no effect.</string>
+    <string name="edit_frozen_remove">Remove frozen date</string>
+    <string name="edit_thawed_remove">Remove thawed date</string>
     <!-- %1$s is the food, %2$s the storage kind, %3$d the opened days: "Estimate for Orange juice (Fridge) after opening: 7 days." -->
     <plurals name="opened_estimate_hint">
         <item quantity="one">Estimate for %1$s (%2$s) after opening: %3$d day.</item>
@@ -481,6 +516,9 @@
     <string name="notice_expiry_moved">%1$s now expires on %2$s</string>
     <!-- The snackbar after "Opened today". %1$s is the name of the food. -->
     <string name="notice_opened">%1$s recorded as opened</string>
+    <!-- The snackbar after "Move to freezer" or "Move to fridge". %1$s is the name of the food, %2$s the storage area. -->
+    <string name="notice_moved">%1$s moved to %2$s</string>
+    <string name="notice_freeze_not_permitted">This batch can\'t go into a freezer now.</string>
     <string name="photo_choose">Choose a photo</string>
     <string name="field_photo">Photo</string>
     <string name="photo_camera_title">Take a photo with the camera</string>

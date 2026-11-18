@@ -242,6 +242,9 @@ fun FoodDetailScreen(
                             today = today,
                             onMoveExpiry = { onPerform(InventoryAction.MoveExpiry(batch.id, it)) },
                             onOpened = { onPerform(InventoryAction.OpenBatch(batch.id)) },
+                            onFreeze = { onPerform(InventoryAction.FreezeBatch(batch.id, it)) },
+                            onThaw = { onPerform(InventoryAction.ThawBatch(batch.id, it)) },
+                            onChangeFrozenDate = { onPerform(InventoryAction.ChangeFrozenDate(batch.id, it)) },
                         )
                     }
                     item(key = "add") {
@@ -488,6 +491,16 @@ private fun FoodMenu(onDelete: () -> Unit) {
  * A batch with no opened date has "Opened today". It records the opened date with one tap, and the message has
  * "Undo". The edit form corrects or removes the date.
  *
+ * A batch that the freeze check permits has "Move to freezer" (rule 11 of the shared specification, ADR 0016 in the
+ * cvkefridge repository). It gives the batch the frozen date of today, and the date of the batch then comes from the
+ * time in the freezer. A batch in a freezer has "Move to fridge". It gives the batch the thawed date of today, and the
+ * batch is then good for 1 day. Each move has "Undo" in its message. With more than one freezer or fridge, the button
+ * opens a menu with them.
+ *
+ * The time of a food in the freezer is an estimate. A batch with a date from its frozen date has "Change date", which
+ * opens the date picker. The date that the person selects is "Your date", and the message has "Undo". When the table
+ * of foods has no time in the freezer for the food, the card says that the estimate is a general one.
+ *
  * A batch that is expiring or expired has "Still good?" with "+1 day", "+1 week", and "Other date", when rule 9 of the
  * shared specification gives the later-date offer. The new date comes from [LaterExpiry], and the message has "Undo".
  * With no offer, the card says why in one line. Below that line, an expired batch has "Thrown away", and a batch with a
@@ -496,6 +509,9 @@ private fun FoodMenu(onDelete: () -> Unit) {
  * @param today The date of today, or null before the inventory is read.
  * @param onMoveExpiry Gives the batch the new expiry date.
  * @param onOpened Records the batch as opened today.
+ * @param onFreeze Moves the batch to the freezer with this identifier.
+ * @param onThaw Moves the batch out of the freezer, to the fridge with this identifier.
+ * @param onChangeFrozenDate Gives the batch in the freezer the date that the person selected.
  */
 @Composable
 private fun BatchCard(
@@ -508,10 +524,24 @@ private fun BatchCard(
     today: CalendarDate?,
     onMoveExpiry: (CalendarDate) -> Unit,
     onOpened: () -> Unit,
+    onFreeze: (String) -> Unit,
+    onThaw: (String) -> Unit,
+    onChangeFrozenDate: (CalendarDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    var pickingFrozenDate by rememberSaveable { mutableStateOf(false) }
+    if (pickingFrozenDate) {
+        DateDialog(
+            initial = batch.goodUntil?.date,
+            onConfirm = {
+                pickingFrozenDate = false
+                onChangeFrozenDate(it)
+            },
+            onDismiss = { pickingFrozenDate = false },
+        )
+    }
     Card(
         modifier.fillMaxWidth().testTag("batch_${batch.id}"),
         shape = MaterialTheme.shapes.large,
@@ -532,11 +562,12 @@ private fun BatchCard(
                 )
                 if (goodUntil != null) {
                     Text(
-                        // The good-until date is the expiry date, or a date from the opened date (rule 5.2).
-                        if (goodUntil.source == GoodUntilSource.OPENED || expiry == null) {
-                            stringResource(R.string.batch_opened_estimated_date, dateText(goodUntil.date))
-                        } else {
+                        // The good-until date is the expiry date, or a date from the opened date, the frozen date, or
+                        // the thawed date (rule 5.2).
+                        if (expiry != null && goodUntil.source == GoodUntilSource.of(expiry.source)) {
                             expiryDateLine(expiry)
+                        } else {
+                            goodUntilDateLine(goodUntil)
                         },
                         Modifier.testTag("batch_good_until_${batch.id}"),
                         color = scheme.onSurfaceVariant,
@@ -569,6 +600,30 @@ private fun BatchCard(
                     Text(
                         stringResource(R.string.batch_opened_no_estimate),
                         Modifier.testTag("batch_opened_no_estimate_${batch.id}"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                batch.frozenDate?.let { frozen ->
+                    Text(
+                        stringResource(R.string.batch_frozen_date, dateText(frozen)),
+                        Modifier.testTag("batch_frozen_${batch.id}"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                batch.thawedDate?.let { thawed ->
+                    Text(
+                        stringResource(R.string.batch_thawed_date, dateText(thawed)),
+                        Modifier.testTag("batch_thawed_${batch.id}"),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (batch.frozenWithDefaultDays) {
+                    Text(
+                        stringResource(R.string.batch_frozen_default_estimate),
+                        Modifier.testTag("batch_frozen_default_estimate_${batch.id}"),
                         color = scheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -615,16 +670,45 @@ private fun BatchCard(
             }
         }
         val below = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-        if (batch.openedDate == null) {
-            val description = stringResource(R.string.action_opened_today_description)
-            AssistChip(
-                onClick = onOpened,
-                label = { Text(stringResource(R.string.action_opened_today)) },
-                modifier = Modifier
-                    .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
-                    .semantics { contentDescription = description }
-                    .testTag("batch_open_${batch.id}"),
-            )
+        if (batch.openedDate == null || batch.freezeTargets.isNotEmpty() || batch.thawTargets.isNotEmpty() || batch.canChangeFrozenDate) {
+            FlowRow(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (batch.openedDate == null) {
+                    val description = stringResource(R.string.action_opened_today_description)
+                    AssistChip(
+                        onClick = onOpened,
+                        label = { Text(stringResource(R.string.action_opened_today)) },
+                        modifier = Modifier.semantics { contentDescription = description }.testTag("batch_open_${batch.id}"),
+                    )
+                }
+                MoveChip(
+                    label = stringResource(R.string.action_move_to_freezer),
+                    description = stringResource(R.string.action_move_to_freezer_description),
+                    targets = batch.freezeTargets,
+                    onMove = onFreeze,
+                    tag = "batch_freeze_${batch.id}",
+                )
+                MoveChip(
+                    label = stringResource(R.string.action_move_to_fridge),
+                    description = stringResource(R.string.action_move_to_fridge_description),
+                    targets = batch.thawTargets,
+                    onMove = onThaw,
+                    tag = "batch_thaw_${batch.id}",
+                )
+                if (batch.canChangeFrozenDate) {
+                    val description = stringResource(R.string.action_change_frozen_date_description)
+                    AssistChip(
+                        onClick = { pickingFrozenDate = true },
+                        label = { Text(stringResource(R.string.action_change_frozen_date)) },
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.ic_calendar), contentDescription = null, Modifier.size(AssistChipDefaults.IconSize))
+                        },
+                        modifier = Modifier.semantics { contentDescription = description }.testTag("batch_change_date_${batch.id}"),
+                    )
+                }
+            }
         }
         val reason = batch.noOfferReason?.message()
         if (batch.offer.isOffered && expiry != null && today != null) {
@@ -637,6 +721,37 @@ private fun BatchCard(
                 onThrownAway = { onTake(Outcome.THROWN_AWAY) },
                 modifier = below.testTag("no_later_date_${batch.id}"),
             )
+        }
+    }
+}
+
+/**
+ * "Move to freezer" or "Move to fridge" on a batch. With one storage area in [targets], a tap moves the batch to it.
+ * With more than one, a tap opens a menu with their names. With none, the button is not there.
+ *
+ * @param description What the button does, for a screen reader.
+ */
+@Composable
+private fun MoveChip(label: String, description: String, targets: List<MoveTarget>, onMove: (String) -> Unit, tag: String) {
+    if (targets.isEmpty()) return
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { if (targets.size == 1) onMove(targets.first().areaId) else choosing = true },
+            label = { Text(label) },
+            modifier = Modifier.semantics { contentDescription = description }.testTag(tag),
+        )
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            targets.forEach { target ->
+                DropdownMenuItem(
+                    text = { Text(target.name) },
+                    onClick = {
+                        choosing = false
+                        onMove(target.areaId)
+                    },
+                    modifier = Modifier.testTag("move_target_${target.areaId}"),
+                )
+            }
         }
     }
 }

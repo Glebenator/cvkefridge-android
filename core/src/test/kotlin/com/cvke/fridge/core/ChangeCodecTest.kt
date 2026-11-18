@@ -18,11 +18,17 @@ class ChangeCodecTest {
         expirySource: String = "\"printed\"",
         dateType: String = "null",
         openedDate: String = "null",
+        frozenDate: String = "null",
+        thawedDate: String = "null",
     ) = "{\"id\":$id,\"at\":$at,\"origin\":\"phone-a\",\"body\":{\"type\":$type,\"batch\":{\"id\":\"b-1\"," +
         "\"productId\":\"p-1\",\"quantity\":$quantity,\"storageAreaId\":\"fridge\",\"dateAdded\":$dateAdded," +
-        "\"expiryDate\":$expiryDate,\"expirySource\":$expirySource,\"dateType\":$dateType,\"openedDate\":$openedDate}}}"
+        "\"expiryDate\":$expiryDate,\"expirySource\":$expirySource,\"dateType\":$dateType,\"openedDate\":$openedDate," +
+        "\"frozenDate\":$frozenDate,\"thawedDate\":$thawedDate}}}"
 
-    /** A `batchEdited` change with no `dateType` key and no `openedDate` key, as the apps wrote it before these values. */
+    /**
+     * A `batchEdited` change with no key for the date type, the opened date, the frozen date, and the thawed date, as the
+     * apps wrote it before these values.
+     */
     private val oldEdit = "{\"id\":\"c-2\",\"at\":2,\"origin\":\"phone-a\",\"body\":{\"type\":\"batchEdited\"," +
         "\"batchId\":\"b-1\",\"quantity\":500,\"storageAreaId\":\"fridge\",\"dateAdded\":\"2026-11-10\"," +
         "\"expiryDate\":\"2026-11-12\",\"expirySource\":\"printed\"}}"
@@ -47,20 +53,46 @@ class ChangeCodecTest {
         assertEquals(text, ChangeCodec.encode(ChangeCodec.decode(text)))
         val opened = batchAdded(dateType = "\"useBy\"", openedDate = "\"2026-11-11\"")
         assertEquals(opened, ChangeCodec.encode(ChangeCodec.decode(opened)))
+        val thawed = batchAdded(frozenDate = "\"2026-11-11\"", thawedDate = "\"2026-11-20\"")
+        assertEquals(thawed, ChangeCodec.encode(ChangeCodec.decode(thawed)))
     }
 
     @Test
-    fun aChangeFromBeforeTheDateTypeAndTheOpenedDateHasNeitherAndGetsTheKeys() {
-        val old = batchAdded().replace(",\"dateType\":null,\"openedDate\":null", "")
+    fun aFrozenChangeAndAThawedChangeHaveTheBatchTheStorageAreaAndTheDate() {
+        for (type in listOf("batchFrozen", "batchThawed")) {
+            val text = "{\"id\":\"c-3\",\"at\":3,\"origin\":\"phone-a\",\"body\":{\"type\":\"$type\"," +
+                "\"batchId\":\"b-1\",\"storageAreaId\":\"freezer\",\"date\":\"2026-11-17\"}}"
+            assertEquals(text, ChangeCodec.encode(ChangeCodec.decode(text)))
+            assertThrows(IllegalArgumentException::class.java) { ChangeCodec.decode(text.replace(",\"storageAreaId\":\"freezer\"", "")) }
+            assertThrows(IllegalArgumentException::class.java) { ChangeCodec.decode(text.replace("2026-11-17", "2026-11-31")) }
+        }
+        val date = checkNotNull(CalendarDate.parse("2026-11-17"))
+        val frozen = ChangeCodec.decode(ChangeCodec.encode(Change("c-3", 3, "phone-a", ChangeBody.BatchFrozen("b-1", "freezer", date))))
+        assertEquals(ChangeBody.BatchFrozen("b-1", "freezer", date), frozen.body)
+        val thawed = ChangeCodec.decode(ChangeCodec.encode(Change("c-4", 4, "phone-a", ChangeBody.BatchThawed("b-1", "fridge", date))))
+        assertEquals(ChangeBody.BatchThawed("b-1", "fridge", date), thawed.body)
+    }
+
+    @Test
+    fun aChangeFromBeforeTheOptionalValuesOfABatchHasNoneOfThemAndGetsTheKeys() {
+        val optional = ",\"dateType\":null,\"openedDate\":null,\"frozenDate\":null,\"thawedDate\":null"
+        val old = batchAdded().replace(optional, "")
         val batch = (ChangeCodec.decode(old).body as ChangeBody.BatchAdded).batch
         assertEquals(null, batch.dateType)
         assertEquals(null, batch.openedDate)
+        assertEquals(null, batch.frozenDate)
+        assertEquals(null, batch.thawedDate)
+        // A change from before the frozen date and the thawed date has the two older keys.
+        val older = batchAdded(openedDate = "\"2026-11-11\"").replace(",\"frozenDate\":null,\"thawedDate\":null", "")
+        assertEquals(batchAdded(openedDate = "\"2026-11-11\""), ChangeCodec.encode(ChangeCodec.decode(older)))
         assertEquals(batchAdded(), ChangeCodec.encode(ChangeCodec.decode(old)))
 
         val edit = ChangeCodec.decode(oldEdit).body as ChangeBody.BatchEdited
         assertEquals(ExpiryDate(checkNotNull(CalendarDate.parse("2026-11-12")), ExpirySource.PRINTED), edit.expiry)
         assertEquals(null, edit.openedDate)
-        assertTrue(ChangeCodec.encode(ChangeCodec.decode(oldEdit)).endsWith(",\"dateType\":null,\"openedDate\":null}}"))
+        assertEquals(null, edit.frozenDate)
+        assertEquals(null, edit.thawedDate)
+        assertTrue(ChangeCodec.encode(ChangeCodec.decode(oldEdit)).endsWith("$optional}}"))
     }
 
     @Test
@@ -83,6 +115,8 @@ class ChangeCodecTest {
             batchAdded(dateType = "\"bestBefore\"", expiryDate = "null", expirySource = "null"),
             batchAdded(openedDate = "\"2026-13-01\""),
             batchAdded(openedDate = "20261101"),
+            batchAdded(frozenDate = "\"2026-13-01\""),
+            batchAdded(thawedDate = "20261101"),
             oldEdit.replace("\"expirySource\":\"printed\"", "\"expirySource\":\"chosen\",\"dateType\":\"useBy\""),
         )
         for (text in bad) {

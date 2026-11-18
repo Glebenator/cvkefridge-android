@@ -1,7 +1,7 @@
 package com.cvke.fridge.core
 
 /**
- * Where a good-until date comes from: the source of the expiry date, or [OPENED].
+ * Where a good-until date comes from: the source of the expiry date, [OPENED], [FROZEN], or [THAWED].
  *
  * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/GoodUntil.swift` must give the same results for the same input.
  *
@@ -18,11 +18,17 @@ enum class GoodUntilSource(val key: String) {
     CHOSEN("chosen"),
 
     /** The after-opening date: the opened date plus the opened days. It is an estimate. */
-    OPENED("opened");
+    OPENED("opened"),
 
-    /** True for a date that the app must show as an estimate: [ESTIMATED] and [OPENED] (rule 5.2). */
+    /** The frozen date plus the days of the food for the freezer. It is an estimate. */
+    FROZEN("frozen"),
+
+    /** The thawed date plus the thawed days. It is an estimate. */
+    THAWED("thawed");
+
+    /** True for a date that the app must show as an estimate: each source that is not [PRINTED] or [CHOSEN] (rule 5.2). */
     val isEstimate: Boolean
-        get() = this == ESTIMATED || this == OPENED
+        get() = this != PRINTED && this != CHOSEN
 
     companion object {
         fun fromKey(key: String): GoodUntilSource? = entries.firstOrNull { it.key == key }
@@ -52,13 +58,35 @@ data class GoodUntil(val date: CalendarDate, val source: GoodUntilSource) {
             return openedDate.plusDays(openedDays)
         }
 
+        /** The days that a batch stays good after it is thawed, for each food (step 1 of rule 5.2). */
+        const val thawedDays = 1
+
         /**
-         * The good-until date of [batch]. [openedDays] are the opened days of the food of its product for the storage
-         * kind of its storage area, or null (step 1 of rule 5.2, see [FoodTable.openedDays]). The after-opening date
-         * is the good-until date when it is earlier than the expiry date, or when the batch has no expiry date. In
-         * each other case it is the expiry date. The result is null for a batch with neither date.
+         * The days in the freezer for a frozen batch of a food with no days for the freezer, and of a product with no
+         * food of the table (step 2 of rule 5.2).
          */
-        fun of(batch: Batch, openedDays: Int?): GoodUntil? {
+        const val defaultFreezerDays = 30
+
+        /**
+         * The good-until date of [batch]. The first step of rule 5.2 that is true gives the result.
+         *
+         * - A batch with a thawed date has the thawed date plus [thawedDays].
+         * - A batch with a frozen date has the frozen date plus [freezerDays]: the days of the food of its product
+         *   for the freezer, or null (see [FoodTable.freezerDays]). With null, the days are [defaultFreezerDays].
+         * - In each other case: the after-opening date is the good-until date when it is earlier than the expiry date,
+         *   or when the batch has no expiry date. If not, it is the expiry date. [openedDays] are the opened days of
+         *   the food for the storage kind of the storage area of the batch, or null (see [FoodTable.openedDays]). The
+         *   result is null for a batch with neither date.
+         *
+         * A thawed date or a frozen date that gives a date after year 9999 gives null.
+         */
+        fun of(batch: Batch, openedDays: Int?, freezerDays: Int?): GoodUntil? {
+            batch.thawedDate?.let { thawed ->
+                return thawed.plusDays(thawedDays)?.let { GoodUntil(it, GoodUntilSource.THAWED) }
+            }
+            batch.frozenDate?.let { frozen ->
+                return frozen.plusDays(freezerDays ?: defaultFreezerDays)?.let { GoodUntil(it, GoodUntilSource.FROZEN) }
+            }
             val expiry = batch.expiry
             val afterOpening = afterOpening(batch.openedDate, openedDays)
             if (afterOpening != null && (expiry == null || afterOpening < expiry.date)) {
@@ -69,17 +97,18 @@ data class GoodUntil(val date: CalendarDate, val source: GoodUntilSource) {
 
         /**
          * The good-until date of [batch], with the opened days of the food of [product] for the storage kind [kind]
-         * of the storage area of the batch.
+         * of the storage area of the batch, and with the days of that food for the freezer.
          */
         fun of(batch: Batch, product: Product, kind: StorageKind, foods: FoodTable): GoodUntil? =
-            of(batch, foods.openedDays(product.foodId, kind))
+            of(batch, foods.openedDays(product.foodId, kind), foods.freezerDays(product.foodId))
     }
 }
 
 /**
  * Finds the good-until date of the batches of an inventory: the opened days come from the food of the product of the
  * batch, for the storage kind of its storage area. A batch whose product or storage area is not in the lists has no
- * opened days, and its good-until date is its expiry date.
+ * opened days. The days for the freezer come from the food of the product of the batch. A batch whose product is not
+ * in the list has none.
  */
 class GoodUntilDates(private val foods: FoodTable, products: List<Product>, storageAreas: List<StorageArea>) {
     private val foodIds: Map<String, String?> = products.associate { it.id to it.foodId }
@@ -91,6 +120,9 @@ class GoodUntilDates(private val foods: FoodTable, products: List<Product>, stor
         return foods.openedDays(foodIds[batch.productId], kind)
     }
 
+    /** The days of the food of the product of [batch] for the freezer, or null. */
+    fun freezerDays(batch: Batch): Int? = foods.freezerDays(foodIds[batch.productId])
+
     /** The good-until date of [batch], or null. */
-    fun of(batch: Batch): GoodUntil? = GoodUntil.of(batch, openedDays(batch))
+    fun of(batch: Batch): GoodUntil? = GoodUntil.of(batch, openedDays(batch), freezerDays(batch))
 }

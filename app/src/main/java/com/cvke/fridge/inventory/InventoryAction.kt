@@ -7,6 +7,7 @@ import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.FreezeCheck
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
@@ -45,7 +46,9 @@ sealed interface InventoryAction {
 
     /**
      * Replaces the values of a batch. The change replaces all of them (rule 7.2 of the shared specification): the
-     * date type is in [expiry], and an [openedDate] of null removes the opened date of the batch.
+     * date type is in [expiry], and an [openedDate], a [frozenDate], or a [thawedDate] of null removes that date of the
+     * batch. [BatchForm.action] sets the frozen date and the thawed date when the form moves the batch to a freezer or
+     * out of a freezer.
      */
     data class EditBatch(
         val batchId: String,
@@ -54,6 +57,8 @@ sealed interface InventoryAction {
         val dateAdded: CalendarDate,
         val expiry: ExpiryDate?,
         val openedDate: CalendarDate?,
+        val frozenDate: CalendarDate?,
+        val thawedDate: CalendarDate?,
     ) : InventoryAction
 
     /**
@@ -73,6 +78,30 @@ sealed interface InventoryAction {
 
     /** Records a batch as opened today (ADR 0013 in the cvkefridge repository). It changes no other value of the batch. */
     data class OpenBatch(val batchId: String) : InventoryAction
+
+    /**
+     * Moves a batch to a freezer today: "Move to freezer" (ADR 0016 in the cvkefridge repository). The batch gets the
+     * frozen date of today. The freeze check must permit the move (rule 11 of the shared specification).
+     *
+     * @property storageAreaId A storage area of the storage kind freezer.
+     */
+    data class FreezeBatch(val batchId: String, val storageAreaId: String) : InventoryAction
+
+    /**
+     * Moves a batch out of a freezer today: "Move to fridge". The batch gets the thawed date of today, and then it is
+     * good for 1 day (rule 5.2).
+     *
+     * @property storageAreaId A storage area that is not of the storage kind freezer.
+     */
+    data class ThawBatch(val batchId: String, val storageAreaId: String) : InventoryAction
+
+    /**
+     * Gives a batch in a freezer the date that the person selected: "Change date". The time of a food in the freezer
+     * is an estimate, and the person knows the food. The date is a chosen date, and the batch has no frozen date after
+     * the change: a batch in a freezer with no frozen date has its expiry date (rule 5.2 of the shared specification),
+     * so the chosen date is the date of the batch.
+     */
+    data class ChangeFrozenDate(val batchId: String, val date: CalendarDate) : InventoryAction
 
     /**
      * Deletes batches that were a mistake. When the product has no other batch, active or ended, the product was the
@@ -112,6 +141,12 @@ sealed interface NoticeMessage {
 
     /** A batch of the food got the opened date of today. */
     data class Opened(val name: String) : NoticeMessage
+
+    /** A batch of the food moved to the storage area [areaName]: to a freezer, or out of a freezer. */
+    data class Moved(val name: String, val areaName: String) : NoticeMessage
+
+    /** The freeze check does not permit the move of the batch to a freezer. The inventory changed after the screen. */
+    data object FreezeNotPermitted : NoticeMessage
 
     /** A batch of the food got a new expiry date. */
     data class ExpiryMoved(val name: String, val date: CalendarDate) : NoticeMessage
@@ -158,6 +193,9 @@ sealed interface Planned {
 
     /** The action has nothing to change. */
     data class Refused(val reason: RejectionReason) : Planned
+
+    /** The freeze check does not permit the move to a freezer (rule 11 of the shared specification). */
+    data object FreezeRefused : Planned
 }
 
 /** Makes the changes of an action. The replay of the core decides if the changes can apply. */
@@ -174,11 +212,23 @@ object InventoryActions {
         is InventoryAction.SaveProduct -> Planned.Changes(listOf(ChangeBody.ProductSaved(action.product)))
         is InventoryAction.EditBatch -> Planned.Changes(
             listOf(
-                ChangeBody.BatchEdited(action.batchId, action.quantity, action.storageAreaId, action.dateAdded, action.expiry, action.openedDate),
+                ChangeBody.BatchEdited(
+                    batchId = action.batchId,
+                    quantity = action.quantity,
+                    storageAreaId = action.storageAreaId,
+                    dateAdded = action.dateAdded,
+                    expiry = action.expiry,
+                    openedDate = action.openedDate,
+                    frozenDate = action.frozenDate,
+                    thawedDate = action.thawedDate,
+                ),
             ),
         )
         is InventoryAction.Take -> take(action, inventory, today, foods)
         is InventoryAction.OpenBatch -> openBatch(action, inventory, today)
+        is InventoryAction.FreezeBatch -> freezeBatch(action, inventory, today, foods)
+        is InventoryAction.ThawBatch -> thawBatch(action, inventory, today)
+        is InventoryAction.ChangeFrozenDate -> changeFrozenDate(action, inventory)
         is InventoryAction.MoveExpiry -> moveExpiry(action, inventory)
         is InventoryAction.DeleteBatches -> deleteBatches(action, inventory)
         is InventoryAction.DeleteProduct -> {
@@ -266,14 +316,78 @@ object InventoryActions {
         return Planned.Changes(listOf(ChangeBody.BatchOpened(action.batchId, today)), NoticeMessage.Opened(name), undoable = true)
     }
 
+    /**
+     * The change `batchFrozen` for today. The plan does the freeze check for the batch as it is in the inventory now:
+     * the replay does not do it. The replay gives the reason when the batch or the storage area is not there.
+     */
+    private fun freezeBatch(action: InventoryAction.FreezeBatch, inventory: Inventory, today: CalendarDate, foods: FoodTable): Planned {
+        val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+        val product = inventory.products.firstOrNull { it.id == batch.productId } ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
+        val kind = inventory.storageAreas.firstOrNull { it.id == batch.storageAreaId }?.kind
+            ?: return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)
+        val target = inventory.storageAreas.firstOrNull { it.id == action.storageAreaId }
+            ?: return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)
+        if (target.kind != StorageKind.FREEZER || !FreezeCheck.of(product, batch, kind, today, foods).isPermitted) {
+            return Planned.FreezeRefused
+        }
+        return Planned.Changes(
+            listOf(ChangeBody.BatchFrozen(batch.id, target.id, today)),
+            NoticeMessage.Moved(product.name, target.name),
+            undoable = true,
+        )
+    }
+
+    /** The change `batchThawed` for today. The replay gives the reason when the batch or the storage area is not there. */
+    private fun thawBatch(action: InventoryAction.ThawBatch, inventory: Inventory, today: CalendarDate): Planned {
+        val batch = inventory.batches.firstOrNull { it.id == action.batchId }
+        val name = inventory.products.firstOrNull { it.id == batch?.productId }?.name.orEmpty()
+        val areaName = inventory.storageAreas.firstOrNull { it.id == action.storageAreaId }?.name.orEmpty()
+        return Planned.Changes(
+            listOf(ChangeBody.BatchThawed(action.batchId, action.storageAreaId, today)),
+            NoticeMessage.Moved(name, areaName),
+            undoable = true,
+        )
+    }
+
+    /**
+     * An edit with the chosen date as the expiry date, and with no frozen date. The batch keeps its other values, also
+     * its storage area. "Move to fridge" gives it a thawed date later, as for each batch in a freezer.
+     */
+    private fun changeFrozenDate(action: InventoryAction.ChangeFrozenDate, inventory: Inventory): Planned {
+        val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+        val name = inventory.products.firstOrNull { it.id == batch.productId }?.name.orEmpty()
+        val edited = ChangeBody.BatchEdited(
+            batchId = batch.id,
+            quantity = batch.quantity,
+            storageAreaId = batch.storageAreaId,
+            dateAdded = batch.dateAdded,
+            expiry = ExpiryDate(action.date, ExpirySource.CHOSEN),
+            openedDate = batch.openedDate,
+            frozenDate = null,
+            thawedDate = batch.thawedDate,
+        )
+        return Planned.Changes(listOf(edited), NoticeMessage.ExpiryMoved(name, action.date), undoable = true)
+    }
+
     private fun moveExpiry(action: InventoryAction.MoveExpiry, inventory: Inventory): Planned {
         val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val name = inventory.products.firstOrNull { it.id == batch.productId }?.name.orEmpty()
         // The date is not from the package and not from the table of foods (rule 5 of the shared specification), so it
-        // has no date type. The change replaces all values of the batch, so it has the opened date that the batch has.
+        // has no date type. The change replaces all values of the batch, so it has the opened date, the frozen date,
+        // and the thawed date that the batch has.
         val expiry = ExpiryDate(action.date, ExpirySource.CHOSEN)
+        val edited = ChangeBody.BatchEdited(
+            batchId = batch.id,
+            quantity = batch.quantity,
+            storageAreaId = batch.storageAreaId,
+            dateAdded = batch.dateAdded,
+            expiry = expiry,
+            openedDate = batch.openedDate,
+            frozenDate = batch.frozenDate,
+            thawedDate = batch.thawedDate,
+        )
         return Planned.Changes(
-            listOf(ChangeBody.BatchEdited(batch.id, batch.quantity, batch.storageAreaId, batch.dateAdded, expiry, batch.openedDate)),
+            listOf(edited),
             NoticeMessage.ExpiryMoved(name, action.date),
             undoable = true,
         )

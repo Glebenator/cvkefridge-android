@@ -9,6 +9,8 @@ import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.GoodUntil
+import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
@@ -367,5 +369,88 @@ class InventoryActionsTest {
         // One litre of milk can be divided, and three litres are more than one item.
         assertNull(TakeRequest("milk", listOf("m-old"), Outcome.USED).withoutDialog(inventory, foods))
         assertNull(TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED).withoutDialog(inventory, foods))
+    }
+
+    @Test
+    fun aBatchMovesToTheFreezerTodayAndUndoMovesItBack() {
+        val (planned, changes) = apply(InventoryAction.FreezeBatch("m-old", "freezer"))
+        assertEquals(listOf(ChangeBody.BatchFrozen("m-old", "freezer", today)), planned.bodies)
+        assertEquals(NoticeMessage.Moved("Milk", "Freezer"), planned.message)
+        assertTrue(planned.undoable)
+        val frozen = Inventory.replay(changes).batches.single { it.id == "m-old" }
+        assertEquals("freezer", frozen.storageAreaId)
+        assertEquals(today, frozen.frozenDate)
+        // The change has no other effect on the batch.
+        assertEquals(inventory.batches.single { it.id == "m-old" }, frozen.copy(storageAreaId = "fridge", frozenDate = null))
+
+        val ids = changes.takeLast(planned.bodies.size).map { it.id }
+        val (_, undone) = apply(InventoryAction.Undo(ids), changes)
+        assertEquals(inventory.batches.single { it.id == "m-old" }, Inventory.replay(undone).batches.single { it.id == "m-old" })
+    }
+
+    @Test
+    fun aBatchDoesNotMoveToAFreezerWhenTheFreezeCheckDoesNotPermitIt() {
+        fun plan(action: InventoryAction, from: List<Change> = log) = InventoryActions.plan(action, Inventory.replay(from), today, foods, newId)
+        // A batch on its date can go into the freezer. One day after the date it cannot.
+        val dated = log + listOf(
+            Change("c-today", 100, "test", batch("m-today", "milk", 1_000, "fridge", "2026-11-12")),
+            Change("c-late", 101, "test", batch("m-late", "milk", 1_000, "fridge", "2026-11-11")),
+        )
+        assertTrue(plan(InventoryAction.FreezeBatch("m-today", "freezer"), dated) is Planned.Changes)
+        assertEquals(Planned.FreezeRefused, plan(InventoryAction.FreezeBatch("m-late", "freezer"), dated))
+        // A batch that is in a freezer, and a storage area that is not a freezer.
+        assertEquals(Planned.FreezeRefused, plan(InventoryAction.FreezeBatch("m-frozen", "freezer")))
+        assertEquals(Planned.FreezeRefused, plan(InventoryAction.FreezeBatch("m-old", "pantry")))
+        assertEquals(Planned.Refused(RejectionReason.UNKNOWN_BATCH), plan(InventoryAction.FreezeBatch("gone", "freezer")))
+        assertEquals(Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA), plan(InventoryAction.FreezeBatch("m-old", "gone")))
+    }
+
+    @Test
+    fun aBatchMovesOutOfTheFreezerTodayAndIsThenGoodForOneDay() {
+        val (planned, changes) = apply(InventoryAction.ThawBatch("m-frozen", "fridge"))
+        assertEquals(listOf(ChangeBody.BatchThawed("m-frozen", "fridge", today)), planned.bodies)
+        assertEquals(NoticeMessage.Moved("Milk", "Fridge"), planned.message)
+        assertTrue(planned.undoable)
+        val after = Inventory.replay(changes)
+        val thawed = after.batches.single { it.id == "m-frozen" }
+        assertEquals("fridge", thawed.storageAreaId)
+        assertEquals(today, thawed.thawedDate)
+        // The printed date of 2027 has no effect.
+        assertEquals(GoodUntil(date("2026-11-13"), GoodUntilSource.THAWED), after.goodUntilDates(foods).of(thawed))
+        // Thawed food does not go into a freezer again.
+        assertEquals(Planned.FreezeRefused, InventoryActions.plan(InventoryAction.FreezeBatch("m-frozen", "freezer"), after, today, foods, newId))
+        // The edit of "Still good?" replaces all values of the batch. It has the thawed date of the batch.
+        val (_, moved) = apply(InventoryAction.MoveExpiry("m-frozen", date("2027-02-01")), changes)
+        assertEquals(today, Inventory.replay(moved).batches.single { it.id == "m-frozen" }.thawedDate)
+
+        val ids = changes.takeLast(planned.bodies.size).map { it.id }
+        val (_, undone) = apply(InventoryAction.Undo(ids), changes)
+        assertEquals(inventory.batches.single { it.id == "m-frozen" }, Inventory.replay(undone).batches.single { it.id == "m-frozen" })
+    }
+
+    @Test
+    fun aFrozenBatchGetsTheDateThatThePersonSelectedAndUndoBringsTheFrozenDateBack() {
+        val (_, frozen) = apply(InventoryAction.FreezeBatch("m-old", "freezer"))
+        // The table has no food for milk: the date is the frozen date plus the 30 default freezer days.
+        val before = Inventory.replay(frozen)
+        assertEquals(GoodUntil(date("2026-12-12"), GoodUntilSource.FROZEN), before.goodUntilDates(foods).of(before.batches.single { it.id == "m-old" }))
+
+        val (planned, changes) = apply(InventoryAction.ChangeFrozenDate("m-old", date("2027-02-01")), frozen)
+        assertEquals(NoticeMessage.ExpiryMoved("Milk", date("2027-02-01")), planned.message)
+        assertTrue(planned.undoable)
+        val after = Inventory.replay(changes)
+        val changed = after.batches.single { it.id == "m-old" }
+        // The batch stays in the freezer. Its date is the chosen date, and it has no frozen date.
+        assertEquals("freezer", changed.storageAreaId)
+        assertEquals(ExpiryDate(date("2027-02-01"), ExpirySource.CHOSEN), changed.expiry)
+        assertNull(changed.frozenDate)
+        assertEquals(GoodUntil(date("2027-02-01"), GoodUntilSource.CHOSEN), after.goodUntilDates(foods).of(changed))
+        assertEquals(1_000L, changed.quantity)
+
+        val ids = changes.takeLast(planned.bodies.size).map { it.id }
+        val (_, undone) = apply(InventoryAction.Undo(ids), changes)
+        assertEquals(before.batches.single { it.id == "m-old" }, Inventory.replay(undone).batches.single { it.id == "m-old" })
+        val gone = InventoryActions.plan(InventoryAction.ChangeFrozenDate("gone", today), inventory, today, foods, newId)
+        assertEquals(Planned.Refused(RejectionReason.UNKNOWN_BATCH), gone)
     }
 }

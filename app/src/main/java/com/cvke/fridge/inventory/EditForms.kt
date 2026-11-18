@@ -6,9 +6,12 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.FreezeCheck
+import com.cvke.fridge.core.NoFreezeReason
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
+import com.cvke.fridge.core.StorageKind
 
 /**
  * What the person typed and selected in the form that edits a product.
@@ -61,6 +64,10 @@ data class ProductForm(
  *   has a date type (ADR 0014 in the cvkefridge repository), so the form saves it only with [ExpiryInput.Printed].
  * @property openedDate The opened date, or null for a batch that is not opened. The form is the place where the person
  *   corrects or removes it (ADR 0013).
+ * @property frozenDate The frozen date of the batch, or null. The person can remove it in the form, and cannot enter
+ *   one: [action] sets it when the form moves the batch to a freezer (ADR 0016).
+ * @property thawedDate The thawed date of the batch, or null. The person can remove it in the form, and cannot enter
+ *   one: [action] sets it when the form moves the batch out of a freezer.
  * @property checked True after the person selected "Save" one time. The form then shows the problem of each field.
  */
 data class BatchForm(
@@ -70,6 +77,8 @@ data class BatchForm(
     val expiry: ExpiryInput,
     val dateType: DateType? = null,
     val openedDate: CalendarDate? = null,
+    val frozenDate: CalendarDate? = null,
+    val thawedDate: CalendarDate? = null,
     val checked: Boolean = false,
 ) {
     fun quantityError(): TypedQuantity.Error? = QuantityText.parse(quantity) as? TypedQuantity.Error
@@ -105,15 +114,50 @@ data class BatchForm(
         areas.firstOrNull { it.id == storageAreaId }?.let { foods.openedDays(product.foodId, it.kind) }
 
     /**
+     * What the storage area of the form does to the batch: [FreezerMove.INTO] when the form moves the batch from a
+     * storage area that is not a freezer to a freezer, [FreezerMove.OUT] for the other direction, and null in each other
+     * case, also for a move from one freezer to a different freezer.
+     */
+    fun freezerMove(batch: Batch, areas: List<StorageArea>): FreezerMove? {
+        val from = areas.firstOrNull { it.id == batch.storageAreaId }?.kind ?: return null
+        val to = areas.firstOrNull { it.id == storageAreaId }?.kind ?: return null
+        return when {
+            to == StorageKind.FREEZER && from != StorageKind.FREEZER -> FreezerMove.INTO
+            from == StorageKind.FREEZER && to != StorageKind.FREEZER -> FreezerMove.OUT
+            else -> null
+        }
+    }
+
+    /**
+     * Why the form cannot move the batch to a freezer, or null: for a move that the freeze check permits (rule 11 of
+     * the shared specification), and for a form that does not move the batch to a freezer.
+     *
+     * The check is for the batch as it is in the inventory, in the storage area that it has there: a new estimate for
+     * the freezer must not make an expired batch good. Only the frozen date and the thawed date are those of the form,
+     * because the person can remove them there.
+     */
+    fun freezeProblem(batch: Batch, product: Product, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): NoFreezeReason? {
+        if (freezerMove(batch, areas) != FreezerMove.INTO) return null
+        val from = areas.firstOrNull { it.id == batch.storageAreaId }?.kind ?: return null
+        return FreezeCheck.of(product, batch.copy(frozenDate = frozenDate, thawedDate = thawedDate), from, today, foods).reason
+    }
+
+    /**
      * The action that saves the form, or null when a field has a problem.
      *
      * The change replaces all values of the batch (rule 7.2 of the shared specification). The date type and the opened
      * date are those of the form. Only a printed date gets the date type: an estimated date and a chosen date have
      * none.
+     *
+     * A form that moves the batch to a freezer gives it the frozen date of [today] and no thawed date, as "Move to
+     * freezer" does. A form that moves the batch out of a freezer gives it the thawed date of [today], as "Move to
+     * fridge" does. In each other case the two dates are those of the form.
      */
-    fun action(batch: Batch, product: Product, areas: List<StorageArea>, foods: FoodTable): InventoryAction.EditBatch? {
+    fun action(batch: Batch, product: Product, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.EditBatch? {
         val typed = QuantityText.parse(quantity) as? TypedQuantity.Value ?: return null
         if (areas.none { it.id == storageAreaId }) return null
+        if (freezeProblem(batch, product, areas, foods, today) != null) return null
+        val move = freezerMove(batch, areas)
         return InventoryAction.EditBatch(
             batchId = batch.id,
             quantity = typed.thousandths,
@@ -121,6 +165,12 @@ data class BatchForm(
             dateAdded = dateAdded,
             expiry = ExpiryChoice.expiry(expiry, suggested(batch, product, areas, foods), dateType),
             openedDate = openedDate,
+            frozenDate = if (move == FreezerMove.INTO) today else frozenDate,
+            thawedDate = when (move) {
+                FreezerMove.INTO -> null
+                FreezerMove.OUT -> today
+                null -> thawedDate
+            },
         )
     }
 
@@ -133,6 +183,11 @@ data class BatchForm(
             expiry = ExpiryInput.of(batch.expiry),
             dateType = batch.dateType,
             openedDate = batch.openedDate,
+            frozenDate = batch.frozenDate,
+            thawedDate = batch.thawedDate,
         )
     }
 }
+
+/** A move of a batch across the door of a freezer: into a freezer, or out of a freezer. */
+enum class FreezerMove { INTO, OUT }

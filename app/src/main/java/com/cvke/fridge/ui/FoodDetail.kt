@@ -3,7 +3,9 @@ package com.cvke.fridge.ui
 import com.cvke.fridge.core.BeforeDateTips
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.ExpiryDate
+import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.FreezeCheck
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.GoodUntil
 import com.cvke.fridge.core.GoodUntilSource
@@ -11,6 +13,8 @@ import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.LaterDateOffer
 import com.cvke.fridge.core.NoOfferReason
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.core.StorageArea
+import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
 
 /**
@@ -24,6 +28,18 @@ import com.cvke.fridge.core.UseFirst
  * @property openedDays The opened days of the food of the product for the storage kind of the storage area of the
  *   batch, or null when the table of foods has none.
  * @property offer If the screen can show the later-date offer "Still good?" (rule 9), or the reason for no offer.
+ * @property frozenDate The frozen date, or null.
+ * @property thawedDate The thawed date, or null.
+ * @property freezeTargets The freezers that "Move to freezer" can move the batch to. The list is empty when the freeze
+ *   check does not permit the move (rule 11): the screen then has no such control.
+ * @property thawTargets The fridges that "Move to fridge" can move the batch to. The list is empty for a batch that is
+ *   not in a freezer.
+ * @property frozenWithDefaultDays True when the date of the batch comes from its frozen date and from the default
+ *   freezer days: the table of foods has no days for the freezer for its food. The screen says that the estimate is
+ *   a general one.
+ * @property canChangeFrozenDate True when the screen has "Change date" for the batch: the batch is in a freezer, its
+ *   date comes from its frozen date or is a chosen date, and the screen does not show "Still good?", which selects a
+ *   chosen date also.
  */
 data class BatchLine(
     val id: String,
@@ -37,14 +53,27 @@ data class BatchLine(
     val openedDate: CalendarDate? = null,
     val openedDays: Int? = null,
     val offer: LaterDateOffer = LaterDateOffer(NoOfferReason.NOT_DUE),
+    val frozenDate: CalendarDate? = null,
+    val thawedDate: CalendarDate? = null,
+    val freezeTargets: List<MoveTarget> = emptyList(),
+    val thawTargets: List<MoveTarget> = emptyList(),
+    val frozenWithDefaultDays: Boolean = false,
+    val canChangeFrozenDate: Boolean = false,
 ) {
     /**
-     * The expiry date, when the screen shows it below a good-until date that is a different date: the good-until date
-     * comes from the opened date, and the batch has an expiry date. The person then sees why the date moved. It is null
-     * when the good-until date is the expiry date.
+     * The expiry date, when the screen shows it below a good-until date that is a different date. The person then
+     * sees why the date moved. For a good-until date from the opened date, it is the expiry date of the batch. For a
+     * good-until date from the frozen date or from the thawed date, it is only a printed date: the date of the
+     * package stays on the screen, and an old estimate for the fridge does not. It is null in each other case.
      */
     val expiryBelowGoodUntil: ExpiryDate?
-        get() = expiry?.takeIf { goodUntil?.source == GoodUntilSource.OPENED }
+        get() = expiry?.takeIf {
+            when (goodUntil?.source) {
+                GoodUntilSource.OPENED -> true
+                GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> it.source == ExpirySource.PRINTED
+                else -> false
+            }
+        }
 
     /**
      * True when the batch is opened, and the table of foods has no opened days for its food in the storage kind of its
@@ -79,6 +108,9 @@ data class BatchLine(
 /** An action below the reason for no later-date offer. Each one is an action that the menu of the batch has also. */
 enum class NoOfferAction { EDIT, THROWN_AWAY }
 
+/** A storage area that "Move to freezer" or "Move to fridge" can move a batch to. */
+data class MoveTarget(val areaId: String, val name: String)
+
 /**
  * A before-date tip on the screen of a food (rule 10 of the shared specification).
  *
@@ -112,6 +144,12 @@ data class FoodDetail(
             val product = inventory.products.firstOrNull { it.id == productId } ?: return null
             val areas = inventory.storageAreas.associateBy { it.id }
             val dates = inventory.goodUntilDates(foods)
+            // Fridge and Freezer are first, and then the storage areas of the person by name.
+            val targets = inventory.storageAreas.sortedWith(
+                compareBy<StorageArea> { !it.fixed }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id },
+            )
+            val freezers = targets.filter { it.kind == StorageKind.FREEZER }.map { MoveTarget(it.id, it.name) }
+            val fridges = targets.filter { it.kind == StorageKind.FRIDGE }.map { MoveTarget(it.id, it.name) }
             // A batch is on a screen only with its storage area, as on My Fridge.
             val batches = UseFirst.order(inventory.batches.filter { it.productId == productId && it.storageAreaId in areas }, dates::of)
             val shown = batches.flatMap { batch -> tips.of(product, batch, areas.getValue(batch.storageAreaId).kind, today, foods) }.toSet()
@@ -121,6 +159,8 @@ data class FoodDetail(
                     val area = areas.getValue(batch.storageAreaId)
                     val goodUntil = dates.of(batch)
                     val daysLeft = Freshness.daysLeft(today, goodUntil?.date)
+                    val offer = LaterDateOffer.of(product, batch, area.kind, today, foods)
+                    val frozenOrChosen = goodUntil?.source == GoodUntilSource.FROZEN || goodUntil?.source == GoodUntilSource.CHOSEN
                     BatchLine(
                         id = batch.id,
                         quantity = batch.quantity,
@@ -132,7 +172,13 @@ data class FoodDetail(
                         freshness = Freshness.of(daysLeft),
                         openedDate = batch.openedDate,
                         openedDays = dates.openedDays(batch),
-                        offer = LaterDateOffer.of(product, batch, area.kind, today, foods),
+                        offer = offer,
+                        frozenDate = batch.frozenDate,
+                        thawedDate = batch.thawedDate,
+                        freezeTargets = freezers.takeIf { FreezeCheck.of(product, batch, area.kind, today, foods).isPermitted }.orEmpty(),
+                        thawTargets = fridges.takeIf { area.kind == StorageKind.FREEZER }.orEmpty(),
+                        frozenWithDefaultDays = goodUntil?.source == GoodUntilSource.FROZEN && dates.freezerDays(batch) == null,
+                        canChangeFrozenDate = area.kind == StorageKind.FREEZER && frozenOrChosen && !offer.isOffered,
                     )
                 },
                 total = batches.sumOf { it.quantity },

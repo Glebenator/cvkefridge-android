@@ -18,6 +18,7 @@ import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.GoodUntil
 import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.NoFreezeReason
 import com.cvke.fridge.core.NoOfferReason
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
@@ -63,7 +64,8 @@ fun quantityText(quantity: Long, unit: MeasureUnit?): String {
  * "Expires today", "Expires tomorrow", "Expires in 5d", or "No expiry". A date that is an estimate ends with
  * ", estimated". A date that comes from the opened date of the batch is an estimate also (rule 5.2 of the shared
  * specification), and it ends with ", estimated after opening": the person then knows why the date is not the date of
- * the package.
+ * the package. For the same reason, a date from the frozen date ends with ", estimated for the freezer", and a date
+ * from the thawed date ends with ", estimated after thawing".
  */
 @Composable
 fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?): String {
@@ -77,6 +79,8 @@ fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?): String {
     }
     return when {
         goodUntil.source == GoodUntilSource.OPENED -> stringResource(R.string.expiry_estimated_opened, text)
+        goodUntil.source == GoodUntilSource.FROZEN -> stringResource(R.string.expiry_estimated_frozen, text)
+        goodUntil.source == GoodUntilSource.THAWED -> stringResource(R.string.expiry_estimated_thawed, text)
         goodUntil.source.isEstimate -> stringResource(R.string.expiry_estimated, text)
         else -> text
     }
@@ -116,6 +120,31 @@ fun NoOfferReason.message(): Int? = when (this) {
     NoOfferReason.USE_BY_DATE -> R.string.later_date_none_use_by
     NoOfferReason.STRICT_FOOD -> R.string.later_date_none_strict
     NoOfferReason.OPENED -> R.string.later_date_none_opened
+    NoOfferReason.FROZEN -> R.string.later_date_none_frozen
+    NoOfferReason.THAWED -> R.string.later_date_none_thawed
+}
+
+/**
+ * The date line of a batch on the screen of a food, for a good-until date that is not the expiry date: "Estimated date
+ * after opening", "Estimated date in the freezer", or "Estimated date after thawing", each with the date. Each of them
+ * is an estimate (rule 5.2 of the shared specification).
+ */
+@Composable
+fun goodUntilDateLine(goodUntil: GoodUntil): String = stringResource(
+    when (goodUntil.source) {
+        GoodUntilSource.FROZEN -> R.string.batch_frozen_estimated_date
+        GoodUntilSource.THAWED -> R.string.batch_thawed_estimated_date
+        else -> R.string.batch_opened_estimated_date
+    },
+    dateText(goodUntil.date),
+)
+
+/** Why the edit form cannot move a batch to a freezer (rule 11 of the shared specification). */
+@StringRes
+fun NoFreezeReason.message(): Int = when (this) {
+    NoFreezeReason.IN_FREEZER -> R.string.edit_freeze_in_freezer
+    NoFreezeReason.THAWED -> R.string.edit_freeze_thawed
+    NoFreezeReason.AFTER_DATE -> R.string.edit_freeze_after_date
 }
 
 /** The status colour of a freshness, for text on a surface. Always show it with text. */
