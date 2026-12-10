@@ -98,7 +98,8 @@ object PrintedDates {
      * `03/04/26` in the order of the locale.
      */
     fun read(lines: List<String>, today: CalendarDate, order: DateOrder): List<DateCandidate> {
-        val found = lines.map { findDates(it, today, order) }
+        val normalizedLines = lines.map(::normalizeOcrDigits)
+        val found = normalizedLines.map { findDates(it, today, order) }
         val limit = checkNotNull(today.plusDays(-LONG_AGO_DAYS))
         val candidates = mutableListOf<DateCandidate>()
         found.forEachIndexed { index, dates ->
@@ -109,8 +110,14 @@ object PrintedDates {
                 val afterEnd = dates.getOrNull(position + 1)?.range?.first ?: line.length
                 val before = folded.substring(beforeStart, date.range.first)
                 val after = folded.substring(date.range.last + 1, afterEnd)
-                val above = lines.getOrNull(index - 1)?.takeIf { found[index - 1].isEmpty() }
-                val below = lines.getOrNull(index + 1)?.takeIf { found[index + 1].isEmpty() }
+                val above = ((index - 1) downTo 0)
+                    .firstOrNull { lines[it].any(Char::isLetterOrDigit) }
+                    ?.takeIf { found[it].isEmpty() }
+                    ?.let(lines::get)
+                val below = ((index + 1) until lines.size)
+                    .firstOrNull { lines[it].any(Char::isLetterOrDigit) }
+                    ?.takeIf { found[it].isEmpty() }
+                    ?.let(lines::get)
                 // The label words as they were read: the folded text has one character for each read character.
                 val label = nearestLabel(before, fromEnd = true, lots = true)?.let { it.first to line.substring(beforeStart, date.range.first).substring(it.second) }
                     ?: nearestLabel(after, fromEnd = false)?.let { it.first to line.substring(date.range.last + 1, afterEnd).substring(it.second) }
@@ -135,7 +142,7 @@ object PrintedDates {
                 }
             }
         }
-        return candidates.distinctBy { it.date }.sortedBy { if (it.kind == DateKind.UNKNOWN) 1 else 0 }
+        return candidates.sortedBy { if (it.kind == DateKind.UNKNOWN) 1 else 0 }.distinctBy { it.date }
     }
 
     /** One date of a text. */
@@ -165,20 +172,35 @@ object PrintedDates {
             val (name, day, year) = match.destructured
             add(dayDate(match.range, year, MONTHS.getValue(name), day.toInt(), today))
         }
-        // The Canadian month codes are in capital letters, so this form reads the text as it is. It comes after the
-        // forms above, because a code is also a word: "JUSQU'AU 12 03 2027" has "AU 12".
-        for (match in CANADIAN.findAll(line)) {
+        for (match in YEAR_MONTH_NAME_DAY.findAll(folded)) {
+            val (year, name, day) = match.destructured
+            add(dayDate(match.range, year, MONTHS.getValue(name), day.toInt(), today))
+        }
+        // The Canadian month codes are in capital letters (or Title Case when OCR drops case on a dated line). This
+        // form comes after the month-name forms above, because a code is also a word: "JUSQU'AU 12 03 2027" has "AU 12".
+        for (match in CANADIAN_WITH_YEAR.findAll(line)) {
             val (year, code, day) = match.destructured
-            add(dayDate(match.range, year.ifEmpty { null }, CANADIAN_CODES.indexOf(code) + 1, day.toInt(), today))
+            add(dayDate(match.range, year, CANADIAN_CODES.indexOf(code.uppercase()) + 1, day.toInt(), today))
+        }
+        for (match in CANADIAN_NO_YEAR.findAll(line)) {
+            val (code, day) = match.destructured
+            add(dayDate(match.range, null, CANADIAN_CODES.indexOf(code) + 1, day.toInt(), today))
         }
         for (match in MONTH_NAME_YEAR.findAll(folded)) {
-            val (name, number) = match.destructured
+            val (name, number, ordinal) = match.destructured
+            if (ordinal.isNotEmpty() && number.length == 4) continue
             val month = MONTHS.getValue(name)
-            val asMonth = monthEnd(fullYear(number), month, today)?.let { Value(it, monthOnly = true) }
-            // "MAR 27" can be March 2027 or 27 March. Both are candidates, and the date needs a label word.
-            val asDay = if (number.length == 2) dayDate(match.range, null, month, number.toInt(), today) else null
+            val dayOnly = ordinal.isNotEmpty() || number.length == 1
+            val asDay = if (number.length <= 2) dayDate(match.range, null, month, number.toInt(), today) else null
+            // When two digits can be a day ("BEST BY NOV 18"), a past two-digit year more than a year ago (2018) is
+            // not a plausible month-only expiry date and would only add a spurious candidate.
+            val asMonth = if (dayOnly || (number.length == 2 && asDay != null && fullYear(number) < today.year - 1)) {
+                null
+            } else {
+                monthEnd(fullYear(number), month, today)?.let { Value(it, monthOnly = true) }
+            }
             val values = listOfNotNull(asMonth) + asDay?.values.orEmpty()
-            add(FoundDate(match.range, values.distinctBy { it.date }, needsLabel = asDay != null))
+            add(FoundDate(match.range, values.distinctBy { it.date }, needsLabel = dayOnly || asDay != null))
         }
         for (match in MONTH_YEAR.findAll(folded)) {
             val (month, separator, year) = match.destructured
@@ -275,6 +297,31 @@ object PrintedDates {
         }
     }
 
+    /**
+     * Fixes common dot-matrix OCR digit confusions (`O` -> `0`, `I`/`l` -> `1`) only when the character sits inside a
+     * numeric token (adjacent to a digit and not touching any letter), keeping the exact string length so indices stay
+     * aligned with the raw read text.
+     */
+    internal fun normalizeOcrDigits(text: String): String = buildString(text.length) {
+        for (i in text.indices) {
+            val ch = text[i]
+            val prev = text.getOrNull(i - 1)
+            val next = text.getOrNull(i + 1)
+            val touchesLetter = (prev != null && prev.isLetter()) || (next != null && next.isLetter())
+            val replacement = if (touchesLetter) {
+                ch
+            } else {
+                when (ch) {
+                    'O' -> if (prev?.isDigit() == true || next?.isDigit() == true) '0' else ch
+                    'I' -> if (prev?.isDigit() == true || next?.isDigit() == true) '1' else ch
+                    'l' -> if (next?.isDigit() == true) '1' else ch
+                    else -> ch
+                }
+            }
+            append(replacement)
+        }
+    }
+
     private val ACCENTS: Map<Char, Char> = buildMap {
         "àáâãäåā".forEach { put(it, 'a') }
         "çć".forEach { put(it, 'c') }
@@ -310,11 +357,22 @@ object PrintedDates {
 
     private val CANADIAN_CODES = listOf("JA", "FE", "MR", "AL", "MA", "JN", "JL", "AU", "SE", "OC", "NO", "DE")
 
+    private val CANADIAN_CODES_WITH_YEAR = CANADIAN_CODES.joinToString("|") { code ->
+        "${code[0]}[${code[1]}${code[1].lowercaseChar()}]"
+    }
+
     /** The end of a number that is not part of a longer number, a time, or a decimal number. */
     private const val NUMBER_END = "(?![\\d:]|[.,]\\d)"
 
-    /** "27 JA 30", "2027 JA 30", "27JA30", or "JA 30": the year, the month code, and the day. */
-    private val CANADIAN = Regex("(?<![\\p{L}\\d])(?:(\\d{4}|\\d{2})\\s?)?(${CANADIAN_CODES.joinToString("|")})\\s?(\\d{1,2})$NUMBER_END")
+    /** "27 JA 30", "2027 JA 10", "2027  JA  10", "2027-JA-10", "2027 Ja 10", "27JA30": year, CFIA month code, day. */
+    private val CANADIAN_WITH_YEAR = Regex(
+        "(?<![\\p{L}\\d])(\\d{4}|\\d{2})[\\s./:-]*($CANADIAN_CODES_WITH_YEAR)(?![\\p{L}])[\\s./-]*(\\d{1,2})$NUMBER_END",
+    )
+
+    /** "JA 30" or "JA30": CFIA month code and day with no year (uppercase only, needs a label word). */
+    private val CANADIAN_NO_YEAR = Regex(
+        "(?<![\\p{L}\\d])(${CANADIAN_CODES.joinToString("|")})(?![\\p{L}])[\\s./-]*(\\d{1,2})$NUMBER_END",
+    )
 
     /** Three numbers: "12.03.2027", "03/04/26", "2027-03-12", "12 03 2027", "12. 03. 2027". */
     private val NUMBERS = Regex("(?<![\\d.:,])(\\d{1,4})(\\s?[./-]\\s?|\\s)(\\d{1,2})(\\s?[./-]\\s?|\\s)(\\d{1,4})$NUMBER_END")
@@ -327,8 +385,13 @@ object PrintedDates {
     /** "MAR 12 2027", "March 12, 2027". */
     private val MONTH_NAME_DAY_YEAR = Regex("(?<![a-z])($MONTH_NAME)\\.?[\\s/-]*(\\d{1,2})(?:st|nd|rd|th)?[\\s,./-]+(\\d{4}|\\d{2})$NUMBER_END")
 
-    /** "MAR 2027", "mars 2027", "marzo de 2027", "MAR 27". */
-    private val MONTH_NAME_YEAR = Regex("(?<![a-z])($MONTH_NAME)\\.?[\\s./,-]*(?:de\\s+)?(\\d{4}|\\d{2})$NUMBER_END")
+    /** "2027 JAN 10", "2027-MAR-12", "2027/OCT/05". */
+    private val YEAR_MONTH_NAME_DAY = Regex(
+        "(?<![\\d.,])(\\d{4})[\\s./-]*($MONTH_NAME)\\.?(?![a-z])[\\s./,-]*(\\d{1,2})(?:st|nd|rd|th)?$NUMBER_END",
+    )
+
+    /** "MAR 2027", "mars 2027", "marzo de 2027", "MAR 27", "NOV 5", "NOV 5th". */
+    private val MONTH_NAME_YEAR = Regex("(?<![a-z])($MONTH_NAME)\\.?[\\s./,-]*(?:de\\s+)?(\\d{4}|\\d{1,2})(st|nd|rd|th)?$NUMBER_END")
 
     /** "03/2027", "03.27", "03-2027", "END 03 2027". A space needs a year of four digits. */
     private val MONTH_YEAR = Regex("(?<![\\d.:,/-])(\\d{1,2})(\\s?[./-]\\s?|\\s(?=\\d{4}))(\\d{4}|\\d{2})(?![\\d:]|[.,/-]\\d)")
@@ -344,8 +407,8 @@ object PrintedDates {
         fun add(meaning: Meaning, vararg phrases: String) = phrases.forEach { add(it to meaning) }
         add(
             Meaning.Expiry(DateKind.BEST_BEFORE),
-            "best before end", "best before", "best by", "best if used by", "bbe", "bb",
-            "meilleur avant", "consommer de preference avant", "de preference avant", "ddm",
+            "best before end", "best before", "bestbefore", "best by", "bestby", "best if used by", "bbe", "bb",
+            "meilleur avant", "meilleuravant", "consommer de preference avant", "de preference avant", "ddm",
             "mindestens haltbar bis", "haltbar bis", "mhd",
             "ten minste houdbaar tot", "minstens houdbaar tot", "houdbaar tot", "tht",
             "consumir preferentemente antes", "consumir preferentemente",
@@ -353,7 +416,7 @@ object PrintedDates {
         )
         add(
             Meaning.Expiry(DateKind.USE_BY),
-            "use by", "consommer jusqu", "employez avant", "dlc",
+            "use by", "useby", "consommer jusqu", "employez avant", "dlc",
             "zu verbrauchen bis", "verbrauchen bis",
             "te gebruiken tot", "tgt",
             "fecha de caducidad", "caducidad", "da consumarsi entro", "consumarsi entro",

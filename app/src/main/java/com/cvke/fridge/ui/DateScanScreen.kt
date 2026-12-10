@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -53,27 +54,36 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cvke.fridge.DateScanDebugButton
+import com.cvke.fridge.DateScanDebugOverlay
+import com.cvke.fridge.DateScanDebugPanel
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.inventory.DateCandidate
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.DateOrder
 import com.cvke.fridge.inventory.PrintedDates
 import com.cvke.fridge.inventory.ScannedDate
+import com.cvke.fridge.logDateScanDebug
+import com.cvke.fridge.scan.DateFrameReader
+import com.cvke.fridge.scan.DateFrameResult
+import com.cvke.fridge.scan.DateScanDebouncer
+import com.cvke.fridge.scan.DateScanDebugFrame
 import com.cvke.fridge.scan.ScanCamera
-import com.cvke.fridge.scan.ScanDebouncer
 import com.cvke.fridge.scan.ScanRead
-import com.cvke.fridge.scan.TextFrameReader
 import com.cvke.fridge.scan.deviceToday
 import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Size as PixelSize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -104,41 +114,78 @@ fun DateScanScreen(
     val (access, requestCamera) = rememberCameraAccess()
     var result by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
     var entering by rememberSaveable { mutableStateOf(false) }
+    var editingInitial by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingDateType by rememberSaveable { mutableStateOf<String?>(null) }
     // The dates of the last result. When the camera reads again, it ignores them for a short time.
-    var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastResult by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
     val reading = result == null && !entering
     val locale = LocalConfiguration.current.locales[0]
-    val order = remember(locale) { dateOrder(locale) }
+    val order by rememberUpdatedState(remember(locale) { dateOrder(locale) })
+    var debugEnabled by rememberSaveable { mutableStateOf(false) }
+    var debugFrozen by rememberSaveable { mutableStateOf(false) }
+    var debugFrame by remember { mutableStateOf<DateScanDebugFrame?>(null) }
+    var debugPending by remember { mutableStateOf<List<Pair<CalendarDate, Int>>>(emptyList()) }
+    // Read both debug flags in DateScanScreen's own scope so toggling Debug or Freeze always recomposes SideEffect.
+    val shouldCaptureDebug = debugEnabled && !debugFrozen
+    val captureDebug = remember { AtomicBoolean(shouldCaptureDebug) }
+
+    fun openPicker(initial: CalendarDate?, dateType: DateType?) {
+        editingInitial = initial?.text
+        editingDateType = dateType?.name
+        entering = true
+    }
 
     val haptics = LocalHapticFeedback.current
-    val debouncer = remember { ScanDebouncer(windowMillis = 2_000) }
-    LaunchedEffect(reading) { if (reading) debouncer.ignore(lastKey, SystemClock.elapsedRealtime()) }
-    val onLines by rememberUpdatedState { lines: List<String> ->
+    val debouncer = remember { DateScanDebouncer(windowMillis = 2_000) }
+    LaunchedEffect(reading) { if (reading) debouncer.ignore(lastResult, SystemClock.elapsedRealtime()) }
+    val onCandidates by rememberUpdatedState { found: List<DateCandidate> ->
         if (reading) {
-            val found = PrintedDates.read(lines, deviceToday(), order)
-            val key = found.joinToString(" ") { it.date.text }
-            if (found.isNotEmpty() && debouncer.read(key, SystemClock.elapsedRealtime()) != null) {
+            val now = SystemClock.elapsedRealtime()
+            val confirmed = debouncer.read(found, now)
+            if (shouldCaptureDebug) {
+                debugPending = debouncer.pendingCounts(now)
+            }
+            if (confirmed != null) {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                lastKey = key
-                result = found
+                lastResult = confirmed
+                result = confirmed
             }
         }
     }
-    val camera = remember { ScanCamera(TextFrameReader(), TEXT_PICTURE) { onLines(it) } }
+    val onFrame by rememberUpdatedState { frame: DateFrameResult ->
+        val debug = frame.debug
+        if (shouldCaptureDebug && debug != null) {
+            debugFrame = debug
+        }
+        onCandidates(frame.candidates)
+    }
+    val camera = remember {
+        ScanCamera(DateFrameReader(order = { order }, captureDebug = { captureDebug.get() }), TEXT_PICTURE) { onFrame(it) }
+    }
     DisposableEffect(camera) { onDispose { camera.close() } }
-    SideEffect { camera.isPaused = !reading }
+    SideEffect {
+        camera.isPaused = !reading
+        captureDebug.set(shouldCaptureDebug)
+    }
     LaunchedEffect(readsWithoutCamera) {
-        readsWithoutCamera.collect { read -> if (read is ScanRead.Lines) onLines(read.lines) }
+        readsWithoutCamera.collect { read ->
+            if (read is ScanRead.Lines) onCandidates(PrintedDates.read(read.lines, deviceToday(), order))
+        }
     }
     val torchAvailable by camera.hasTorch.collectAsStateWithLifecycle()
     val torchOn by camera.torchOn.collectAsStateWithLifecycle()
+    val zoomRatio by camera.zoomRatio.collectAsStateWithLifecycle()
+    val maxZoomRatio by camera.maxZoomRatio.collectAsStateWithLifecycle()
+    LaunchedEffect(debugFrame) {
+        debugFrame?.let { logDateScanDebug(it, zoomRatio, debugPending, debouncer.requiredConfirmations) }
+    }
 
     if (entering) {
         DateDialog(
-            initial = null,
+            initial = editingInitial?.let(CalendarDate::parse),
             onConfirm = {
                 entering = false
-                onUse(ScannedDate(it, dateType = null))
+                onUse(ScannedDate(it, dateType = editingDateType?.let(DateType::valueOf)))
             },
             onDismiss = { entering = false },
         )
@@ -150,13 +197,35 @@ fun DateScanScreen(
         snackbar = null,
         tag = "date_scan_screen",
         close = true,
-        actions = { if (access == CameraAccess.GRANTED && torchAvailable) TorchButton(camera, torchOn) },
+        actions = {
+            if (access == CameraAccess.GRANTED) {
+                DateScanDebugButton(
+                    enabled = debugEnabled,
+                    onToggle = {
+                        debugEnabled = !debugEnabled
+                        if (!debugEnabled) {
+                            debugFrozen = false
+                            debugFrame = null
+                            debugPending = emptyList()
+                        }
+                    },
+                )
+            }
+            if (access == CameraAccess.GRANTED && maxZoomRatio >= 2f) ZoomButton(camera, zoomRatio)
+            if (access == CameraAccess.GRANTED && torchAvailable) TorchButton(camera, torchOn)
+        },
     ) { padding ->
         ScannerLayout(
             padding = padding,
             cameraArea = {
                 if (access == CameraAccess.GRANTED) {
-                    CameraView(camera, reading, DATE_TEXTS, windowHeightRatio = 0.3f)
+                    CameraView(
+                        camera = camera,
+                        reading = reading,
+                        texts = DATE_TEXTS,
+                        windowHeightRatio = 0.3f,
+                        overlay = { DateScanDebugOverlay(debugEnabled, debugFrame, Modifier.fillMaxSize()) },
+                    )
                 } else {
                     AccessMessage(access, requestCamera, DATE_TEXTS)
                 }
@@ -173,14 +242,50 @@ fun DateScanScreen(
                     ) {
                         val candidates = result
                         if (candidates == null) {
-                            DateScanIdle(onEnter = { entering = true })
+                            DateScanDebugPanel(
+                                enabled = debugEnabled,
+                                frozen = debugFrozen,
+                                frame = debugFrame,
+                                zoomRatio = zoomRatio,
+                                pending = debugPending,
+                                requiredConfirmations = debouncer.requiredConfirmations,
+                                onToggleFreeze = { debugFrozen = !debugFrozen },
+                            )
+                            DateScanIdle(onEnter = { openPicker(initial = null, dateType = null) })
                         } else {
-                            DateResult(candidates, onUse = onUse, onScanAgain = { result = null })
+                            DateResult(
+                                candidates = candidates,
+                                onUse = onUse,
+                                onEdit = { initial, dateType -> openPicker(initial, dateType) },
+                                onScanAgain = { result = null },
+                            )
+                            DateScanDebugPanel(
+                                enabled = debugEnabled,
+                                frozen = debugFrozen,
+                                frame = debugFrame,
+                                zoomRatio = zoomRatio,
+                                pending = debugPending,
+                                requiredConfirmations = debouncer.requiredConfirmations,
+                                onToggleFreeze = { debugFrozen = !debugFrozen },
+                            )
                         }
                     }
                 }
             },
         )
+    }
+}
+
+/** Toggles between 1x and 2x zoom so small printed dates can focus cleanly. */
+@Composable
+private fun ZoomButton(camera: ScanCamera<*>, zoomRatio: Float) {
+    val zoomed = zoomRatio >= 1.5f
+    val description = stringResource(if (zoomed) R.string.zoom_reset else R.string.zoom_in)
+    TextButton(
+        onClick = { camera.setZoom(if (zoomed) 1f else 2f) },
+        modifier = Modifier.semantics { contentDescription = description }.testTag("zoom"),
+    ) {
+        Text(stringResource(if (zoomed) R.string.zoom_2x else R.string.zoom_1x))
     }
 }
 
@@ -209,7 +314,12 @@ private fun DateScanIdle(onEnter: () -> Unit) {
  * an item of a list, and a tap on an item uses that date. Screen readers hear the question when it comes.
  */
 @Composable
-private fun DateResult(candidates: List<DateCandidate>, onUse: (ScannedDate) -> Unit, onScanAgain: () -> Unit) {
+private fun DateResult(
+    candidates: List<DateCandidate>,
+    onUse: (ScannedDate) -> Unit,
+    onEdit: (CalendarDate?, DateType?) -> Unit,
+    onScanAgain: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val one = candidates.size == 1
     Column(
@@ -237,8 +347,15 @@ private fun DateResult(candidates: List<DateCandidate>, onUse: (ScannedDate) -> 
         TextButton(onScanAgain, Modifier.testTag("date_scan_again")) { Text(stringResource(R.string.action_scan_again)) }
         if (one) {
             val candidate = candidates.single()
+            OutlinedButton({ onEdit(candidate.date, candidate.kind.dateType) }, Modifier.testTag("date_edit")) {
+                Text(stringResource(R.string.action_edit))
+            }
             Button({ onUse(ScannedDate(candidate.date, candidate.kind.dateType)) }, Modifier.testTag("date_use")) {
                 Text(stringResource(R.string.action_use_date))
+            }
+        } else {
+            OutlinedButton({ onEdit(candidates.firstOrNull()?.date, null) }, Modifier.testTag("date_enter")) {
+                Text(stringResource(R.string.action_enter_date))
             }
         }
     }

@@ -3,4 +3,15 @@
     <string name="app_name">CVKE Fridge Debug</string>
     <!-- The button on the settings screen that shows the reminder of today now. -->
     <string name="debug_send_test_reminder" translatable="false">Send a test reminder</string>
+    <!-- Date scanner debug inspector (debug builds only). -->
+    <string name="debug_ocr_off" translatable="false">Debug</string>
+    <string name="debug_ocr_on" translatable="false">Debug ●</string>
+    <string name="debug_ocr_toggle_description" translatable="false">Toggle OCR debug overlay</string>
+    <string name="debug_ocr_title" translatable="false">OCR debug</string>
+    <string name="debug_ocr_freeze" translatable="false">Freeze</string>
+    <string name="debug_ocr_resume" translatable="false">Resume</string>
+    <string name="debug_ocr_copy" translatable="false">Copy</string>
+    <string name="debug_ocr_copied" translatable="false">Copied</string>
+    <string name="debug_ocr_waiting" translatable="false">Waiting for camera frames…</string>
+    <string name="debug_ocr_enhanced_preview" translatable="false">Preprocessed dot-matrix scan band</string>
 </resources>

@@ -92,6 +92,18 @@ class PrintedDatesTest {
     fun aMonthNameWithTwoDigitsCanBeTheYearOrTheDay() {
         assertEquals(listOf("2027-03-31", "2027-03-27"), dates("BEST BY MAR 27"))
         assertEquals(emptyList<String>(), dates("MAR 27"))
+        // A single-digit day or an ordinal without a year needs a label and gives that day in the nearest year.
+        val singleDigit = read("BEST BY NOV 5").single()
+        assertEquals("2026-11-05", singleDigit.date.text)
+        assertTrue(singleDigit.yearAssumed)
+        assertFalse(singleDigit.monthOnly)
+        assertEquals(listOf("2026-11-05"), dates("BEST BY NOV 5th"))
+        assertEquals(emptyList<String>(), dates("NOV 5"))
+        // Two digits that would be a year long ago ("18" -> 2018) are only treated as the day when valid as a day.
+        val dayNotOldYear = read("BEST BY NOV 18").single()
+        assertEquals("2026-11-18", dayNotOldYear.date.text)
+        assertTrue(dayNotOldYear.yearAssumed)
+        assertFalse(dayNotOldYear.monthOnly)
     }
 
     @Test
@@ -112,6 +124,40 @@ class PrintedDatesTest {
         // The French words after the date of a packaging date.
         assertEquals(emptyList<String>(), dates("Packaged on", "26 NO 10", "Empaqueté le"))
         assertEquals(emptyList<String>(), dates("26 NO 10 EMPAQUETÉ LE"))
+    }
+
+    @Test
+    fun dotMatrixOcrQuirksCanadianSpacingCaseDigitConfusionsAndYearMonthNameDay() {
+        // Real Canadian yellow bottle format with bilingual label, timestamp/lot line below, extra spaces or separators.
+        val bottle = read("BEST BEFORE/MEILLEUR AVANT", "2027  JA  10", "23:46/22 A173204E").single()
+        assertEquals("2027-01-10", bottle.date.text)
+        assertEquals(DateKind.BEST_BEFORE, bottle.kind)
+
+        // Punctuation/mixed case from dot-matrix OCR on Canadian dates with a year.
+        assertEquals(listOf("2027-01-10"), dates("2027: JA 10"))
+        assertEquals(listOf("2027-01-10"), dates("2027-JA-10"))
+        assertEquals(listOf("2027-01-10"), dates("2027 Ja 10"))
+        // Lowercase Spanish/French prepositions with numbers do not false-match Canadian codes.
+        assertEquals(emptyList<String>(), dates("20 al 30"))
+        assertEquals(emptyList<String>(), dates("25 de 10"))
+
+        // OCR digit lookalikes (O -> 0, I/l -> 1) inside numeric tokens, while leaving words & units untouched.
+        val confused = read("BESTBEFORE/MEILLEUR", "•", "2O27 JA 1O").single()
+        assertEquals("2027-01-10", confused.date.text)
+        assertEquals(DateKind.BEST_BEFORE, confused.kind)
+        assertEquals("2O27 JA 1O", confused.text)
+        assertEquals(listOf("2027-01-10"), dates("2027 JA I0"))
+        assertEquals(listOf("2027-01-10"), dates("2027 JA l0"))
+        assertEquals(listOf("2027-04-03", "2027-03-04"), dates("O3/O4/27"))
+        assertEquals(listOf("2027-11-05"), dates("27NO05"))
+        assertEquals(listOf("2027-10-05"), dates("27OC05"))
+        assertEquals(emptyList<String>(), dates("10oz"))
+
+        // Four-digit year followed by month name and day (YYYY MMM DD).
+        val isoMonthName = read("BEST BEFORE 2028 JAN 10").single()
+        assertEquals("2028-01-10", isoMonthName.date.text)
+        assertFalse(isoMonthName.yearAssumed)
+        assertEquals(listOf("2027-03-12"), dates("2027-MAR-12"))
     }
 
     @Test
@@ -190,6 +236,11 @@ class PrintedDatesTest {
         assertEquals(listOf("2027-03-13"), dates("13.03.2027", "13/03/2027"))
         val candidate = read("Best before:", "13.03.2027").single()
         assertEquals(DateKind.BEST_BEFORE to "13.03.2027", candidate.kind to candidate.text)
+        // Issue #8: when the same date appears unlabeled first and labeled second, the labeled candidate stays.
+        val labeled = read("2026-11-18", "", "Use by 2026-11-18").single()
+        assertEquals("2026-11-18", labeled.date.text)
+        assertEquals(DateKind.USE_BY, labeled.kind)
+        assertEquals("Use by", labeled.labelWords)
     }
 
     private companion object {

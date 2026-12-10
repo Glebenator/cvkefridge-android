@@ -17,6 +17,7 @@ import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -378,7 +379,13 @@ internal fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
  * @param windowHeightRatio The height of the scan window for its width: a barcode is higher than a line of text.
  */
 @Composable
-internal fun CameraView(camera: ScanCamera<*>, reading: Boolean, texts: CameraTexts, windowHeightRatio: Float) {
+internal fun CameraView(
+    camera: ScanCamera<*>,
+    reading: Boolean,
+    texts: CameraTexts,
+    windowHeightRatio: Float,
+    overlay: @Composable BoxScope.() -> Unit = {},
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(camera, owner) { camera.run(context.applicationContext, owner) }
@@ -405,16 +412,24 @@ internal fun CameraView(camera: ScanCamera<*>, reading: Boolean, texts: CameraTe
             val transformer = remember { MutableCoordinateTransformer() }
             CameraXViewfinder(
                 surfaceRequest = surface,
-                modifier = Modifier.fillMaxSize().pointerInput(camera, transformer) {
-                    detectTapGestures { tap ->
-                        val point = with(transformer) { tap.transform() }
-                        camera.focus(point.x, point.y)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(camera, transformer) {
+                        detectTapGestures { tap ->
+                            val point = with(transformer) { tap.transform() }
+                            camera.focus(point.x, point.y)
+                        }
                     }
-                },
+                    .pointerInput(camera) {
+                        detectTransformGestures { _, _, zoom, _ ->
+                            if (zoom != 1f) camera.zoomBy(zoom)
+                        }
+                    },
                 coordinateTransformer = transformer,
             )
         }
         ScanWindow(windowHeightRatio)
+        overlay()
         // While the reader does not read (a lookup, or a date to confirm), the hint has nothing to say.
         if (reading) Surface(
             Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 480.dp),

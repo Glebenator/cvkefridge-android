@@ -553,6 +553,10 @@
     <string name="scan_camera_description">Camera picture. Point the camera at a barcode.</string>
     <string name="torch_on">Turn on the light</string>
     <string name="torch_off">Turn off the light</string>
+    <string name="zoom_1x">1x</string>
+    <string name="zoom_2x">2x</string>
+    <string name="zoom_in">Zoom in to 2x</string>
+    <string name="zoom_reset">Reset zoom to 1x</string>
     <string name="action_type_barcode">Type the barcode</string>
 
     <!-- The camera permission. The explanation comes before Android asks. -->

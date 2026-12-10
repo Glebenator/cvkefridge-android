@@ -1,6 +1,10 @@
 package com.cvke.fridge.scan
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.media.Image
+import android.os.SystemClock
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -11,6 +15,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.ZoomState
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -18,9 +23,13 @@ import androidx.camera.lifecycle.awaitInstance
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.inventory.DateCandidate
+import com.cvke.fridge.inventory.DateOrder
+import com.cvke.fridge.inventory.PrintedDates
 import com.cvke.fridge.lookup.Barcodes
 import com.cvke.fridge.lookup.ScannedCode
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -35,8 +44,11 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,8 +72,8 @@ enum class CameraStatus {
  * models work with no connection and with no Google Play services.
  */
 interface FrameReader<T> {
-    /** Reads the [image]. The task runs on the threads of ML Kit. */
-    fun read(image: InputImage): Task<T>
+    /** Reads the camera [image] with the clockwise [rotationDegrees] needed to make it upright. */
+    fun read(image: Image, rotationDegrees: Int): Task<T>
 
     /** Stops the reader. */
     fun close()
@@ -108,6 +120,17 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
     private val _torchOn = MutableStateFlow(false)
     val torchOn: StateFlow<Boolean> = _torchOn.asStateFlow()
 
+    private val _zoomRatio = MutableStateFlow(1f)
+
+    /** The current camera zoom ratio, starting at 1x. */
+    val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
+
+    private val _maxZoomRatio = MutableStateFlow(1f)
+
+    /** The largest zoom ratio the camera supports. */
+    val maxZoomRatio: StateFlow<Float> = _maxZoomRatio.asStateFlow()
+
+    private var minZoomRatio = 1f
     private var camera: Camera? = null
     private var meteringPoints: SurfaceOrientedMeteringPointFactory? = null
 
@@ -155,15 +178,25 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
                 else -> CameraStatus.STARTING
             }
         }
+        val zoomObserver = Observer<ZoomState> { state ->
+            minZoomRatio = state.minZoomRatio
+            _maxZoomRatio.value = state.maxZoomRatio
+            _zoomRatio.value = state.zoomRatio
+        }
         bound.cameraInfo.cameraState.observe(owner, observer)
+        bound.cameraInfo.zoomState.observe(owner, zoomObserver)
         try {
             awaitCancellation()
         } finally {
             bound.cameraInfo.cameraState.removeObserver(observer)
+            bound.cameraInfo.zoomState.removeObserver(zoomObserver)
             provider.unbind(preview, analysis)
             camera = null
             _surfaceRequest.value = null
             _torchOn.value = false
+            _zoomRatio.value = 1f
+            _maxZoomRatio.value = 1f
+            minZoomRatio = 1f
             _status.value = CameraStatus.STARTING
         }
     }
@@ -183,6 +216,18 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
         if (!_hasTorch.value) return
         control.enableTorch(on)
         _torchOn.value = on
+    }
+
+    /** Sets the camera zoom ratio, clamped to the limits of the camera. */
+    fun setZoom(ratio: Float) {
+        val control = camera?.cameraControl ?: return
+        val target = ratio.coerceIn(minZoomRatio, _maxZoomRatio.value)
+        control.setZoomRatio(target)
+    }
+
+    /** Scales the current camera zoom ratio by [scaleFactor]. */
+    fun zoomBy(scaleFactor: Float) {
+        setZoom(_zoomRatio.value * scaleFactor)
     }
 
     /** Focuses the camera on a point of the preview surface, in the pixels of [SurfaceRequest.getResolution]. */
@@ -206,7 +251,7 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
             proxy.close()
             return
         }
-        reader.read(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
+        reader.read(image, proxy.imageInfo.rotationDegrees)
             .addOnSuccessListener { result -> if (!paused.get()) onRead(result) }
             // The next picture comes when this one is closed.
             .addOnCompleteListener { proxy.close() }
@@ -223,40 +268,255 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
  */
 class BarcodeFrameReader(private val today: () -> CalendarDate = ::deviceToday) : FrameReader<List<ScannedCode>> {
     private val scanner = retailBarcodeReader()
+    private val parseExecutor = Dispatchers.Default.asExecutor()
 
-    override fun read(image: InputImage): Task<List<ScannedCode>> =
-        scanner.process(image).continueWith { task -> task.result.mapNotNull { it.scannedCode(today()) } }
+    override fun read(image: Image, rotationDegrees: Int): Task<List<ScannedCode>> =
+        scanner.process(InputImage.fromMediaImage(image, rotationDegrees))
+            .continueWith(parseExecutor) { task -> task.result.mapNotNull { it.scannedCode(today()) } }
 
     override fun close() = scanner.close()
 }
 
-/**
- * The text recogniser of the date scanner, for the Latin alphabet. It gives the lines of text near the middle of the
- * picture, where the scan window is, from the top to the bottom. The lines near the edges are often other text of the
- * package.
- */
-class TextFrameReader : FrameReader<List<String>> {
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+/** Result of reading one camera frame on the date scanner, with optional debug telemetry in debug builds. */
+data class DateFrameResult(
+    val candidates: List<DateCandidate>,
+    val debug: DateScanDebugFrame? = null,
+)
 
-    override fun read(image: InputImage): Task<List<String>> {
-        val turned = image.rotationDegrees % 180 != 0
+/** Diagnostic snapshot of one processed frame for the debug build inspector. Null when debug inspection is off. */
+data class DateScanDebugFrame(
+    val frameNumber: Int,
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val durationMillis: Long,
+    val passLabel: String,
+    val rawInBandLines: List<String>,
+    val mergedLines: List<String>,
+    val outOfBandLines: List<String>,
+    val fallbackPassLabel: String?,
+    val fallbackMergedLines: List<String>,
+    val boxes: List<NormalizedBox>,
+    val candidates: List<DateCandidate>,
+    val enhancedPreview: Bitmap?,
+)
+
+/**
+ * The text recogniser and date parser of the date scanner, for the Latin alphabet.
+ *
+ * Pass 1 reads the raw camera frame directly (fast path for crisp solid print), filters text to [DateScanBand], and
+ * merges fragments on the same visual row. When Pass 1 finds no dates, Pass 2 crops the scan band from the Y plane,
+ * applies dot-matrix smoothing and local contrast normalization ([DotMatrixEnhancer]), and runs ML Kit again off the
+ * main thread.
+ */
+class DateFrameReader(
+    private val order: () -> DateOrder,
+    private val today: () -> CalendarDate = ::deviceToday,
+    private val captureDebug: () -> Boolean = { false },
+) : FrameReader<DateFrameResult> {
+    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val parseExecutor = Dispatchers.Default.asExecutor()
+    private val closed = AtomicBoolean(false)
+    private val frameCounter = AtomicInteger(0)
+    private val presetIndex = AtomicInteger(0)
+    private val stickyPreset = AtomicReference<EnhancePreset?>(null)
+
+    override fun read(image: Image, rotationDegrees: Int): Task<DateFrameResult> {
+        val startNanos = SystemClock.elapsedRealtimeNanos()
+        val frameNum = frameCounter.incrementAndGet()
+        val debug = captureDebug()
+        val turned = rotationDegrees % 180 != 0
         val width = if (turned) image.height else image.width
         val height = if (turned) image.width else image.height
-        return recognizer.process(image).continueWith { task -> linesNearTheMiddle(task.result, width, height) }
+        val rawInput = InputImage.fromMediaImage(image, rotationDegrees)
+
+        return recognizer.process(rawInput).continueWithTask(parseExecutor) { pass1Task ->
+            val pass1Layout = extractLayout(pass1Task.result, width, height, filterToBand = true)
+            val currentToday = today()
+            val currentOrder = order()
+            val pass1Candidates = if (pass1Layout.mergedLines.isEmpty()) {
+                emptyList()
+            } else {
+                PrintedDates.read(pass1Layout.mergedLines, currentToday, currentOrder)
+            }
+            if (pass1Candidates.isNotEmpty() || closed.get()) {
+                stickyPreset.set(null)
+                val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startNanos) / 1_000_000L
+                return@continueWithTask Tasks.forResult(
+                    DateFrameResult(
+                        candidates = pass1Candidates,
+                        debug = if (debug) {
+                            DateScanDebugFrame(
+                                frameNumber = frameNum,
+                                frameWidth = width,
+                                frameHeight = height,
+                                durationMillis = elapsedMs,
+                                passLabel = "Raw",
+                                rawInBandLines = pass1Layout.rawInBand,
+                                mergedLines = pass1Layout.mergedLines,
+                                outOfBandLines = pass1Layout.rawOutOfBand,
+                                fallbackPassLabel = null,
+                                fallbackMergedLines = emptyList(),
+                                boxes = pass1Layout.boxes,
+                                candidates = pass1Candidates,
+                                enhancedPreview = null,
+                            )
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+
+            val preset = nextPreset()
+            val enhanced = enhanceScanBand(image, rotationDegrees, preset)
+            if (enhanced == null) {
+                val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startNanos) / 1_000_000L
+                return@continueWithTask Tasks.forResult(
+                    DateFrameResult(
+                        candidates = emptyList(),
+                        debug = if (debug) {
+                            DateScanDebugFrame(
+                                frameNumber = frameNum,
+                                frameWidth = width,
+                                frameHeight = height,
+                                durationMillis = elapsedMs,
+                                passLabel = "Raw",
+                                rawInBandLines = pass1Layout.rawInBand,
+                                mergedLines = pass1Layout.mergedLines,
+                                outOfBandLines = pass1Layout.rawOutOfBand,
+                                fallbackPassLabel = null,
+                                fallbackMergedLines = emptyList(),
+                                boxes = pass1Layout.boxes,
+                                candidates = emptyList(),
+                                enhancedPreview = null,
+                            )
+                        } else {
+                            null
+                        },
+                    ),
+                )
+            }
+
+            val bitmap = enhanced.toBitmap()
+            recognizer.process(InputImage.fromBitmap(bitmap, 0)).continueWith(parseExecutor) { pass2Task ->
+                val pass2Layout = extractLayout(
+                    text = pass2Task.result,
+                    width = enhanced.width,
+                    height = enhanced.height,
+                    filterToBand = false,
+                    bandOffsetX = DateScanBand.MIN_X,
+                    bandOffsetY = DateScanBand.MIN_Y,
+                    bandScaleX = DateScanBand.MAX_X - DateScanBand.MIN_X,
+                    bandScaleY = DateScanBand.MAX_Y - DateScanBand.MIN_Y,
+                )
+                val pass2Candidates = if (pass2Layout.mergedLines.isEmpty()) {
+                    emptyList()
+                } else {
+                    PrintedDates.read(pass2Layout.mergedLines, currentToday, currentOrder)
+                }
+                stickyPreset.set(if (pass2Candidates.isNotEmpty()) preset else null)
+                val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startNanos) / 1_000_000L
+                val preview = if (debug) bitmap else null
+                if (!debug) bitmap.recycle()
+                val debugBoxes = when {
+                    pass2Candidates.isNotEmpty() -> pass2Layout.boxes
+                    pass2Layout.boxes.isNotEmpty() && pass1Layout.rawInBand.isEmpty() -> pass2Layout.boxes
+                    else -> pass1Layout.boxes
+                }
+                DateFrameResult(
+                    candidates = pass2Candidates,
+                    debug = if (debug) {
+                        DateScanDebugFrame(
+                            frameNumber = frameNum,
+                            frameWidth = width,
+                            frameHeight = height,
+                            durationMillis = elapsedMs,
+                            passLabel = if (pass2Candidates.isNotEmpty()) preset.label else "Raw + ${preset.label}",
+                            rawInBandLines = pass1Layout.rawInBand,
+                            mergedLines = pass1Layout.mergedLines,
+                            outOfBandLines = pass1Layout.rawOutOfBand,
+                            fallbackPassLabel = preset.label,
+                            fallbackMergedLines = pass2Layout.mergedLines,
+                            boxes = debugBoxes,
+                            candidates = pass2Candidates,
+                            enhancedPreview = preview,
+                        )
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
     }
 
-    override fun close() = recognizer.close()
+    override fun close() {
+        closed.set(true)
+        recognizer.close()
+    }
 
-    private fun linesNearTheMiddle(text: Text, width: Int, height: Int): List<String> =
-        text.textBlocks.asSequence()
-            .flatMap { it.lines }
-            .filter { line ->
-                val box = line.boundingBox ?: return@filter true
-                box.centerY() in (height * 0.2f).toInt()..(height * 0.8f).toInt() && box.centerX() in 0..width
+    private fun nextPreset(): EnhancePreset {
+        stickyPreset.get()?.let { return it }
+        val index = presetIndex.getAndIncrement()
+        return PRESET_CYCLE[Math.floorMod(index, PRESET_CYCLE.size)]
+    }
+
+    private fun enhanceScanBand(image: Image, rotationDegrees: Int, preset: EnhancePreset): EnhancedImage? {
+        if (image.format != ImageFormat.YUV_420_888 || image.planes.isEmpty()) return null
+        val yPlane = image.planes[0]
+        return DotMatrixEnhancer.enhanceYPlaneBand(
+            buffer = yPlane.buffer,
+            rowStride = yPlane.rowStride,
+            pixelStride = yPlane.pixelStride,
+            rawWidth = image.width,
+            rawHeight = image.height,
+            rotationDegrees = rotationDegrees,
+            preset = preset,
+        )
+    }
+
+    private fun extractLayout(
+        text: Text,
+        width: Int,
+        height: Int,
+        filterToBand: Boolean,
+        bandOffsetX: Float = 0f,
+        bandOffsetY: Float = 0f,
+        bandScaleX: Float = 1f,
+        bandScaleY: Float = 1f,
+    ): DateLineLayout.Result {
+        val boxes = text.textBlocks.flatMap { block ->
+            block.lines.map { line ->
+                val rect = line.boundingBox
+                RecognizedBox(
+                    text = line.text,
+                    left = rect?.left ?: 0,
+                    top = rect?.top ?: 0,
+                    right = rect?.right ?: 0,
+                    bottom = rect?.bottom ?: 0,
+                )
             }
-            .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
-            .map { it.text }
-            .toList()
+        }
+        return DateLineLayout.extract(
+            boxes = boxes,
+            width = width,
+            height = height,
+            filterToBand = filterToBand,
+            bandOffsetX = bandOffsetX,
+            bandOffsetY = bandOffsetY,
+            bandScaleX = bandScaleX,
+            bandScaleY = bandScaleY,
+        )
+    }
+
+    private companion object {
+        private val PRESET_CYCLE = listOf(
+            EnhancePreset.DOT_MEDIUM,
+            EnhancePreset.DOT_WIDE,
+            EnhancePreset.DOT_MEDIUM,
+            EnhancePreset.DOT_WIDE,
+            EnhancePreset.LIGHT_ON_DARK,
+        )
+    }
 }
 
 /** The barcode reader of ML Kit for the formats of retail packages and the GS1 2D barcodes. */
