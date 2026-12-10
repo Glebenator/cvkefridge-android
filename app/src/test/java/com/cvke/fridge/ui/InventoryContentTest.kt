@@ -167,6 +167,15 @@ class InventoryContentTest {
     }
 
     @Test
+    fun nonAsciiCaseInsensitiveSearchMatches() {
+        val content = content(
+            product("fish", "Fısh", Category.MEAT),
+            batch("b1", "fish", "fridge", "2026-11-05", null),
+        )
+        assertEquals(listOf("fish/fridge"), content.filtered(FoodFilter(query = "FISH")).rows.map { it.key })
+    }
+
+    @Test
     fun filterIsForTheFreshnessOfEachBatchOfAFood() {
         fun keys(vararg freshness: Freshness, areaId: String? = null) =
             sample.filtered(FoodFilter(areaId, freshness = freshness.toSet())).rows.map { it.key }
@@ -277,5 +286,31 @@ class InventoryContentTest {
         assertEquals(listOf("milk/fridge", "ham/fridge"), keys(SortKey.DATE_ADDED, false).take(2))
         assertEquals("rice/pantry", keys(SortKey.DATE_ADDED, true).first())
         assertEquals(listOf("milk/fridge", "milk/freezer"), keys(SortKey.CATEGORY, true).take(2))
+    }
+
+    @Test
+    fun incrementalProductUpdateMatchesFullContent() {
+        val baseChanges = listOf(
+            ChangeBody.StorageAreaSaved("pantry", "Pantry", StorageKind.PANTRY),
+            product("milk", "Milk", Category.DAIRY),
+            product("eggs", "Eggs"),
+            batch("b1", "milk", "fridge", "2026-11-05", "2026-11-12", quantity = 1_000),
+            batch("b2", "eggs", "fridge", "2026-11-01", "2026-11-10", quantity = 2_000),
+        ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
+        val emptyFoods = FoodTable(emptyList())
+        var inv = Inventory.replay(baseChanges)
+        var current = InventoryContent.of(inv, today, emptyFoods)
+
+        val steps = listOf(
+            "milk" to listOf(Change("c10", 10L, "test", batch("b3", "milk", "pantry", "2026-11-11", "2026-11-11", quantity = 500))),
+            "milk" to listOf(Change("c11", 11L, "test", ChangeBody.BatchUsed("b1", 1_000, today))),
+            "eggs" to listOf(Change("c12", 12L, "test", ChangeBody.BatchUsed("b2", 2_000, today))),
+            "milk" to listOf(Change("c13", 13L, "test", product("milk", "Whole Milk", Category.BEVERAGE))),
+        )
+        for ((productId, added) in steps) {
+            inv = inv.applyAppended(added)
+            current = InventoryContent.updateProduct(current, productId, inv, today, emptyFoods, sample = false)
+            assertEquals(InventoryContent.of(inv, today, emptyFoods, sample = false), current)
+        }
     }
 }

@@ -135,13 +135,13 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
                 headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Column {
-                        Text(
-                            // "600 g • Expires in 3d": the quantity, a separator, and the days left in the colour of the freshness.
+                        val subtitle = remember(quantity, separator, expiry, status) {
                             buildAnnotatedString {
                                 append("$quantity $separator ")
                                 withStyle(SpanStyle(color = status)) { append(expiry) }
-                            },
-                        )
+                            }
+                        }
+                        Text(subtitle)
                         // The count is of the good-until dates. When one of them comes from an opened date, they are
                         // not all expiry dates, and the words do not say so.
                         if (row.dateCount > 1) {
@@ -150,8 +150,9 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
                         }
                         // The note of the product, on one line. The screen of the food shows all of it.
                         row.note?.let { note ->
+                            val singleLineNote = remember(note) { note.lines().joinToString(" ") }
                             Text(
-                                note.lines().joinToString(" "),
+                                singleLineNote,
                                 Modifier.testTag("food_note_${row.key}"),
                                 fontStyle = FontStyle.Italic,
                                 maxLines = 1,

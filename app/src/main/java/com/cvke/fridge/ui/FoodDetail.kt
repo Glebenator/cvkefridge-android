@@ -141,7 +141,7 @@ data class FoodDetail(
          * the table of the before-date tips.
          */
         fun of(inventory: Inventory, productId: String, today: CalendarDate, foods: FoodTable, tips: BeforeDateTips): FoodDetail? {
-            val product = inventory.products.firstOrNull { it.id == productId } ?: return null
+            val product = inventory.product(productId) ?: return null
             val areas = inventory.storageAreas.associateBy { it.id }
             val dates = inventory.goodUntilDates(foods)
             // Fridge and Freezer are first, and then the storage areas of the person by name.
@@ -151,7 +151,8 @@ data class FoodDetail(
             val freezers = targets.filter { it.kind == StorageKind.FREEZER }.map { MoveTarget(it.id, it.name) }
             val fridges = targets.filter { it.kind == StorageKind.FRIDGE }.map { MoveTarget(it.id, it.name) }
             // A batch is on a screen only with its storage area, as on My Fridge.
-            val batches = UseFirst.order(inventory.batches.filter { it.productId == productId && it.storageAreaId in areas }, dates::of)
+            val activeForProduct = inventory.activeBatches.filter { it.productId == productId && it.storageAreaId in areas }
+            val batches = UseFirst.order(activeForProduct, dates::of)
             val shown = batches.flatMap { batch -> tips.of(product, batch, areas.getValue(batch.storageAreaId).kind, today, foods) }.toSet()
             return FoodDetail(
                 product = product,

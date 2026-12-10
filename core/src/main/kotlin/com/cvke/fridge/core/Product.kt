@@ -24,7 +24,22 @@ enum class Category(val key: String) {
     OTHER("other");
 
     companion object {
-        fun fromKey(key: String): Category? = entries.firstOrNull { it.key == key }
+        fun fromKey(key: String): Category? = when (key) {
+            "produce" -> PRODUCE
+            "dairy" -> DAIRY
+            "meat" -> MEAT
+            "condiment" -> CONDIMENT
+            "beverage" -> BEVERAGE
+            "bakery" -> BAKERY
+            "grains" -> GRAINS
+            "canned" -> CANNED
+            "baking" -> BAKING
+            "snacks" -> SNACKS
+            "meals" -> MEALS
+            "leftovers" -> LEFTOVERS
+            "other" -> OTHER
+            else -> null
+        }
     }
 }
 
@@ -45,7 +60,18 @@ enum class MeasureUnit(val key: String) {
     CUP("cup");
 
     companion object {
-        fun fromKey(key: String): MeasureUnit? = entries.firstOrNull { it.key == key }
+        fun fromKey(key: String): MeasureUnit? = when (key) {
+            "pcs" -> PCS
+            "g" -> G
+            "kg" -> KG
+            "ml" -> ML
+            "l" -> L
+            "pack" -> PACK
+            "bottle" -> BOTTLE
+            "slice" -> SLICE
+            "cup" -> CUP
+            else -> null
+        }
     }
 }
 

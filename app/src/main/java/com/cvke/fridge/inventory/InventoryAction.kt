@@ -232,7 +232,7 @@ object InventoryActions {
         is InventoryAction.MoveExpiry -> moveExpiry(action, inventory)
         is InventoryAction.DeleteBatches -> deleteBatches(action, inventory)
         is InventoryAction.DeleteProduct -> {
-            val name = inventory.products.firstOrNull { it.id == action.productId }?.name.orEmpty()
+            val name = inventory.product(action.productId)?.name.orEmpty()
             Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.FoodDeleted(name), undoable = true)
         }
         is InventoryAction.SaveStorageArea ->
@@ -263,7 +263,7 @@ object InventoryActions {
         val barcode = action.barcode?.takeIf { code ->
             inventory.products.none { it.id != productId && it.barcode?.let(Barcodes::normalize) == code }
         }
-        val existing = action.productId?.let { id -> inventory.products.firstOrNull { it.id == id } }
+        val existing = action.productId?.let(inventory::product)
         // A product in the inventory gets the barcode when it has none, and the note and the storage text when the
         // action has them.
         val changed = existing?.copy(
@@ -286,10 +286,16 @@ object InventoryActions {
     }
 
     private fun take(action: InventoryAction.Take, inventory: Inventory, today: CalendarDate, foods: FoodTable): Planned {
-        val product = inventory.products.firstOrNull { it.id == action.productId }
+        val product = inventory.product(action.productId)
             ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         val first = action.batchIds.firstOrNull() ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val batches = inventory.batches.filter { it.id in action.batchIds }
+        val batches = ArrayList<Batch>(action.batchIds.size)
+        val seen = if (action.batchIds.size > 1) HashSet<String>(action.batchIds.size * 2) else null
+        for (i in action.batchIds.indices) {
+            val id = action.batchIds[i]
+            if (seen != null && !seen.add(id)) continue
+            inventory.batch(id)?.let(batches::add)
+        }
         val plan = UseFirst.plan(batches, action.productId, action.quantity, inventory.goodUntilDates(foods)::of)
         // With an empty plan, the replay gives the reason: the batch is not there, it has ended, or the quantity is 0.
         val takes = plan.takes.map { it.batchId to it.quantity }.ifEmpty { listOf(first to action.quantity) }
@@ -370,8 +376,8 @@ object InventoryActions {
     }
 
     private fun moveExpiry(action: InventoryAction.MoveExpiry, inventory: Inventory): Planned {
-        val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val name = inventory.products.firstOrNull { it.id == batch.productId }?.name.orEmpty()
+        val batch = inventory.batch(action.batchId) ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+        val name = inventory.product(batch.productId)?.name.orEmpty()
         // The date is not from the package and not from the table of foods (rule 5 of the shared specification), so it
         // has no date type. The change replaces all values of the batch, so it has the opened date, the frozen date,
         // and the thawed date that the batch has.
@@ -395,8 +401,11 @@ object InventoryActions {
 
     private fun deleteBatches(action: InventoryAction.DeleteBatches, inventory: Inventory): Planned {
         if (action.batchIds.isEmpty()) return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val name = inventory.products.firstOrNull { it.id == action.productId }?.name.orEmpty()
-        val others = inventory.batches.any { it.productId == action.productId && it.id !in action.batchIds }
+        val name = inventory.product(action.productId)?.name.orEmpty()
+        val idSet = if (action.batchIds.size > 4) action.batchIds.toHashSet() else null
+        val others = inventory.batches.any {
+            it.productId == action.productId && (if (idSet != null) it.id !in idSet else it.id !in action.batchIds)
+        }
         return if (others) {
             Planned.Changes(action.batchIds.map(ChangeBody::BatchDeleted), NoticeMessage.BatchDeleted(name, action.batchIds.size), undoable = true)
         } else {

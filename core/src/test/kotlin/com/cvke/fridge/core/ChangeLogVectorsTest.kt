@@ -16,6 +16,24 @@ class ChangeLogVectorsTest {
         }
     }
 
+    @Test
+    fun incrementalAppendMatchesFullReplayOnNonUndoVectors() {
+        for (case in SpecFiles.cases(file)) {
+            val changes = (case.getValue("changes") as JsonArray).map { ChangeCodec.decode(it.toString()) }
+            if (changes.any { it.body is ChangeBody.ChangeUndone }) continue
+            val seen = HashSet<String>()
+            val ordered = changes.sortedWith(compareBy<Change> { it.at }.thenBy { it.id }).filter { seen.add(it.id) }
+            var incremental = Inventory.replay(emptyList())
+            for (change in ordered) {
+                incremental = incremental.applyAppended(listOf(change))
+                // Force activeBatches cache to be exercised across incremental steps.
+                incremental.activeBatches
+            }
+            SpecFiles.check(file, case, inventoryJson(incremental))
+            org.junit.Assert.assertEquals(Inventory.replay(changes).activeBatches, incremental.activeBatches)
+        }
+    }
+
     private fun inventoryJson(inventory: Inventory): JsonObject = json(
         "products" to inventory.products.map {
             json(

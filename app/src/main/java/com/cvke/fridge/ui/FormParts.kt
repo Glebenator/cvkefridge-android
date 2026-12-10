@@ -508,12 +508,18 @@ private val firstDay = checkNotNull(CalendarDate.of(1970, 1, 1))
 /** The instant of the start of the date in UTC. The Material date picker uses this value for a date. */
 private fun utcMillis(date: CalendarDate): Long = firstDay.daysUntil(date) * 86_400_000L
 
+private val mediumDateFormatters = java.util.concurrent.ConcurrentHashMap<java.util.Locale, DateTimeFormatter>()
+private val fullDateFormatters = java.util.concurrent.ConcurrentHashMap<java.util.Locale, DateTimeFormatter>()
+
 /** A date in the medium format of the locale, for example "18 Nov 2026". */
 @Composable
 fun dateText(date: CalendarDate): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(date, locale) {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(LocalDate.of(date.year, date.month, date.day))
+        val formatter = mediumDateFormatters.computeIfAbsent(locale) {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(it)
+        }
+        formatter.format(LocalDate.of(date.year, date.month, date.day))
     }
 }
 
@@ -522,7 +528,10 @@ fun dateText(date: CalendarDate): String {
 fun longDateText(date: CalendarDate): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(date, locale) {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(LocalDate.of(date.year, date.month, date.day))
+        val formatter = fullDateFormatters.computeIfAbsent(locale) {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(it)
+        }
+        formatter.format(LocalDate.of(date.year, date.month, date.day))
     }
 }
 

@@ -33,16 +33,15 @@ import java.text.NumberFormat
 fun numberFormat(): (Int) -> String {
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    return { format.format(it) }
+    return remember(format) { { format.format(it) } }
 }
 
 /** A quantity in thousandths with its unit, for the locale of the device: "1.5 l", "2 packs", "3". */
 @Composable
 fun quantityText(quantity: Long, unit: MeasureUnit?): String {
     val locale = LocalConfiguration.current.locales[0]
-    val number = remember(quantity, locale) {
-        NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }.format(BigDecimal.valueOf(quantity, 3))
-    }
+    val format = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 } }
+    val number = remember(quantity, format) { format.format(BigDecimal.valueOf(quantity, 3)) }
     // The plural form for one is for exactly 1. A quantity with a fraction uses the form for many.
     val count = if (quantity == 1000L) 1 else 2
     return when (unit) {

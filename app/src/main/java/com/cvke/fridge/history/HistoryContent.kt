@@ -2,9 +2,11 @@ package com.cvke.fridge.history
 
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.HistoryEntry
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
+import com.cvke.fridge.core.Product
 
 /**
  * One use or one throw away of a batch, as the history shows it: the history entry of the core with the name, the
@@ -112,66 +114,221 @@ data class HistorySummary(val used: OutcomeTotal, val thrownAway: OutcomeTotal, 
  * for each use and each throw away. A delete removes the entries of the deleted batch or product, and an undo removes
  * the entry of the undone change, so they are not here.
  *
+ * The filtered rows and period summaries are computed on demand and cached, so writes that happen while the person is
+ * on Home or My Fridge do not pay for rebuilding unused history views.
+ *
  * @property lines All entries, the newest first: the later date first, and on one date the later change first.
  */
-data class HistoryContent(
+class HistoryContent private constructor(
     val lines: List<HistoryLine>,
-    private val items: Map<HistoryFilter, List<HistoryItem>>,
-    private val summaries: Map<HistoryPeriod, HistorySummary>,
+    private val today: CalendarDate,
 ) {
-    /** The rows of the list for the [filter]. */
-    fun items(filter: HistoryFilter): List<HistoryItem> = items.getValue(filter)
+    @Volatile
+    private var allItems: List<HistoryItem>? = null
 
-    fun summary(period: HistoryPeriod): HistorySummary = summaries.getValue(period)
+    @Volatile
+    private var usedItems: List<HistoryItem>? = null
+
+    @Volatile
+    private var thrownAwayItems: List<HistoryItem>? = null
+
+    @Volatile
+    private var thisMonthSummary: HistorySummary? = null
+
+    @Volatile
+    private var lastMonthSummary: HistorySummary? = null
+
+    @Volatile
+    private var allSummary: HistorySummary? = null
+
+    /** The rows of the list for the [filter]. */
+    fun items(filter: HistoryFilter): List<HistoryItem> = when (filter) {
+        HistoryFilter.ALL -> allItems ?: items(lines, filter, today).also { allItems = it }
+        HistoryFilter.USED -> usedItems ?: items(lines, filter, today).also { usedItems = it }
+        HistoryFilter.THROWN_AWAY -> thrownAwayItems ?: items(lines, filter, today).also { thrownAwayItems = it }
+    }
+
+    fun summary(period: HistoryPeriod): HistorySummary = when (period) {
+        HistoryPeriod.THIS_MONTH -> thisMonthSummary ?: summary(lines, period, today).also { thisMonthSummary = it }
+        HistoryPeriod.LAST_MONTH -> lastMonthSummary ?: summary(lines, period, today).also { lastMonthSummary = it }
+        HistoryPeriod.ALL -> allSummary ?: summary(lines, period, today).also { allSummary = it }
+    }
+
+    /** Precomputes all filter lists and period summaries off the main thread so History opens with zero UI-thread work. */
+    fun warmUp() {
+        for (filter in HistoryFilter.entries) items(filter)
+        for (period in HistoryPeriod.entries) summary(period)
+    }
+
+    /**
+     * Fast incremental update when [newEntries] were appended to the end of `inventory.history` with non-decreasing
+     * dates on or after the newest existing line, and no product metadata changed. Returns null if a full rebuild is
+     * required.
+     */
+    fun appendEntries(newEntries: List<HistoryEntry>, inventory: Inventory, today: CalendarDate): HistoryContent? {
+        if (newEntries.isEmpty()) return if (today == this.today) this else HistoryContent(lines, today)
+        var floor = lines.firstOrNull()?.date
+        for (i in newEntries.indices) {
+            val date = newEntries[i].date
+            if (floor != null && date < floor) return null
+            floor = date
+        }
+        val next = ArrayList<HistoryLine>(lines.size + newEntries.size)
+        for (i in newEntries.lastIndex downTo 0) {
+            val entry = newEntries[i]
+            val product = inventory.product(entry.productId) ?: continue
+            next.add(
+                HistoryLine(
+                    changeId = entry.changeId,
+                    batchId = entry.batchId,
+                    productId = product.id,
+                    name = product.name,
+                    category = product.category,
+                    unit = product.unit,
+                    quantity = entry.quantity,
+                    outcome = entry.outcome,
+                    date = entry.date,
+                ),
+            )
+        }
+        next.addAll(lines)
+        return HistoryContent(next, today)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is HistoryContent && today == other.today && lines == other.lines)
+
+    override fun hashCode(): Int = 31 * lines.hashCode() + today.hashCode()
 
     companion object {
         /** The largest number of products in the list of the products that were thrown away most often. */
         const val MOST_THROWN_AWAY = 3
 
-        fun of(inventory: Inventory, today: CalendarDate): HistoryContent {
-            val lines = lines(inventory)
-            return HistoryContent(
-                lines = lines,
-                items = HistoryFilter.entries.associateWith { items(lines, it, today) },
-                summaries = HistoryPeriod.entries.associateWith { summary(lines, it, today) },
-            )
+        private val UNITS = MeasureUnit.entries
+        private val NO_UNIT_SLOT = UNITS.size
+        private val UNIT_SLOTS = UNITS.size + 1
+
+        private class IndexedLine(val index: Int, val line: HistoryLine)
+
+        private val indexedLineOrder = Comparator<IndexedLine> { a, b ->
+            val cmp = b.line.date.compareTo(a.line.date)
+            if (cmp != 0) cmp else b.index.compareTo(a.index)
         }
+
+        private class ThrownAcc(
+            val productId: String,
+            var name: String,
+            var category: Category,
+            var newestDate: CalendarDate,
+            val batches: HashSet<String>,
+        )
+
+        private val thrownAccOrder = Comparator<ThrownAcc> { a, b ->
+            val countCmp = b.batches.size.compareTo(a.batches.size)
+            if (countCmp != 0) return@Comparator countCmp
+            val dateCmp = b.newestDate.compareTo(a.newestDate)
+            if (dateCmp != 0) return@Comparator dateCmp
+            val nameCmp = String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
+            if (nameCmp != 0) return@Comparator nameCmp
+            a.productId.compareTo(b.productId)
+        }
+
+        fun of(inventory: Inventory, today: CalendarDate): HistoryContent = HistoryContent(lines(inventory), today)
 
         /** The entries of the history with their products, the newest first. An entry with no product is not shown. */
         fun lines(inventory: Inventory): List<HistoryLine> {
-            val products = inventory.products.associateBy { it.id }
-            // The history of the core is in the order of the replay. On one date, a later change comes first.
-            return inventory.history.withIndex()
-                .mapNotNull { (index, entry) ->
-                    val product = products[entry.productId] ?: return@mapNotNull null
-                    index to HistoryLine(
-                        changeId = entry.changeId,
-                        batchId = entry.batchId,
-                        productId = product.id,
-                        name = product.name,
-                        category = product.category,
-                        unit = product.unit,
-                        quantity = entry.quantity,
-                        outcome = entry.outcome,
-                        date = entry.date,
+            val history = inventory.history
+            val size = history.size
+            if (size == 0) return emptyList()
+
+            val products = HashMap<String, Product>(inventory.products.size * 4 / 3 + 1)
+            for (i in inventory.products.indices) {
+                val p = inventory.products[i]
+                products[p.id] = p
+            }
+
+            // Check if the replay history is already in non-decreasing date order (the common case).
+            var monotonic = true
+            var prevDate = history[0].date
+            for (i in 1 until size) {
+                val d = history[i].date
+                if (d < prevDate) {
+                    monotonic = false
+                    break
+                }
+                prevDate = d
+            }
+
+            if (monotonic) {
+                val result = ArrayList<HistoryLine>(size)
+                for (i in size - 1 downTo 0) {
+                    val entry = history[i]
+                    val product = products[entry.productId] ?: continue
+                    result.add(
+                        HistoryLine(
+                            changeId = entry.changeId,
+                            batchId = entry.batchId,
+                            productId = product.id,
+                            name = product.name,
+                            category = product.category,
+                            unit = product.unit,
+                            quantity = entry.quantity,
+                            outcome = entry.outcome,
+                            date = entry.date,
+                        ),
                     )
                 }
-                .sortedWith(compareByDescending<Pair<Int, HistoryLine>> { it.second.date }.thenByDescending { it.first })
-                .map { it.second }
+                return result
+            }
+
+            val indexed = ArrayList<IndexedLine>(size)
+            for (i in 0 until size) {
+                val entry = history[i]
+                val product = products[entry.productId] ?: continue
+                indexed.add(
+                    IndexedLine(
+                        i,
+                        HistoryLine(
+                            changeId = entry.changeId,
+                            batchId = entry.batchId,
+                            productId = product.id,
+                            name = product.name,
+                            category = product.category,
+                            unit = product.unit,
+                            quantity = entry.quantity,
+                            outcome = entry.outcome,
+                            date = entry.date,
+                        ),
+                    ),
+                )
+            }
+            indexed.sortWith(indexedLineOrder)
+            val result = ArrayList<HistoryLine>(indexed.size)
+            for (i in indexed.indices) result.add(indexed[i].line)
+            return result
         }
 
         /** The rows of the list: for each day with an entry for the [filter], its header and then its entries. */
         fun items(lines: List<HistoryLine>, filter: HistoryFilter, today: CalendarDate): List<HistoryItem> {
-            val rows = ArrayList<HistoryItem>()
+            if (lines.isEmpty()) return emptyList()
+            val yesterday = today.plusDays(-1)
+            val rows = ArrayList<HistoryItem>(lines.size + minOf(lines.size, 64))
             var day: CalendarDate? = null
-            for (line in lines) {
+            var currentName = DayName.DATE
+            for (i in lines.indices) {
+                val line = lines[i]
                 if (!filter.accepts(line.outcome)) continue
-                val name = dayName(line.date, today)
-                if (line.date != day) {
-                    rows += HistoryItem.Day(line.date, name)
-                    day = line.date
+                val date = line.date
+                if (date != day) {
+                    currentName = when {
+                        date == today -> DayName.TODAY
+                        date == yesterday -> DayName.YESTERDAY
+                        else -> DayName.DATE
+                    }
+                    rows.add(HistoryItem.Day(date, currentName))
+                    day = date
                 }
-                rows += HistoryItem.Entry(line, name)
+                rows.add(HistoryItem.Entry(line, currentName))
             }
             return rows
         }
@@ -184,44 +341,144 @@ data class HistoryContent(
         }
 
         fun summary(lines: List<HistoryLine>, period: HistoryPeriod, today: CalendarDate): HistorySummary {
-            val inPeriod = lines.filter { period.contains(it.date, today) }
+            val targetYear: Int
+            val targetMonth: Int
+            when (period) {
+                HistoryPeriod.THIS_MONTH -> {
+                    targetYear = today.year
+                    targetMonth = today.month
+                }
+                HistoryPeriod.LAST_MONTH -> {
+                    targetYear = if (today.month == 1) today.year - 1 else today.year
+                    targetMonth = if (today.month == 1) 12 else today.month - 1
+                }
+                HistoryPeriod.ALL -> {
+                    targetYear = -1
+                    targetMonth = -1
+                }
+            }
+
+            val usedBatches = HashSet<String>()
+            val thrownBatches = HashSet<String>()
+            val usedQty = LongArray(UNIT_SLOTS)
+            val thrownQty = LongArray(UNIT_SLOTS)
+            var usedMask = 0
+            var thrownMask = 0
+            val thrownProducts = HashMap<String, ThrownAcc>()
+
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (targetYear >= 0 && (line.date.year != targetYear || line.date.month != targetMonth)) continue
+                val slot = line.unit?.ordinal ?: NO_UNIT_SLOT
+                if (line.outcome == Outcome.USED) {
+                    usedBatches.add(line.batchId)
+                    usedQty[slot] += line.quantity
+                    usedMask = usedMask or (1 shl slot)
+                } else {
+                    thrownBatches.add(line.batchId)
+                    thrownQty[slot] += line.quantity
+                    thrownMask = thrownMask or (1 shl slot)
+                    val acc = thrownProducts[line.productId]
+                    if (acc == null) {
+                        val set = HashSet<String>(4).apply { add(line.batchId) }
+                        thrownProducts[line.productId] = ThrownAcc(line.productId, line.name, line.category, line.date, set)
+                    } else {
+                        acc.batches.add(line.batchId)
+                        if (line.date > acc.newestDate) {
+                            acc.newestDate = line.date
+                            acc.name = line.name
+                            acc.category = line.category
+                        }
+                    }
+                }
+            }
+
+            val most = topThrownAway(thrownProducts, MOST_THROWN_AWAY)
             return HistorySummary(
-                used = total(inPeriod, Outcome.USED),
-                thrownAway = total(inPeriod, Outcome.THROWN_AWAY),
-                mostThrownAway = mostThrownAway(inPeriod, MOST_THROWN_AWAY),
+                used = OutcomeTotal(usedBatches.size, buildTotals(usedQty, usedMask)),
+                thrownAway = OutcomeTotal(thrownBatches.size, buildTotals(thrownQty, thrownMask)),
+                mostThrownAway = most,
             )
         }
 
         /** The batches and the quantities of the entries with the [outcome]. */
         fun total(lines: List<HistoryLine>, outcome: Outcome): OutcomeTotal {
-            val matching = lines.filter { it.outcome == outcome }
-            return OutcomeTotal(matching.distinctBy { it.batchId }.size, totals(matching))
+            val batches = HashSet<String>()
+            val qty = LongArray(UNIT_SLOTS)
+            var mask = 0
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (line.outcome != outcome) continue
+                batches.add(line.batchId)
+                val slot = line.unit?.ordinal ?: NO_UNIT_SLOT
+                qty[slot] += line.quantity
+                mask = mask or (1 shl slot)
+            }
+            return OutcomeTotal(batches.size, buildTotals(qty, mask))
         }
 
         /** One sum for each unit, in the order of [MeasureUnit]. The sum of the products with no unit is last. */
-        fun totals(lines: List<HistoryLine>): List<QuantityTotal> = lines
-            .groupBy { it.unit }
-            .map { (unit, group) -> QuantityTotal(unit, group.sumOf { it.quantity }) }
-            .sortedBy { it.unit?.ordinal ?: Int.MAX_VALUE }
+        fun totals(lines: List<HistoryLine>): List<QuantityTotal> {
+            val qty = LongArray(UNIT_SLOTS)
+            var mask = 0
+            for (i in lines.indices) {
+                val line = lines[i]
+                val slot = line.unit?.ordinal ?: NO_UNIT_SLOT
+                qty[slot] += line.quantity
+                mask = mask or (1 shl slot)
+            }
+            return buildTotals(qty, mask)
+        }
 
         /**
          * The products with the most batches that were thrown away, not more than [limit]. With the same number, the
          * product that was thrown away last comes first, and then the name decides.
          */
-        fun mostThrownAway(lines: List<HistoryLine>, limit: Int): List<ThrownAwayProduct> = lines
-            .filter { it.outcome == Outcome.THROWN_AWAY }
-            .groupBy { it.productId }
-            .map { (id, group) ->
-                val newest = group.maxBy { it.date }
-                ThrownAwayProduct(id, newest.name, newest.category, group.distinctBy { it.batchId }.size) to newest.date
+        fun mostThrownAway(lines: List<HistoryLine>, limit: Int): List<ThrownAwayProduct> {
+            if (limit <= 0 || lines.isEmpty()) return emptyList()
+            val thrownProducts = HashMap<String, ThrownAcc>()
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (line.outcome != Outcome.THROWN_AWAY) continue
+                val acc = thrownProducts[line.productId]
+                if (acc == null) {
+                    val set = HashSet<String>(4).apply { add(line.batchId) }
+                    thrownProducts[line.productId] = ThrownAcc(line.productId, line.name, line.category, line.date, set)
+                } else {
+                    acc.batches.add(line.batchId)
+                    if (line.date > acc.newestDate) {
+                        acc.newestDate = line.date
+                        acc.name = line.name
+                        acc.category = line.category
+                    }
+                }
             }
-            .sortedWith(
-                compareByDescending<Pair<ThrownAwayProduct, CalendarDate>> { it.first.batchCount }
-                    .thenByDescending { it.second }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.first.name }
-                    .thenBy { it.first.productId },
-            )
-            .take(limit)
-            .map { it.first }
+            return topThrownAway(thrownProducts, limit)
+        }
+
+        private fun buildTotals(qty: LongArray, mask: Int): List<QuantityTotal> {
+            if (mask == 0) return emptyList()
+            val result = ArrayList<QuantityTotal>(Integer.bitCount(mask))
+            for (slot in 0 until UNIT_SLOTS) {
+                if ((mask and (1 shl slot)) != 0) {
+                    val unit = if (slot == NO_UNIT_SLOT) null else UNITS[slot]
+                    result.add(QuantityTotal(unit, qty[slot]))
+                }
+            }
+            return result
+        }
+
+        private fun topThrownAway(thrownProducts: Map<String, ThrownAcc>, limit: Int): List<ThrownAwayProduct> {
+            if (thrownProducts.isEmpty() || limit <= 0) return emptyList()
+            val list = ArrayList<ThrownAcc>(thrownProducts.values)
+            if (list.size > 1) list.sortWith(thrownAccOrder)
+            val count = minOf(limit, list.size)
+            val result = ArrayList<ThrownAwayProduct>(count)
+            for (i in 0 until count) {
+                val acc = list[i]
+                result.add(ThrownAwayProduct(acc.productId, acc.name, acc.category, acc.batches.size))
+            }
+            return result
+        }
     }
 }

@@ -111,31 +111,167 @@ object ProductCategories {
  *    keywords is the result. With equal numbers, the first food in the table, which is the usual form of the food.
  */
 object FoodMatch {
-    private val notWord = Regex("[^\\p{L}\\p{N}]+")
+    private class CachedMatchIndex(val table: FoodTable, val index: MatchIndex)
+
+    @Volatile
+    private var cachedMatchIndex: CachedMatchIndex? = null
+
+    private val indexCache = java.util.WeakHashMap<FoodTable, MatchIndex>()
+
+    private fun isWordChar(c: Char): Boolean {
+        if (c <= 'z') {
+            return (c in 'a'..'z') || (c in '0'..'9') || (c in 'A'..'Z')
+        }
+        if (Character.isLetter(c) || Character.isDigit(c)) return true
+        val type = Character.getType(c)
+        return type == Character.LETTER_NUMBER.toInt() || type == Character.OTHER_NUMBER.toInt()
+    }
 
     /** The words of a text in lower case. */
-    fun words(text: String): List<String> = text.lowercase().split(notWord).filter { it.isNotEmpty() }
+    fun words(text: String): List<String> {
+        val lower = text.lowercase()
+        val len = lower.length
+        var start = -1
+        var list: ArrayList<String>? = null
+        for (i in 0 until len) {
+            if (isWordChar(lower[i])) {
+                if (start < 0) start = i
+            } else if (start >= 0) {
+                if (list == null) list = ArrayList(4)
+                list.add(lower.substring(start, i))
+                start = -1
+            }
+        }
+        if (start >= 0) {
+            if (list == null) return listOf(if (start == 0) lower else lower.substring(start, len))
+            list.add(lower.substring(start, len))
+        }
+        return list ?: emptyList()
+    }
 
     private fun stem(word: String): String = if (word.length > 3 && word.endsWith('s') && !word.endsWith("ss")) word.dropLast(1) else word
 
-    private fun stems(text: String): Set<String> = words(text).mapTo(LinkedHashSet(), ::stem)
+    private fun stems(text: String): Set<String> {
+        val w = words(text)
+        if (w.isEmpty()) return emptySet()
+        val set = LinkedHashSet<String>(w.size * 2)
+        for (i in w.indices) set.add(stem(w[i]))
+        return set
+    }
+
+    private class IndexedMatchFood(
+        val tableIndex: Int,
+        val food: Food,
+        val cleanLowName: String,
+        val nameStems: Array<String>,
+        val otherStems: Array<String>,
+    )
+
+    private class MatchIndex(foods: FoodTable) {
+        val entries: Array<IndexedMatchFood>
+        val byFirstStem: HashMap<String, IntArray>
+
+        init {
+            val list = foods.foods
+            val n = list.size
+            val buckets = HashMap<String, ArrayList<Int>>(n)
+            entries = Array(n) { i ->
+                val food = list[i]
+                val nameSet = stems(food.name)
+                val nameArr = nameSet.toTypedArray()
+                val otherSet = LinkedHashSet<String>()
+                for (kw in food.keywords) {
+                    for (s in stems(kw)) if (s !in nameSet) otherSet.add(s)
+                }
+                food.subtitle?.let { sub ->
+                    for (s in stems(sub)) if (s !in nameSet) otherSet.add(s)
+                }
+                if (nameArr.isNotEmpty()) {
+                    buckets.getOrPut(nameArr[0]) { ArrayList(4) }.add(i)
+                }
+                IndexedMatchFood(i, food, Names.clean(food.name).lowercase(), nameArr, otherSet.toTypedArray())
+            }
+            byFirstStem = HashMap<String, IntArray>(buckets.size * 4 / 3 + 1).apply {
+                for ((k, v) in buckets) put(k, v.toIntArray())
+            }
+        }
+    }
+
+    private fun indexOf(foods: FoodTable): MatchIndex {
+        val cached = cachedMatchIndex
+        if (cached != null && cached.table === foods) return cached.index
+        return synchronized(indexCache) {
+            indexCache.getOrPut(foods) { MatchIndex(foods) }.also {
+                cachedMatchIndex = CachedMatchIndex(foods, it)
+            }
+        }
+    }
 
     fun find(productName: String, category: Category?, foods: FoodTable): Food? {
         val words = stems(productName)
-        if (words.isEmpty()) return null
-        val candidates = foods.foods.filter { food ->
-            val nameWords = stems(food.name)
-            (category == null || food.category == category) && nameWords.isNotEmpty() && words.containsAll(nameWords)
+        if (words.isEmpty() || foods.foods.isEmpty()) return null
+        val index = indexOf(foods)
+        val entries = index.entries
+
+        var bestSize = 0
+        var best: ArrayList<IndexedMatchFood>? = null
+
+        for (stem in words) {
+            val bucket = index.byFirstStem[stem] ?: continue
+            for (k in bucket.indices) {
+                val entry = entries[bucket[k]]
+                if (category != null && entry.food.category != category) continue
+                val nameStems = entry.nameStems
+                val size = nameStems.size
+                if (size < bestSize) continue
+                var allMatch = true
+                for (j in 1 until size) {
+                    if (nameStems[j] !in words) {
+                        allMatch = false
+                        break
+                    }
+                }
+                if (!allMatch) continue
+                if (size > bestSize) {
+                    bestSize = size
+                    if (best == null) best = ArrayList(4) else best.clear()
+                    best.add(entry)
+                } else {
+                    if (best == null) best = ArrayList(4)
+                    best.add(entry)
+                }
+            }
         }
-        if (candidates.isEmpty()) return null
-        val most = candidates.maxOf { stems(it.name).size }
-        val best = candidates.filter { stems(it.name).size == most }
-        if (best.map { Names.clean(it.name).lowercase() }.distinct().size > 1) return null
-        // maxBy gives the first food with the highest number.
-        return best.maxBy { food ->
-            val other = (food.keywords + listOfNotNull(food.subtitle)).flatMap(::stems).toSet() - stems(food.name)
-            other.count { it in words }
+
+        val candidates = best ?: return null
+        if (candidates.size == 1) return candidates[0].food
+
+        val firstName = candidates[0].cleanLowName
+        for (i in 1 until candidates.size) {
+            if (candidates[i].cleanLowName != firstName) return null
         }
+
+        // Preserve table order tie-breaking (first food in table with highest other-stem count wins).
+        candidates.sortBy { it.tableIndex }
+        var winner = candidates[0]
+        var winnerScore = countMatches(winner.otherStems, words)
+        for (i in 1 until candidates.size) {
+            val c = candidates[i]
+            val score = countMatches(c.otherStems, words)
+            if (score > winnerScore) {
+                winnerScore = score
+                winner = c
+            }
+        }
+        return winner.food
+    }
+
+    private fun countMatches(stems: Array<String>, words: Set<String>): Int {
+        var count = 0
+        for (i in stems.indices) {
+            if (stems[i] in words) count++
+        }
+        return count
     }
 }
 

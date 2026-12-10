@@ -59,13 +59,20 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
          * opened days for the use-first order.
          */
         fun of(inventory: Inventory, request: TakeRequest, foods: FoodTable): TakeSource? {
-            val product = inventory.products.firstOrNull { it.id == request.productId } ?: return null
-            val batches = UseFirst.order(
-                inventory.batches.filter { it.productId == product.id && it.id in request.batchIds },
-                inventory.goodUntilDates(foods)::of,
-            )
+            val product = inventory.product(request.productId) ?: return null
+            val requested = ArrayList<Batch>(request.batchIds.size)
+            val seen = if (request.batchIds.size > 1) HashSet<String>(request.batchIds.size * 2) else null
+            for (i in request.batchIds.indices) {
+                val id = request.batchIds[i]
+                if (seen != null && !seen.add(id)) continue
+                val batch = inventory.batch(id)
+                if (batch != null && batch.productId == product.id) requested.add(batch)
+            }
+            val batches = UseFirst.order(requested, inventory.goodUntilDates(foods)::of)
             val first = batches.firstOrNull() ?: return null
-            return TakeSource(product.name, product.unit, first.quantity, batches.sumOf { it.quantity })
+            var available = 0L
+            for (i in batches.indices) available += batches[i].quantity
+            return TakeSource(product.name, product.unit, first.quantity, available)
         }
     }
 }

@@ -11,7 +11,33 @@ data class CalendarDate private constructor(val year: Int, val month: Int, val d
 
     /** The text form `YYYY-MM-DD`. */
     val text: String
-        get() = "${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}"
+        get() {
+            val chars = CharArray(10)
+            chars[0] = ('0'.code + year / 1000).toChar()
+            chars[1] = ('0'.code + (year / 100) % 10).toChar()
+            chars[2] = ('0'.code + (year / 10) % 10).toChar()
+            chars[3] = ('0'.code + year % 10).toChar()
+            chars[4] = '-'
+            chars[5] = ('0'.code + month / 10).toChar()
+            chars[6] = ('0'.code + month % 10).toChar()
+            chars[7] = '-'
+            chars[8] = ('0'.code + day / 10).toChar()
+            chars[9] = ('0'.code + day % 10).toChar()
+            return String(chars)
+        }
+
+    internal fun appendTo(sb: StringBuilder) {
+        sb.append(('0'.code + year / 1000).toChar())
+        sb.append(('0'.code + (year / 100) % 10).toChar())
+        sb.append(('0'.code + (year / 10) % 10).toChar())
+        sb.append(('0'.code + year % 10).toChar())
+        sb.append('-')
+        sb.append(('0'.code + month / 10).toChar())
+        sb.append(('0'.code + month % 10).toChar())
+        sb.append('-')
+        sb.append(('0'.code + day / 10).toChar())
+        sb.append(('0'.code + day % 10).toChar())
+    }
 
     /** The date that is [days] days later, or earlier for a negative number. It is null outside the years 1 to 9999. */
     fun plusDays(days: Int): CalendarDate? = ofEpochDay(epochDay() + days)
@@ -19,8 +45,11 @@ data class CalendarDate private constructor(val year: Int, val month: Int, val d
     /** The days from this date to [other]. The number is positive when [other] is later. */
     fun daysUntil(other: CalendarDate): Int = (other.epochDay() - epochDay()).toInt()
 
-    override fun compareTo(other: CalendarDate): Int =
-        compareValuesBy(this, other, CalendarDate::year, CalendarDate::month, CalendarDate::day)
+    override fun compareTo(other: CalendarDate): Int {
+        if (year != other.year) return year - other.year
+        if (month != other.month) return month - other.month
+        return day - other.day
+    }
 
     override fun toString(): String = text
 
@@ -74,8 +103,6 @@ data class CalendarDate private constructor(val year: Int, val month: Int, val d
             }
             return ofEpochDay(Math.floorDiv(local, 86_400_000L))
         }
-
-        private fun pad(number: Int, length: Int): String = number.toString().padStart(length, '0')
 
         private fun daysInMonth(year: Int, month: Int): Int = when (month) {
             2 -> if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) 29 else 28

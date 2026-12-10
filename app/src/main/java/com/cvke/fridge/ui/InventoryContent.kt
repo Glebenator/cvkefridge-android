@@ -9,8 +9,10 @@ import com.cvke.fridge.core.GoodUntil
 import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.UseFirst
+import java.util.EnumSet
 
 /**
  * One expired or expiring batch on Home.
@@ -66,7 +68,44 @@ data class FoodRow(
     val dateCount: Int,
     val openedDateCounted: Boolean = false,
     val note: String? = null,
-)
+) {
+    /** Bitmask of [batchFreshness] for O(1) filter matching without iterator allocations. */
+    internal val freshnessMask: Int = run {
+        var mask = 0
+        for (f in batchFreshness) mask = mask or (1 shl f.ordinal)
+        mask
+    }
+
+    /** Pre-lowercased concatenated searchable fields for fast intrinsic substring matching on ASCII inputs. */
+    internal val searchText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val sb = StringBuilder(name.length + areaName.length + (note?.length ?: 0) + 24)
+        sb.append(name.lowercase())
+        sb.append('\u0000')
+        sb.append(category.key)
+        if (unit != null) {
+            sb.append('\u0000')
+            sb.append(unit.key)
+        }
+        sb.append('\u0000')
+        sb.append(areaName.lowercase())
+        if (note != null) {
+            sb.append('\u0000')
+            sb.append(note.lowercase())
+        }
+        sb.toString()
+    }
+
+    internal val isAsciiSearchable: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        isAsciiText(name) && isAsciiText(areaName) && (note == null || isAsciiText(note))
+    }
+}
+
+private fun isAsciiText(text: String): Boolean {
+    for (i in 0 until text.length) {
+        if (text[i].code > 127) return false
+    }
+    return true
+}
 
 /**
  * The filters of My Fridge.
@@ -148,101 +187,451 @@ data class InventoryContent(
     val foodCount: Int,
     val sample: Boolean,
 ) {
+    /** Contiguous slice of [foods] per storage area, computed lazily once. */
+    private val foodsByArea: Map<String, List<FoodRow>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (foods.isEmpty()) {
+            emptyMap()
+        } else {
+            val map = HashMap<String, List<FoodRow>>(areas.size * 2)
+            var start = 0
+            var currentId = foods[0].areaId
+            for (i in 1 until foods.size) {
+                val id = foods[i].areaId
+                if (id != currentId) {
+                    map[currentId] = foods.subList(start, i)
+                    start = i
+                    currentId = id
+                }
+            }
+            map[currentId] = foods.subList(start, foods.size)
+            map
+        }
+    }
+
     /**
      * The rows and the counts for [filter]. The search text is compared with the name, the category, the unit, the
      * name of the storage area, and the note. Case has no effect.
      */
     fun filtered(filter: FoodFilter): FilteredFoods {
-        val area = areas.firstOrNull { it.id == filter.areaId }
-        val inArea = if (area == null) foods else foods.filter { it.areaId == area.id }
-        val category = filter.category?.takeIf { wanted -> inArea.any { it.category == wanted } }
-        val text = filter.query.trim()
-        val found = inArea.filter { row ->
-            text.isEmpty() || listOfNotNull(row.name, row.category.key, row.unit?.key, row.areaName, row.note)
-                .any { it.contains(text, ignoreCase = true) }
+        var areaId: String? = null
+        val requestedArea = filter.areaId
+        if (requestedArea != null) {
+            for (i in areas.indices) {
+                if (areas[i].id == requestedArea) {
+                    areaId = requestedArea
+                    break
+                }
+            }
         }
-        // The counts of one filter are for the rows that agree with the search text and with the other filter.
-        val withFreshness = found.filter { row -> filter.freshness.isEmpty() || row.batchFreshness.any { it in filter.freshness } }
-        val withCategory = found.filter { category == null || it.category == category }
+
+        val inArea: List<FoodRow> = if (areaId == null) foods else foodsByArea[areaId] ?: emptyList()
+
+        val wantedCategory = filter.category
+        var category: Category? = null
+        if (wantedCategory != null) {
+            for (i in inArea.indices) {
+                if (inArea[i].category == wantedCategory) {
+                    category = wantedCategory
+                    break
+                }
+            }
+        }
+
+        val text = filter.query.trim()
+        val hasQuery = text.isNotEmpty()
+        val lowerQuery = if (hasQuery) text.lowercase() else ""
+        val queryAsciiFast = hasQuery && isAsciiText(text) && lowerQuery.indexOf('\u0000') < 0
+        var filterFreshnessMask = 0
+        for (f in filter.freshness) filterFreshnessMask = filterFreshnessMask or (1 shl f.ordinal)
+
+        val categoryCounts = IntArray(CATEGORIES.size)
+        var allCategoriesCount = 0
+        var expiringCount = 0
+        var expiredCount = 0
+        val rows = ArrayList<FoodRow>(inArea.size)
+
+        for (i in inArea.indices) {
+            val row = inArea[i]
+            if (hasQuery) {
+                val matched = if (queryAsciiFast && row.isAsciiSearchable) {
+                    row.searchText.indexOf(lowerQuery) >= 0
+                } else {
+                    matchesQuery(row, text)
+                }
+                if (!matched) continue
+            }
+            val matchesFreshness = filterFreshnessMask == 0 || (row.freshnessMask and filterFreshnessMask) != 0
+            val matchesCategory = category == null || row.category == category
+            if (matchesFreshness) {
+                categoryCounts[row.category.ordinal]++
+                allCategoriesCount++
+                if (matchesCategory) rows.add(row)
+            }
+            if (matchesCategory) {
+                if ((row.freshnessMask and EXPIRING_BIT) != 0) expiringCount++
+                if ((row.freshnessMask and EXPIRED_BIT) != 0) expiredCount++
+            }
+        }
+
+        val categories = ArrayList<CategoryCount>(CATEGORIES.size)
+        for (i in CATEGORIES.indices) {
+            val entry = CATEGORIES[i]
+            val count = categoryCounts[i]
+            if (count > 0 || entry == category) categories.add(CategoryCount(entry, count))
+        }
+
         return FilteredFoods(
-            areaId = area?.id,
+            areaId = areaId,
             category = category,
             areaFoodCount = inArea.size,
-            // A category with a count of 0 gives an empty list, so the menu does not have it. The selected category stays.
-            categories = Category.entries
-                .map { entry -> CategoryCount(entry, withFreshness.count { it.category == entry }) }
-                .filter { it.foodCount > 0 || it.category == category },
-            allCategoriesCount = withFreshness.size,
-            expiringCount = withCategory.count { Freshness.EXPIRING in it.batchFreshness },
-            expiredCount = withCategory.count { Freshness.EXPIRED in it.batchFreshness },
-            rows = withFreshness.filter { category == null || it.category == category },
+            categories = categories,
+            allCategoriesCount = allCategoriesCount,
+            expiringCount = expiringCount,
+            expiredCount = expiredCount,
+            rows = rows,
         )
+    }
+
+    private fun matchesQuery(row: FoodRow, text: String): Boolean {
+        if (row.name.contains(text, ignoreCase = true)) return true
+        if (row.category.key.contains(text, ignoreCase = true)) return true
+        val unitKey = row.unit?.key
+        if (unitKey != null && unitKey.contains(text, ignoreCase = true)) return true
+        if (row.areaName.contains(text, ignoreCase = true)) return true
+        val note = row.note
+        return note != null && note.contains(text, ignoreCase = true)
     }
 
     companion object {
         /** The largest number of batches that Home shows. */
         const val ATTENTION_COUNT = 5
 
+        private val CATEGORIES = Category.entries
+        private val EXPIRING_BIT = 1 shl Freshness.EXPIRING.ordinal
+        private val EXPIRED_BIT = 1 shl Freshness.EXPIRED.ordinal
+
+        private val NAME_ASC = Comparator<FoodRow> { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name) }
+        private val NAME_DESC = Comparator<FoodRow> { a, b -> String.CASE_INSENSITIVE_ORDER.compare(b.name, a.name) }
+        private val CATEGORY_ASC = Comparator<FoodRow> { a, b -> a.category.key.compareTo(b.category.key) }
+        private val CATEGORY_DESC = Comparator<FoodRow> { a, b -> b.category.key.compareTo(a.category.key) }
+        private val QUANTITY_ASC = Comparator<FoodRow> { a, b -> a.quantity.compareTo(b.quantity) }
+        private val QUANTITY_DESC = Comparator<FoodRow> { a, b -> b.quantity.compareTo(a.quantity) }
+        private val DATE_ADDED_ASC = Comparator<FoodRow> { a, b -> a.dateAdded.compareTo(b.dateAdded) }
+        private val DATE_ADDED_DESC = Comparator<FoodRow> { a, b -> b.dateAdded.compareTo(a.dateAdded) }
+        private val EXPIRY_ASC = Comparator<FoodRow> { a, b ->
+            val first = a.goodUntil?.date
+            val second = b.goodUntil?.date
+            when {
+                first == null && second == null -> 0
+                first == null -> 1
+                second == null -> -1
+                else -> first.compareTo(second)
+            }
+        }
+        private val EXPIRY_DESC = Comparator<FoodRow> { a, b ->
+            val first = a.goodUntil?.date
+            val second = b.goodUntil?.date
+            when {
+                first == null && second == null -> 0
+                first == null -> 1
+                second == null -> -1
+                else -> second.compareTo(first)
+            }
+        }
+
+        private class RowGroup(val product: Product, val areaIndex: Int, val areaId: String, val areaName: String, val batches: ArrayList<Batch>)
+
         /** The content for [today]. [foods] gives the opened days for the good-until date. */
         fun of(inventory: Inventory, today: CalendarDate, foods: FoodTable, sample: Boolean = false): InventoryContent {
-            val products = inventory.products.associateBy { it.id }
-            val dates = inventory.goodUntilDates(foods)
-            val areas = inventory.storageAreas.sortedWith(areaOrder)
-            val areaNames = areas.associate { it.id to it.name }
-            // A batch is on a screen only with its product and its storage area.
-            val active = inventory.activeBatches.filter { it.productId in products && it.storageAreaId in areaNames }
+            val products = HashMap<String, Product>(inventory.products.size * 4 / 3 + 1)
+            for (i in inventory.products.indices) {
+                val p = inventory.products[i]
+                products[p.id] = p
+            }
 
-            val useFirst = UseFirst.order(active, dates::of).mapNotNull { batch ->
-                val goodUntil = dates.of(batch) ?: return@mapNotNull null
+            val dates = inventory.goodUntilDates(foods)
+            val areas = ArrayList<StorageArea>(inventory.storageAreas).apply { sortWith(areaOrder) }
+            val areaIndex = HashMap<String, Int>(areas.size * 2)
+            for (i in areas.indices) areaIndex[areas[i].id] = i
+
+            val activeBatches = inventory.activeBatches
+            val attentionCandidates = ArrayList<Batch>()
+            val groups = HashMap<String, RowGroup>(activeBatches.size * 4 / 3 + 1)
+            val distinctProducts = HashSet<String>(minOf(activeBatches.size, inventory.products.size) * 4 / 3 + 1)
+            var expiredCount = 0
+            var expiringCount = 0
+
+            for (i in activeBatches.indices) {
+                val batch = activeBatches[i]
+                val product = products[batch.productId] ?: continue
+                val aIdx = areaIndex[batch.storageAreaId] ?: continue
+                distinctProducts.add(batch.productId)
+
+                val goodUntil = dates.of(batch)
+                if (goodUntil != null) {
+                    val daysLeft = today.daysUntil(goodUntil.date)
+                    if (daysLeft < 0) {
+                        expiredCount++
+                        attentionCandidates.add(batch)
+                    } else if (daysLeft <= Freshness.expiringWithinDays) {
+                        expiringCount++
+                        attentionCandidates.add(batch)
+                    }
+                }
+
+                val key = "${batch.productId}/${batch.storageAreaId}"
+                val group = groups[key]
+                if (group == null) {
+                    val list = ArrayList<Batch>(2).apply { add(batch) }
+                    groups[key] = RowGroup(product, aIdx, batch.storageAreaId, areas[aIdx].name, list)
+                } else {
+                    group.batches.add(batch)
+                }
+            }
+
+            val orderedAttention = if (attentionCandidates.isEmpty()) emptyList() else UseFirst.order(attentionCandidates, dates::of)
+            val attentionSize = minOf(ATTENTION_COUNT, orderedAttention.size)
+            val attention = ArrayList<AttentionBatch>(attentionSize)
+            for (i in 0 until attentionSize) {
+                val batch = orderedAttention[i]
+                val goodUntil = dates.of(batch)!!
                 val product = products.getValue(batch.productId)
                 val daysLeft = today.daysUntil(goodUntil.date)
                 val freshness = Freshness.of(daysLeft)
-                if (freshness != Freshness.EXPIRED && freshness != Freshness.EXPIRING) return@mapNotNull null
-                AttentionBatch(batch.id, product.id, product.name, product.category, batch.quantity, product.unit, goodUntil, daysLeft, freshness)
+                attention.add(
+                    AttentionBatch(batch.id, product.id, product.name, product.category, batch.quantity, product.unit, goodUntil, daysLeft, freshness),
+                )
             }
 
-            val areaIndex = areas.withIndex().associate { (index, area) -> area.id to index }
-            val rows = active.groupBy { it.productId to it.storageAreaId }.map { (key, batches) ->
-                val product = products.getValue(key.first)
-                val ordered = UseFirst.order(batches, dates::of)
-                val first = ordered.first()
-                val goodUntil = dates.of(first)
-                val daysLeft = Freshness.daysLeft(today, goodUntil?.date)
-                val goodUntilDates = batches.mapNotNull(dates::of)
-                FoodRow(
-                    key = "${key.first}/${key.second}",
-                    productId = key.first,
-                    batchIds = ordered.map(Batch::id),
-                    name = product.name,
-                    category = product.category,
-                    quantity = batches.sumOf(Batch::quantity),
-                    firstQuantity = first.quantity,
-                    unit = product.unit,
-                    areaId = key.second,
-                    areaName = areaNames.getValue(key.second),
-                    dateAdded = batches.maxOf { it.dateAdded },
-                    goodUntil = goodUntil,
-                    daysLeft = daysLeft,
-                    freshness = Freshness.of(daysLeft),
-                    batchFreshness = batches.mapTo(HashSet()) { Freshness.of(Freshness.daysLeft(today, dates.of(it)?.date)) },
-                    dateCount = goodUntilDates.map { it.date }.distinct().size,
-                    openedDateCounted = goodUntilDates.any { it.source in notExpiryDates },
-                    note = product.note,
+            val areaCounts = IntArray(areas.size)
+            val rowEntries = ArrayList<Pair<Int, FoodRow>>(groups.size)
+            for ((_, group) in groups) {
+                areaCounts[group.areaIndex]++
+                rowEntries.add(
+                    group.areaIndex to buildFoodRow(group.product, group.areaId, group.areaName, group.batches, today, dates),
                 )
-            }.sortedWith(
-                compareBy<FoodRow> { areaIndex.getValue(it.areaId) }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                    .thenBy { it.key },
-            )
+            }
+
+            rowEntries.sortWith(rowEntryOrder)
+            val foodRows = ArrayList<FoodRow>(rowEntries.size)
+            for (i in rowEntries.indices) foodRows.add(rowEntries[i].second)
+
+            val areaSummaries = ArrayList<AreaSummary>(areas.size)
+            for (i in areas.indices) {
+                val area = areas[i]
+                areaSummaries.add(AreaSummary(area.id, area.name, areaCounts[i]))
+            }
 
             return InventoryContent(
-                attention = useFirst.take(ATTENTION_COUNT),
-                expiredCount = useFirst.count { it.freshness == Freshness.EXPIRED },
-                expiringCount = useFirst.count { it.freshness == Freshness.EXPIRING },
-                areas = areas.map { area -> AreaSummary(area.id, area.name, rows.count { it.areaId == area.id }) },
-                foods = rows,
-                foodCount = active.map { it.productId }.distinct().size,
+                attention = attention,
+                expiredCount = expiredCount,
+                expiringCount = expiringCount,
+                areas = areaSummaries,
+                foods = foodRows,
+                foodCount = distinctProducts.size,
                 sample = sample,
+            )
+        }
+
+        /**
+         * Incrementally updates [previous] when only a single product [productId] (or its batches) changed,
+         * storage areas are unchanged, and [today] is the same date. Produces the exact same [InventoryContent] as [of].
+         */
+        fun updateProduct(
+            previous: InventoryContent,
+            productId: String,
+            inventory: Inventory,
+            today: CalendarDate,
+            foods: FoodTable,
+            sample: Boolean,
+        ): InventoryContent {
+            val areas = previous.areas
+            val areaIndex = HashMap<String, Int>(areas.size * 2)
+            val areaCounts = IntArray(areas.size)
+            for (i in areas.indices) {
+                areaIndex[areas[i].id] = i
+                areaCounts[i] = areas[i].foodCount
+            }
+
+            val dates = inventory.goodUntilDates(foods)
+            val product = inventory.product(productId)
+            val productBatchesByArea = HashMap<String, ArrayList<Batch>>(4)
+            val attentionCandidates = ArrayList<Batch>()
+            var expiredCount = 0
+            var expiringCount = 0
+
+            val activeBatches = inventory.activeBatches
+            for (i in activeBatches.indices) {
+                val batch = activeBatches[i]
+                val aIdx = areaIndex[batch.storageAreaId] ?: continue
+                if (inventory.product(batch.productId) == null) continue
+
+                if (batch.productId == productId && product != null) {
+                    productBatchesByArea.getOrPut(batch.storageAreaId) { ArrayList(2) }.add(batch)
+                }
+
+                val goodUntil = dates.of(batch)
+                if (goodUntil != null) {
+                    val daysLeft = today.daysUntil(goodUntil.date)
+                    if (daysLeft < 0) {
+                        expiredCount++
+                        attentionCandidates.add(batch)
+                    } else if (daysLeft <= Freshness.expiringWithinDays) {
+                        expiringCount++
+                        attentionCandidates.add(batch)
+                    }
+                }
+            }
+
+            val orderedAttention = if (attentionCandidates.isEmpty()) emptyList() else UseFirst.order(attentionCandidates, dates::of)
+            val attentionSize = minOf(ATTENTION_COUNT, orderedAttention.size)
+            val attention = ArrayList<AttentionBatch>(attentionSize)
+            for (i in 0 until attentionSize) {
+                val batch = orderedAttention[i]
+                val goodUntil = dates.of(batch)!!
+                val p = inventory.product(batch.productId)!!
+                val daysLeft = today.daysUntil(goodUntil.date)
+                attention.add(
+                    AttentionBatch(batch.id, p.id, p.name, p.category, batch.quantity, p.unit, goodUntil, daysLeft, Freshness.of(daysLeft)),
+                )
+            }
+
+            // Build only the new FoodRow(s) for productId.
+            val newRows = ArrayList<Pair<Int, FoodRow>>(productBatchesByArea.size)
+            if (product != null) {
+                for ((areaId, batches) in productBatchesByArea) {
+                    val aIdx = areaIndex.getValue(areaId)
+                    areaCounts[aIdx]++
+                    newRows.add(aIdx to buildFoodRow(product, areaId, areas[aIdx].name, batches, today, dates))
+                }
+            }
+
+            // Remove old rows of productId while tracking whether it previously had active batches.
+            val oldFoods = previous.foods
+            val nextFoods = ArrayList<FoodRow>(oldFoods.size + newRows.size)
+            var hadOldRow = false
+            for (i in oldFoods.indices) {
+                val row = oldFoods[i]
+                if (row.productId == productId) {
+                    hadOldRow = true
+                    areaIndex[row.areaId]?.let { areaCounts[it]-- }
+                } else {
+                    nextFoods.add(row)
+                }
+            }
+
+            // Insert the 1-2 new rows into their exact sorted positions.
+            for (i in newRows.indices) {
+                val (targetAreaIdx, row) = newRows[i]
+                var low = 0
+                var high = nextFoods.size - 1
+                while (low <= high) {
+                    val mid = (low + high) ushr 1
+                    val midRow = nextFoods[mid]
+                    val midAreaIdx = areaIndex.getValue(midRow.areaId)
+                    val cmp = when {
+                        midAreaIdx != targetAreaIdx -> midAreaIdx - targetAreaIdx
+                        else -> {
+                            val nameCmp = String.CASE_INSENSITIVE_ORDER.compare(midRow.name, row.name)
+                            if (nameCmp != 0) nameCmp else midRow.key.compareTo(row.key)
+                        }
+                    }
+                    if (cmp < 0) low = mid + 1 else high = mid - 1
+                }
+                nextFoods.add(low, row)
+            }
+
+            val hasNewRow = newRows.isNotEmpty()
+            val nextFoodCount = previous.foodCount + (if (hasNewRow) 1 else 0) - (if (hadOldRow) 1 else 0)
+
+            val nextAreas = ArrayList<AreaSummary>(areas.size)
+            for (i in areas.indices) {
+                val a = areas[i]
+                nextAreas.add(if (a.foodCount == areaCounts[i]) a else AreaSummary(a.id, a.name, areaCounts[i]))
+            }
+
+            return InventoryContent(
+                attention = attention,
+                expiredCount = expiredCount,
+                expiringCount = expiringCount,
+                areas = nextAreas,
+                foods = nextFoods,
+                foodCount = nextFoodCount,
+                sample = sample,
+            )
+        }
+
+        private fun buildFoodRow(
+            product: Product,
+            areaId: String,
+            areaName: String,
+            batches: List<Batch>,
+            today: CalendarDate,
+            dates: com.cvke.fridge.core.GoodUntilDates,
+        ): FoodRow {
+            val ordered = UseFirst.order(batches, dates::of)
+            val first = ordered[0]
+            val firstGoodUntil = dates.of(first)
+            val firstDaysLeft = Freshness.daysLeft(today, firstGoodUntil?.date)
+            val firstFreshness = Freshness.of(firstDaysLeft)
+
+            val batchIds = ArrayList<String>(ordered.size)
+            var quantity = 0L
+            var maxDateAdded = first.dateAdded
+            val batchFreshness = EnumSet.noneOf(Freshness::class.java)
+            var distinctDateCount = 0
+            var singleDate: CalendarDate? = null
+            var dateSet: HashSet<CalendarDate>? = null
+            var openedDateCounted = false
+
+            for (j in ordered.indices) {
+                val b = ordered[j]
+                batchIds.add(b.id)
+                quantity += b.quantity
+                if (b.dateAdded > maxDateAdded) maxDateAdded = b.dateAdded
+                val bGoodUntil = if (j == 0) firstGoodUntil else dates.of(b)
+                val bDate = bGoodUntil?.date
+                if (j == 0) {
+                    batchFreshness.add(firstFreshness)
+                } else {
+                    batchFreshness.add(Freshness.of(Freshness.daysLeft(today, bDate)))
+                }
+                if (bGoodUntil != null) {
+                    if (bGoodUntil.source in notExpiryDates) openedDateCounted = true
+                    if (distinctDateCount == 0) {
+                        singleDate = bDate
+                        distinctDateCount = 1
+                    } else if (dateSet != null) {
+                        if (dateSet.add(bDate!!)) distinctDateCount++
+                    } else if (bDate != singleDate) {
+                        dateSet = HashSet<CalendarDate>(4).apply {
+                            add(singleDate!!)
+                            add(bDate!!)
+                        }
+                        distinctDateCount = 2
+                    }
+                }
+            }
+
+            return FoodRow(
+                key = "${product.id}/$areaId",
+                productId = product.id,
+                batchIds = batchIds,
+                name = product.name,
+                category = product.category,
+                quantity = quantity,
+                firstQuantity = first.quantity,
+                unit = product.unit,
+                areaId = areaId,
+                areaName = areaName,
+                dateAdded = maxDateAdded,
+                goodUntil = firstGoodUntil,
+                daysLeft = firstDaysLeft,
+                freshness = firstFreshness,
+                batchFreshness = batchFreshness,
+                dateCount = distinctDateCount,
+                openedDateCounted = openedDateCounted,
+                note = product.note,
             )
         }
 
@@ -251,26 +640,13 @@ data class InventoryContent(
          * A row with no good-until date is last in both directions of [SortKey.EXPIRY].
          */
         fun sort(foods: List<FoodRow>, key: SortKey, ascending: Boolean): List<FoodRow> {
-            fun <T : Comparable<T>> by(value: (FoodRow) -> T): Comparator<FoodRow> =
-                if (ascending) compareBy(value) else compareByDescending(value)
-            val order: Comparator<FoodRow> = when (key) {
-                SortKey.NAME -> String.CASE_INSENSITIVE_ORDER.let { names ->
-                    Comparator { a, b -> names.compare(a.name, b.name).let { if (ascending) it else -it } }
-                }
-                SortKey.CATEGORY -> by { it.category.key }
-                SortKey.QUANTITY -> by { it.quantity }
-                SortKey.DATE_ADDED -> by { it.dateAdded }
-                SortKey.EXPIRY -> Comparator { a, b ->
-                    val first = a.goodUntil?.date
-                    val second = b.goodUntil?.date
-                    when {
-                        first == null && second == null -> 0
-                        first == null -> 1
-                        second == null -> -1
-                        ascending -> first.compareTo(second)
-                        else -> second.compareTo(first)
-                    }
-                }
+            if (foods.size <= 1) return foods
+            val order = when (key) {
+                SortKey.NAME -> if (ascending) NAME_ASC else NAME_DESC
+                SortKey.CATEGORY -> if (ascending) CATEGORY_ASC else CATEGORY_DESC
+                SortKey.QUANTITY -> if (ascending) QUANTITY_ASC else QUANTITY_DESC
+                SortKey.DATE_ADDED -> if (ascending) DATE_ADDED_ASC else DATE_ADDED_DESC
+                SortKey.EXPIRY -> if (ascending) EXPIRY_ASC else EXPIRY_DESC
             }
             return foods.sortedWith(order)
         }
@@ -278,12 +654,28 @@ data class InventoryContent(
         /** The sources of a good-until date that is not the expiry date of the batch (rule 5.2). */
         private val notExpiryDates = setOf(GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED)
 
-        private val areaOrder: Comparator<StorageArea> = compareBy<StorageArea> {
-            when (it.id) {
+        private val rowEntryOrder = Comparator<Pair<Int, FoodRow>> { a, b ->
+            if (a.first != b.first) return@Comparator a.first - b.first
+            val nameCmp = String.CASE_INSENSITIVE_ORDER.compare(a.second.name, b.second.name)
+            if (nameCmp != 0) return@Comparator nameCmp
+            a.second.key.compareTo(b.second.key)
+        }
+
+        private val areaOrder: Comparator<StorageArea> = Comparator { a, b ->
+            val rankA = when (a.id) {
                 StorageArea.fridge.id -> 0
                 StorageArea.freezer.id -> 1
                 else -> 2
             }
-        }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id }
+            val rankB = when (b.id) {
+                StorageArea.fridge.id -> 0
+                StorageArea.freezer.id -> 1
+                else -> 2
+            }
+            if (rankA != rankB) return@Comparator rankA - rankB
+            val nameCmp = String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
+            if (nameCmp != 0) return@Comparator nameCmp
+            a.id.compareTo(b.id)
+        }
     }
 }

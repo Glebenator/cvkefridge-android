@@ -14,7 +14,12 @@ object NewChanges {
      */
     fun stamp(bodies: List<ChangeBody>, log: List<Change>, now: Long, origin: String, newId: () -> String): List<Change> {
         val last = log.maxOfOrNull { it.at }
-        val first = if (last == null || last < now) now else last + 1
+        return stampAfter(bodies, last, now, origin, newId)
+    }
+
+    /** O(bodies.size) version of [stamp] when the largest instant in the log is already known. */
+    fun stampAfter(bodies: List<ChangeBody>, lastAt: Long?, now: Long, origin: String, newId: () -> String): List<Change> {
+        val first = if (lastAt == null || lastAt < now) now else lastAt + 1
         return bodies.mapIndexed { index, body -> Change(newId(), first + index, origin, body) }
     }
 
@@ -23,7 +28,14 @@ object NewChanges {
      * reject in [previous]. It is null when the replay rejects no more changes than before.
      */
     fun rejection(previous: Inventory, next: Inventory): RejectionReason? {
-        val before = previous.rejected.mapTo(HashSet()) { it.changeId }
-        return next.rejected.firstOrNull { it.changeId !in before }?.reason
+        if (next.rejected.isEmpty()) return null
+        if (previous.rejected.isEmpty()) return next.rejected.first().reason
+        val before = HashSet<String>(previous.rejected.size * 4 / 3 + 1)
+        for (i in previous.rejected.indices) before.add(previous.rejected[i].changeId)
+        for (i in next.rejected.indices) {
+            val r = next.rejected[i]
+            if (r.changeId !in before) return r.reason
+        }
+        return null
     }
 }
