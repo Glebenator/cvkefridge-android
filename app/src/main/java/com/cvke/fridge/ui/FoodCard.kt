@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -42,8 +39,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
-import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.core.Outcome
+import com.cvke.fridge.photo.ProductPhoto
 import kotlinx.coroutines.launch
 
 /** What the person can do with a food from its card. */
@@ -105,11 +102,7 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
         val separator = stringResource(R.string.meta_separator)
         val quantity = quantityText(row.quantity, row.unit)
         val expiry = expiryText(row.daysLeft, row.goodUntil)
-        Card(
-            Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-        ) {
+        SurfaceCard(Modifier.fillMaxWidth()) {
             // The list item is one item for screen readers. The tap, the actions, and the tag of the card are on it.
             ListItem(
                 modifier = Modifier
@@ -189,44 +182,17 @@ private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Co
  */
 @Composable
 private fun CardMenu(row: FoodRow, onAction: (CardAction) -> Unit) {
-    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name)) { dismiss ->
-        TakeMenuItems(
-            onUsed = {
-                dismiss()
-                onAction(CardAction.USE)
-            },
-            onThrownAway = {
-                dismiss()
-                onAction(CardAction.THROW_AWAY)
-            },
-        )
+    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name)) {
+        TakeMenuItems(onUsed = { onAction(CardAction.USE) }, onThrownAway = { onAction(CardAction.THROW_AWAY) })
         HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.action_delete)) },
-            onClick = {
-                dismiss()
-                onAction(CardAction.DELETE)
-            },
-            modifier = Modifier.testTag("menu_delete"),
-        )
+        MenuItem(stringResource(R.string.action_delete), "menu_delete") { onAction(CardAction.DELETE) }
     }
 }
 
-/** The two menu items that record a quantity as used or as thrown away. Each has its icon. */
 @Composable
-fun TakeMenuItems(onUsed: () -> Unit, onThrownAway: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.action_used_quantity)) },
-        onClick = onUsed,
-        modifier = Modifier.testTag("menu_used"),
-        leadingIcon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.action_thrown_away_quantity)) },
-        onClick = onThrownAway,
-        modifier = Modifier.testTag("menu_thrown_away"),
-        leadingIcon = { Icon(painterResource(R.drawable.ic_trash), contentDescription = null) },
-    )
+internal fun MenuScope.TakeMenuItems(onUsed: () -> Unit, onThrownAway: () -> Unit) {
+    MenuItem(stringResource(R.string.action_used_quantity), "menu_used", R.drawable.ic_check, onClick = onUsed)
+    MenuItem(stringResource(R.string.action_thrown_away_quantity), "menu_thrown_away", R.drawable.ic_trash, onClick = onThrownAway)
 }
 
 /** The outcome that a [CardAction] records, or null for [CardAction.DELETE]. */

@@ -16,8 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,7 +41,7 @@ import java.text.DecimalFormatSymbols
 /** With one item left there is no quantity to choose. Otherwise keep the request until the dialog closes. */
 @Composable
 internal fun rememberTakeHandler(ready: FridgeUiState.Ready?, onPerform: (InventoryAction) -> Unit): (TakeRequest) -> Unit {
-    var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
+    var taking by rememberSaveable(stateSaver = jsonSaver<TakeRequest?>()) { mutableStateOf(null) }
     if (ready != null) {
         taking?.let { TakeDialog(it, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
     }
@@ -134,17 +132,8 @@ fun TakeDialog(
                     }
                 },
                 Modifier.testTag("take_confirm"),
-            ) { Text(stringResource(if (used) R.string.action_used else R.string.action_thrown_away)) }
+            ) { Text(stringResource(request.outcome.label())) }
         },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
-
-/** Keeps the request of an open [TakeDialog] when Android stops the app in the background. */
-private val TakeRequestSaver: Saver<TakeRequest?, Any> = listSaver(
-    save = { request -> if (request == null) emptyList() else listOf(request.productId, request.outcome.key) + request.batchIds },
-    restore = { saved ->
-        val outcome = saved.getOrNull(1)?.let(Outcome::fromKey)
-        if (outcome == null) null else TakeRequest(saved[0], saved.drop(2), outcome)
-    },
-)

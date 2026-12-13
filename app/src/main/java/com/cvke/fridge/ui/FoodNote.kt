@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,7 +82,7 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                 }
             }
         }
-        note != null -> Card(
+        note != null -> SurfaceCard(
             modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
@@ -93,8 +91,6 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                     editing = true
                 }
                 .testTag("food_note"),
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

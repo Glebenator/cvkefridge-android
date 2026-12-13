@@ -1,9 +1,12 @@
+@file:UseSerializers(CalendarDateSerializer::class)
+
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.DateType
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 /**
  * The kind of a printed date, from the words of the label or from GS1 data. The date scanner and the scan of a GS1
@@ -56,6 +59,7 @@ enum class DateOrder { DAY_FIRST, MONTH_FIRST }
  * @property yearAssumed True when the text has no year. The year is then the one that puts the date nearest to today.
  * @property longAgo True when the date is more than [PrintedDates.LONG_AGO_DAYS] days before today. The read can be wrong.
  */
+@Serializable
 data class DateCandidate(
     val date: CalendarDate,
     val kind: DateKind,

@@ -6,7 +6,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,13 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,7 +32,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,21 +41,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
-import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.history.DayName
@@ -72,7 +63,7 @@ import com.cvke.fridge.history.HistoryPeriod
 import com.cvke.fridge.history.HistorySummary
 import com.cvke.fridge.history.OutcomeTotal
 import com.cvke.fridge.history.QuantityTotal
-import com.cvke.fridge.ui.theme.Size
+import com.cvke.fridge.photo.ProductPhoto
 
 /**
  * History, the third tab: what was used and what was thrown away, the newest first, with a header for each day. Each
@@ -92,14 +83,14 @@ import com.cvke.fridge.ui.theme.Size
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
-    state: FridgeUiState,
-    photos: Map<String, ProductPhoto>,
+    viewModel: FridgeViewModel,
     onOpenFood: (productId: String) -> Unit,
     onAddAgain: (productId: String) -> Unit,
-    onTryAgain: () -> Unit,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val photos by viewModel.photos.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val edges = insets.horizontalPadding()
     val side = insets.horizontalPadding(16.dp)
@@ -110,65 +101,65 @@ fun HistoryScreen(
 
     Column(modifier.fillMaxSize().background(scheme.surface)) {
         TopAppBar(title = { Text(stringResource(R.string.history_title), Modifier.semantics { heading() }) })
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = Size.contentMax).fillMaxSize().testTag("history_screen"),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
-            ) {
-                when {
-                    state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(onTryAgain, Modifier.padding(side)) }
-                    history == null -> item(key = "loading") { LoadingRow(Modifier.padding(side).padding(top = 32.dp).testTag("loading")) }
-                    history.lines.isEmpty() -> item(key = "empty") {
-                        Column(Modifier.padding(side)) {
-                            if (ready?.content?.sample == true) SampleNote()
-                            EmptyState(stringResource(R.string.history_empty), "history_empty") {
-                                Text(
-                                    stringResource(R.string.history_empty_body),
-                                    Modifier.padding(top = 8.dp).widthIn(max = 320.dp),
-                                    color = scheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+        CenteredLazyColumn(
+            listModifier = Modifier.testTag("history_screen"),
+            spacing = 0.dp,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+        ) {
+            when {
+                state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(viewModel::load, Modifier.padding(side)) }
+                history == null -> item(key = "loading") { LoadingRow(Modifier.padding(side).padding(top = 32.dp).testTag("loading")) }
+                history.lines.isEmpty() -> item(key = "empty") {
+                    Column(Modifier.padding(side)) {
+                        if (ready?.content?.sample == true) SampleNote()
+                        EmptyState(stringResource(R.string.history_empty), "history_empty") {
+                            Text(
+                                stringResource(R.string.history_empty_body),
+                                Modifier.padding(top = 8.dp).widthIn(max = 320.dp),
+                                color = scheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
-                    else -> {
-                        item(key = "summary") {
-                            Column(Modifier.padding(side)) {
-                                if (ready?.content?.sample == true) SampleNote(Modifier.padding(bottom = 12.dp))
-                                SummaryCard(history.summary(period), period, photos, onPeriodChange = { period = it })
-                            }
+                }
+                else -> {
+                    item(key = "summary") {
+                        Column(Modifier.padding(side)) {
+                            if (ready?.content?.sample == true) SampleNote(Modifier.padding(bottom = 12.dp))
+                            SummaryCard(history.summary(period), period, photos, onPeriodChange = { period = it })
                         }
-                        stickyHeader(key = "filter") { FilterButtons(filter, onSelect = { filter = it }, Modifier.padding(side)) }
-                        val rows = history.items(filter)
-                        if (rows.isEmpty()) {
-                            item(key = "no_match") {
-                                Text(
-                                    stringResource(
-                                        if (filter == HistoryFilter.USED) R.string.history_none_used else R.string.history_none_thrown_away,
-                                    ),
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(32.dp)
-                                        .semantics { liveRegion = LiveRegionMode.Polite }
-                                        .testTag("history_no_match"),
-                                    color = scheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+                    }
+                    stickyHeader(key = "filter") {
+                        Surface(color = MaterialTheme.colorScheme.surface) {
+                            SegmentedChoices(
+                                options = HistoryFilter.entries,
+                                selected = filter,
+                                optionLabel = { stringResource(it.label()) },
+                                optionTag = { option -> "history_filter_${option.name.lowercase()}" },
+                                onSelect = { filter = it },
+                                tag = "history_filter",
+                                modifier = Modifier.padding(side).padding(top = 12.dp, bottom = 4.dp),
+                            )
                         }
-                        items(rows, key = { it.key }, contentType = { it is HistoryItem.Day }) { row ->
-                            when (row) {
-                                is HistoryItem.Day -> DayHeader(row, Modifier.padding(side))
-                                is HistoryItem.Entry -> HistoryEntry(
-                                    row,
-                                    photos[row.line.productId],
-                                    onOpen = { onOpenFood(row.line.productId) },
-                                    onAddAgain = { onAddAgain(row.line.productId) },
-                                    Modifier.padding(edges),
-                                )
-                            }
+                    }
+                    val rows = history.items(filter)
+                    if (rows.isEmpty()) {
+                        item(key = "no_match") {
+                            val label = if (filter == HistoryFilter.USED) R.string.history_none_used else R.string.history_none_thrown_away
+                            ListMessage(stringResource(label), "history_no_match")
+                        }
+                    }
+                    items(rows, key = { it.key }, contentType = { it is HistoryItem.Day }) { row ->
+                        when (row) {
+                            is HistoryItem.Day -> DayHeader(row, Modifier.padding(side))
+                            is HistoryItem.Entry -> HistoryEntry(
+                                row,
+                                photos[row.line.productId],
+                                onOpen = { onOpenFood(row.line.productId) },
+                                onAddAgain = { onAddAgain(row.line.productId) },
+                                Modifier.padding(edges),
+                            )
                         }
                     }
                 }
@@ -229,11 +220,7 @@ private fun SummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Card(
-        modifier.fillMaxWidth().testTag("history_summary"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-    ) {
+    SurfaceCard(modifier.fillMaxWidth().testTag("history_summary"), prominent = true) {
         Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -335,12 +322,11 @@ private fun OutcomeNumber(outcome: Outcome, total: OutcomeTotal, @PluralsRes lab
  */
 @Composable
 private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Unit) {
-    var open by remember { mutableStateOf(false) }
     val label = stringResource(period.label())
     val description = stringResource(R.string.history_period_description, label)
-    Box {
+    OptionMenu(anchor = { open ->
         TextButton(
-            onClick = { open = true },
+            onClick = open,
             modifier = Modifier
                 .semantics {
                     role = Role.DropdownList
@@ -351,40 +337,12 @@ private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Uni
             Text(label)
             Icon(painterResource(R.drawable.ic_menu_down), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            HistoryPeriod.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(option.label())) },
-                    onClick = {
-                        open = false
-                        onChange(option)
-                    },
-                    modifier = Modifier.testTag("period_${option.name.lowercase()}"),
-                    trailingIcon = if (option != period) null else {
-                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
-                    },
-                )
+    }) {
+        HistoryPeriod.entries.forEach { option ->
+            MenuItem(stringResource(option.label()), "period_${option.name.lowercase()}", checked = option == period) {
+                onChange(option)
             }
         }
-    }
-}
-
-/**
- * All entries, the used food, or the thrown-away food, as Material segmented buttons with one selection. The row has
- * the colour of the screen, because the list scrolls below it.
- */
-@Composable
-private fun FilterButtons(filter: HistoryFilter, onSelect: (HistoryFilter) -> Unit, modifier: Modifier = Modifier) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        SegmentedChoices(
-            options = HistoryFilter.entries,
-            selected = filter,
-            optionLabel = { stringResource(it.label()) },
-            optionTag = { option -> "history_filter_${option.name.lowercase()}" },
-            onSelect = onSelect,
-            tag = "history_filter",
-            modifier = modifier.padding(top = 12.dp, bottom = 4.dp),
-        )
     }
 }
 
@@ -415,7 +373,7 @@ private fun HistoryEntry(
     val scheme = MaterialTheme.colorScheme
     val line = entry.line
     val quantity = quantityText(line.quantity, line.unit)
-    val outcome = stringResource(if (line.outcome == Outcome.USED) R.string.action_used else R.string.action_thrown_away)
+    val outcome = stringResource(line.outcome.label())
     val description = stringResource(R.string.history_entry_description, line.name, quantity, outcome, dayText(line.date, entry.day))
     val separator = stringResource(R.string.meta_separator)
     val again = stringResource(R.string.action_add_again)

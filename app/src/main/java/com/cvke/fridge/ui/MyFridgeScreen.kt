@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,8 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,21 +52,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
-import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.inventory.InventoryAction
@@ -91,19 +84,18 @@ import com.cvke.fridge.ui.theme.Size
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyFridgeScreen(
-    state: FridgeUiState,
-    photos: Map<String, ProductPhoto>,
+    viewModel: FridgeViewModel,
     filter: FoodFilter,
     onFilterChange: (FoodFilter) -> Unit,
     onAddFood: () -> Unit,
     onScan: () -> Unit,
     onOpenFood: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
-    onPerform: (InventoryAction) -> Unit,
-    onTryAgain: () -> Unit,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val photos by viewModel.photos.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val side = insets.horizontalPadding(16.dp)
     var sortKey by rememberSaveable { mutableStateOf(SortKey.EXPIRY) }
@@ -115,20 +107,20 @@ fun MyFridgeScreen(
     val rows = remember(view, sortKey, ascending) { view?.let { InventoryContent.sort(it.rows, sortKey, ascending) }.orEmpty() }
 
     // The dialog for a quantity that is used or thrown away. A swipe needs no dialog: it takes all of the oldest batch.
-    val take = rememberTakeHandler(ready, onPerform)
+    val take = rememberTakeHandler(ready, viewModel::perform)
     fun act(row: FoodRow, action: CardAction) {
         val outcome = action.outcome()
         when {
-            outcome == null -> onPerform(InventoryAction.DeleteBatches(row.productId, row.batchIds))
+            outcome == null -> viewModel.perform(InventoryAction.DeleteBatches(row.productId, row.batchIds))
             action == CardAction.USE_OLDEST || action == CardAction.THROW_AWAY_OLDEST ->
-                onPerform(InventoryAction.Take(row.productId, row.batchIds, row.firstQuantity, outcome))
+                viewModel.perform(InventoryAction.Take(row.productId, row.batchIds, row.firstQuantity, outcome))
             else -> take(TakeRequest(row.productId, row.batchIds, outcome))
         }
     }
 
     // A new filter starts at the top of the list. The position stays when the person comes back to the screen.
     val list = rememberLazyListState()
-    var shownFilter by rememberSaveable(stateSaver = FoodFilterSaver) { mutableStateOf(filter) }
+    var shownFilter by rememberSaveable(stateSaver = jsonSaver<FoodFilter>()) { mutableStateOf(filter) }
     LaunchedEffect(filter) {
         if (filter != shownFilter) {
             shownFilter = filter
@@ -153,66 +145,50 @@ fun MyFridgeScreen(
             onSelect = { onFilterChange(filter.copy(areaId = it)) },
             Modifier.padding(insets.horizontalPadding()),
         )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = Size.contentMax).fillMaxSize().testTag("my_fridge_screen"),
-                state = list,
-                // The space at the bottom keeps the last card clear of the add button.
-                contentPadding = PaddingValues(top = 12.dp, bottom = Size.addButtonsClearance),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "header") {
-                    Column {
-                        if (content?.sample == true) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
-                        SearchField(filter.query, onChange = { onFilterChange(filter.copy(query = it)) }, Modifier.padding(side))
-                        if (view != null) FilterRow(view, filter, onFilterChange, Modifier.padding(side).padding(top = 4.dp))
-                    }
+        CenteredLazyColumn(
+            listModifier = Modifier.testTag("my_fridge_screen"),
+            state = list,
+            // The space at the bottom keeps the last card clear of the add button.
+            contentPadding = PaddingValues(top = 12.dp, bottom = Size.addButtonsClearance),
+        ) {
+            item(key = "header") {
+                Column {
+                    if (content?.sample == true) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
+                    SearchField(filter.query, onChange = { onFilterChange(filter.copy(query = it)) }, Modifier.padding(side))
+                    if (view != null) FilterRow(view, filter, onFilterChange, Modifier.padding(side).padding(top = 4.dp))
                 }
-                when {
-                    state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(onTryAgain, Modifier.padding(side)) }
-                    view == null -> item(key = "loading") { ListMessage(stringResource(R.string.loading), "loading") }
-                    // All storage areas have no food, or the storage area of the tab has no food.
-                    view.areaFoodCount == 0 -> item(key = "none") {
-                        EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
-                    }
-                    rows.isEmpty() -> item(key = "no_match") {
-                        ListMessage(stringResource(R.string.list_no_match), "list_no_match") {
-                            // The search field has its own button to clear the text.
-                            if (view.category != null || filter.freshness.isNotEmpty()) {
-                                TextButton(
-                                    onClick = { onFilterChange(filter.copy(category = null, freshness = emptySet())) },
-                                    Modifier.testTag("filter_clear"),
-                                ) { Text(stringResource(R.string.filter_clear)) }
-                            }
+            }
+            when {
+                state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(viewModel::load, Modifier.padding(side)) }
+                view == null -> item(key = "loading") { ListMessage(stringResource(R.string.loading), "loading") }
+                // All storage areas have no food, or the storage area of the tab has no food.
+                view.areaFoodCount == 0 -> item(key = "none") {
+                    EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
+                }
+                rows.isEmpty() -> item(key = "no_match") {
+                    ListMessage(stringResource(R.string.list_no_match), "list_no_match") {
+                        // The search field has its own button to clear the text.
+                        if (view.category != null || filter.freshness.isNotEmpty()) {
+                            TextButton(
+                                onClick = { onFilterChange(filter.copy(category = null, freshness = emptySet())) },
+                                Modifier.testTag("filter_clear"),
+                            ) { Text(stringResource(R.string.filter_clear)) }
                         }
                     }
-                    else -> items(rows, key = { it.key }) { row ->
-                        FoodCard(
-                            row,
-                            photos[row.productId],
-                            onOpen = { onOpenFood(row.productId) },
-                            onAction = { act(row, it) },
-                            Modifier.padding(side),
-                        )
-                    }
+                }
+                else -> items(rows, key = { it.key }) { row ->
+                    FoodCard(
+                        row,
+                        photos[row.productId],
+                        onOpen = { onOpenFood(row.productId) },
+                        onAction = { act(row, it) },
+                        Modifier.padding(side),
+                    )
                 }
             }
         }
     }
 }
-
-/** Keeps a [FoodFilter] when Android stops the app in the background. */
-val FoodFilterSaver: Saver<FoodFilter, Any> = listSaver(
-    save = { listOf(it.areaId, it.category?.key, it.freshness.map(Freshness::key), it.query) },
-    restore = { saved ->
-        FoodFilter(
-            areaId = saved[0] as String?,
-            category = (saved[1] as String?)?.let(Category::fromKey),
-            freshness = (saved[2] as List<*>).mapNotNullTo(HashSet()) { key -> Freshness.fromKey(key as String) },
-            query = saved[3] as String,
-        )
-    },
-)
 
 /**
  * The storage areas as Material tabs: "All", and then one tab for each storage area. The tabs have equal widths and
@@ -402,27 +378,17 @@ private fun FreshnessChip(
  */
 @Composable
 private fun SortActions(sortKey: SortKey, ascending: Boolean, onChange: (SortKey, Boolean) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("sort_key")) {
+    OptionMenu(anchor = { open ->
+        IconButton(onClick = open, Modifier.testTag("sort_key")) {
             Icon(
                 painterResource(R.drawable.ic_sort),
                 contentDescription = stringResource(R.string.sort_change_key, stringResource(sortKey.label())),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            SortKey.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(option.label())) },
-                    onClick = {
-                        open = false
-                        onChange(option, if (option == sortKey) ascending else option.ascendingFirst)
-                    },
-                    modifier = Modifier.testTag("sort_option_${option.name.lowercase()}"),
-                    trailingIcon = if (option != sortKey) null else {
-                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
-                    },
-                )
+    }) {
+        SortKey.entries.forEach { option ->
+            MenuItem(stringResource(option.label()), "sort_option_${option.name.lowercase()}", checked = option == sortKey) {
+                onChange(option, if (option == sortKey) ascending else option.ascendingFirst)
             }
         }
     }
@@ -437,32 +403,7 @@ private fun SortActions(sortKey: SortKey, ascending: Boolean, onChange: (SortKey
 /** The menu of the top app bar. It opens the screen of the storage areas. */
 @Composable
 private fun MoreMenu(onManageAreas: () -> Unit) {
-    OverflowMenu("my_fridge_menu", stringResource(R.string.more_actions)) { dismiss ->
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.storage_areas)) },
-            onClick = {
-                dismiss()
-                onManageAreas()
-            },
-            modifier = Modifier.testTag("menu_storage_areas"),
-        )
-    }
-}
-
-/**
- * One line in the place of the list: the list loads, or no food is there for the filters and the search text. The
- * [action] is below the line. Screen readers hear the line when it comes.
- */
-@Composable
-private fun ListMessage(text: String, tag: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
-    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text,
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-        )
-        action()
+    OverflowMenu("my_fridge_menu", stringResource(R.string.more_actions)) {
+        MenuItem(stringResource(R.string.storage_areas), "menu_storage_areas", onClick = onManageAreas)
     }
 }

@@ -11,6 +11,7 @@ import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.Scanned
+import kotlinx.serialization.Serializable
 
 /**
  * What the person typed and selected in the form that adds food. The form is one value, and each change of a field
@@ -34,6 +35,7 @@ import com.cvke.fridge.lookup.Scanned
  *   again", puts its note in the field.
  * @property noteEdited True after the person typed in the note field. The form then does not change the note.
  */
+@Serializable
 data class AddFoodForm(
     val name: String = "",
     val foodId: String? = null,

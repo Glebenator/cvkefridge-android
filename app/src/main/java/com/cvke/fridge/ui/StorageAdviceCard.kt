@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,11 +38,7 @@ import com.cvke.fridge.inventory.StorageAdvice
 @Composable
 fun StorageAdviceCard(advice: StorageAdvice, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Card(
-        modifier.fillMaxWidth().testTag("storage_advice"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-    ) {
+    SurfaceCard(modifier.fillMaxWidth().testTag("storage_advice")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 stringResource(R.string.storage_advice_title),

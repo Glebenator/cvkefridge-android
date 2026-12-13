@@ -2,60 +2,42 @@ package com.cvke.fridge.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.NameError
 import com.cvke.fridge.inventory.StorageAreaForm
-import com.cvke.fridge.ui.theme.Size
-import java.util.UUID
 
 /**
  * The storage areas: Fridge and Freezer, which are fixed, and the storage areas that the person created. Each one
@@ -67,23 +49,20 @@ import java.util.UUID
  */
 @Composable
 fun StorageAreasScreen(
-    state: FridgeUiState,
-    formWrite: FormWrite,
+    viewModel: FridgeViewModel,
     snackbar: SnackbarHostState,
-    onPerform: (InventoryAction, String?) -> Unit,
-    onFormWriteRead: (String) -> Unit,
-    onTryAgain: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val ready = state as? FridgeUiState.Ready
     // The form of the dialog, or null when no dialog is open.
-    var form by rememberSaveable(stateSaver = StorageAreaFormSaver) { mutableStateOf(null) }
+    var form by rememberSaveable(stateSaver = jsonSaver<StorageAreaForm?>()) { mutableStateOf(null) }
     // The storage area that the person cannot delete now, because it has food.
     var inUseId by rememberSaveable { mutableStateOf<String?>(null) }
 
     SubScreen(stringResource(R.string.storage_areas), onBack, snackbar, "storage_areas_screen") { padding ->
         if (ready == null) {
-            NotReady(state, onTryAgain, padding)
+            NotReady(state, viewModel::load, padding)
             return@SubScreen
         }
         val areas = ready.inventory.storageAreas.associateBy { it.id }
@@ -94,10 +73,8 @@ fun StorageAreasScreen(
             StorageAreaDialog(
                 form = open,
                 areas = ready.inventory.storageAreas,
-                formWrite = formWrite,
+                viewModel = viewModel,
                 onChange = { form = it },
-                onPerform = onPerform,
-                onFormWriteRead = onFormWriteRead,
                 onDismiss = { form = null },
             )
         }
@@ -111,37 +88,34 @@ fun StorageAreasScreen(
             )
         }
 
-        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                Modifier.widthIn(max = Size.contentMax).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(rows, key = { it.first.id }) { (area, count) ->
-                    AreaCard(
-                        area = area,
-                        foodCount = count,
-                        onEdit = { form = StorageAreaForm.of(area) },
-                        onDelete = {
-                            // The core rejects this delete. The screen says why before the person tries.
-                            if (count > 0) inUseId = area.id else onPerform(InventoryAction.DeleteStorageArea(area.id), null)
-                        },
+        CenteredLazyColumn(
+            modifier = Modifier.padding(padding),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            items(rows, key = { it.first.id }) { (area, count) ->
+                AreaCard(
+                    area = area,
+                    foodCount = count,
+                    onEdit = { form = StorageAreaForm.of(area) },
+                    onDelete = {
+                        // The core rejects this delete. The screen says why before the person tries.
+                        if (count > 0) inUseId = area.id else viewModel.perform(InventoryAction.DeleteStorageArea(area.id))
+                    },
+                )
+            }
+            if (rows.none { !it.first.fixed }) {
+                item(key = "none") {
+                    Text(
+                        stringResource(R.string.storage_areas_none),
+                        Modifier.padding(top = 8.dp).testTag("no_created_areas"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
-                if (rows.none { !it.first.fixed }) {
-                    item(key = "none") {
-                        Text(
-                            stringResource(R.string.storage_areas_none),
-                            Modifier.padding(top = 8.dp).testTag("no_created_areas"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-                item(key = "add") {
-                    FilledTonalButton(onClick = { form = StorageAreaForm.of(null) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_area")) {
-                        ButtonLabel(R.drawable.ic_add, stringResource(R.string.storage_area_add))
-                    }
+            }
+            item(key = "add") {
+                FilledTonalButton(onClick = { form = StorageAreaForm.of(null) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_area")) {
+                    ButtonLabel(R.drawable.ic_add, stringResource(R.string.storage_area_add))
                 }
             }
         }
@@ -154,18 +128,13 @@ fun StorageAreasScreen(
  */
 @Composable
 private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
     val separator = stringResource(R.string.meta_separator)
     val detail = listOfNotNull(
         stringResource(area.kind.label()),
         pluralStringResource(R.plurals.item_count, foodCount, foodCount),
         if (area.fixed) stringResource(R.string.storage_area_fixed) else null,
     ).joinToString(" $separator ")
-    Card(
-        modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-    ) {
+    SurfaceCard(modifier.fillMaxWidth()) {
         // The list item is one item for screen readers. The tap and the tag of the card are on it.
         ListItem(
             modifier = (if (area.fixed) Modifier else Modifier.clickable(onClick = onEdit)).testTag("area_card_${area.id}"),
@@ -181,25 +150,10 @@ private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDe
 
 @Composable
 private fun AreaMenu(area: StorageArea, onEdit: () -> Unit, onDelete: () -> Unit) {
-    OverflowMenu("area_menu_${area.id}", stringResource(R.string.food_more_actions, area.name)) { dismiss ->
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.action_edit)) },
-            onClick = {
-                dismiss()
-                onEdit()
-            },
-            modifier = Modifier.testTag("menu_edit_area"),
-            leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
-        )
+    OverflowMenu("area_menu_${area.id}", stringResource(R.string.food_more_actions, area.name)) {
+        MenuItem(stringResource(R.string.action_edit), "menu_edit_area", R.drawable.ic_edit, onClick = onEdit)
         HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.action_delete)) },
-            onClick = {
-                dismiss()
-                onDelete()
-            },
-            modifier = Modifier.testTag("menu_delete_area"),
-        )
+        MenuItem(stringResource(R.string.action_delete), "menu_delete_area", onClick = onDelete)
     }
 }
 
@@ -211,16 +165,11 @@ private fun AreaMenu(area: StorageArea, onEdit: () -> Unit, onDelete: () -> Unit
 private fun StorageAreaDialog(
     form: StorageAreaForm,
     areas: List<StorageArea>,
-    formWrite: FormWrite,
+    viewModel: FridgeViewModel,
     onChange: (StorageAreaForm) -> Unit,
-    onPerform: (InventoryAction, String?) -> Unit,
-    onFormWriteRead: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val token = rememberSaveable { UUID.randomUUID().toString() }
-    val saving = formWrite == FormWrite.Saving(token)
-    val failed = (formWrite as? FormWrite.Failed)?.takeIf { it.token == token }
-    SavedEffect(formWrite, token, onFormWriteRead, onDismiss)
+    val (token, saving, failed) = rememberFormSubmission(viewModel, onDismiss)
     val nameError = form.nameError(areas)?.takeIf { form.checked }?.let {
         stringResource(
             when (it) {
@@ -236,16 +185,7 @@ private fun StorageAreaDialog(
         title = { Text(stringResource(if (form.id == null) R.string.storage_area_add else R.string.storage_area_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = form.name,
-                    onValueChange = { onChange(form.copy(name = it)) },
-                    modifier = Modifier.fillMaxWidth().semantics { if (nameError != null) error(nameError) }.testTag("field_area_name"),
-                    label = { Text(stringResource(R.string.field_name)) },
-                    supportingText = nameError?.let { { Text(it, Modifier.testTag("error_area_name")) } },
-                    isError = nameError != null,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    singleLine = true,
-                )
+                NameField(form.name, { onChange(form.copy(name = it)) }, nameError, area = true)
                 Text(
                     stringResource(R.string.field_storage_kind),
                     Modifier.padding(top = 8.dp).semantics { heading() },
@@ -271,7 +211,7 @@ private fun StorageAreaDialog(
                     when {
                         saving -> {}
                         action == null -> onChange(form.copy(checked = true))
-                        else -> onPerform(action, token)
+                        else -> viewModel.perform(action, token)
                     }
                 },
                 Modifier.testTag("area_save"),
@@ -280,12 +220,3 @@ private fun StorageAreaDialog(
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
-
-/** Keeps the form of the dialog when Android stops the app in the background. An empty list is "no dialog". */
-private val StorageAreaFormSaver: Saver<StorageAreaForm?, Any> = listSaver(
-    save = { form -> if (form == null) emptyList() else listOf(form.id, form.name, form.kind.key, form.checked) },
-    restore = { saved ->
-        val kind = (saved.getOrNull(2) as String?)?.let(StorageKind::fromKey)
-        if (kind == null) null else StorageAreaForm(saved[0] as String?, saved[1] as String, kind, saved[3] as Boolean)
-    },
-)

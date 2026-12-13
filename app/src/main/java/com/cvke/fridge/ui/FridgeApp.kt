@@ -62,18 +62,9 @@ fun FridgeApp(
     takePhoto: ActivityResultContract<Uri, Boolean>,
     scanReads: Flow<ScanRead> = emptyFlow(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
-    val lookup by viewModel.lookup.collectAsStateWithLifecycle()
-    val reminders by viewModel.reminderSettings.collectAsStateWithLifecycle()
-    val showRequest by viewModel.showRequest.collectAsStateWithLifecycle()
-    val photos by viewModel.photos.collectAsStateWithLifecycle()
-    val photoImports by viewModel.photoImports.collectAsStateWithLifecycle()
-    val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
-    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
-    val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
-    val scannedDates by viewModel.scannedDates.collectAsStateWithLifecycle()
+    val attentionRequestId by viewModel.attentionRequestId.collectAsStateWithLifecycle()
+    val contracts = remember(pickPhoto, takePhoto) { PhotoContracts(pickPhoto, takePhoto) }
     val snackbar = remember { SnackbarHostState() }
     NoticeSnackbar(notice, snackbar, onAction = viewModel::noticeAction, onShown = viewModel::noticeShown)
 
@@ -90,8 +81,8 @@ fun FridgeApp(
     val scanning = backStack.any { it is Screen.Scan }
     LaunchedEffect(scanning) { if (!scanning) viewModel.cancelLookup() }
     // A tap on the reminder shows My Fridge. The screens above the tabs close, as with a new start of the app.
-    LaunchedEffect(showRequest) {
-        if (showRequest != null) while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    LaunchedEffect(attentionRequestId) {
+        if (attentionRequestId != null) while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
     val forward = screenChange(towardsEnd = true)
     val back = screenChange(towardsEnd = false)
@@ -105,65 +96,29 @@ fun FridgeApp(
         entryProvider = entryProvider<NavKey> {
             entry<Screen.Tabs> {
                 TabsScreen(
-                    state = state,
-                    photos = photos,
+                    viewModel = viewModel,
+                    attentionRequestId = attentionRequestId,
                     snackbar = snackbar,
                     onAddFood = { open(Screen.AddFood(openAreaId = it)) },
                     onScan = { open(Screen.Scan(openAreaId = it)) },
                     onOpenFood = { open(Screen.Food(it)) },
                     onAddAgain = { open(Screen.AddFood(productId = it, again = true)) },
                     onManageAreas = { open(Screen.StorageAreas) },
-                    onPerform = viewModel::perform,
-                    onTryAgain = viewModel::load,
-                    reminders = reminders,
-                    onTurnOnReminders = { viewModel.setRemindersOn(on = true, fromOffer = true) },
-                    onDismissReminderOffer = viewModel::dismissReminderOffer,
-                    onPermissionAsked = viewModel::notificationPermissionAsked,
-                    showRequest = showRequest,
-                    onShowRequestDone = viewModel::showRequestDone,
-                    settings = { insets ->
-                        SettingsScreen(
-                            settings = reminders,
-                            appearance = appearance,
-                            onSetRemindersOn = { viewModel.setRemindersOn(it) },
-                            onSetTime = viewModel::setReminderTime,
-                            onSetLeadDays = viewModel::setReminderLeadDays,
-                            onPermissionAsked = viewModel::notificationPermissionAsked,
-                            onSendTestReminder = viewModel::sendTestReminder,
-                            onSetWallpaperColours = viewModel::setWallpaperColours,
-                            insets = insets,
-                        )
-                    },
                 )
             }
             entry<Screen.AddFood> { screen ->
                 AddFoodScreen(
+                    viewModel = viewModel,
+                    contracts = contracts,
                     screen = screen,
-                    state = state,
-                    formWrite = formWrite,
                     snackbar = snackbar,
-                    photos = photos,
-                    formPhotos = formPhotos,
-                    pickPhoto = pickPhoto,
-                    takePhoto = takePhoto,
-                    newCapture = viewModel::newCameraCapture,
-                    onMakePhoto = viewModel::makeFormPhoto,
-                    onFormPhotoRead = viewModel::formPhotoRead,
-                    onDiscardPhoto = viewModel::discardFormPhoto,
-                    onPerform = viewModel::perform,
-                    onFormWriteRead = viewModel::formWriteRead,
-                    recentHidden = recentHidden,
-                    onHideRecent = viewModel::hideRecent,
                     onManageAreas = { open(Screen.StorageAreas) },
-                    scannedDates = scannedDates,
                     onScanDate = { open(Screen.ScanDate(it)) },
-                    onScannedDateRead = viewModel::scannedDateRead,
                     onScan = {
                         // The scanner takes the place of the empty form.
                         close(screen)
                         open(Screen.Scan(screen.openAreaId))
                     },
-                    onTryAgain = viewModel::load,
                     onClose = { close(screen) },
                     onSaved = { scanNext ->
                         close(screen)
@@ -174,11 +129,8 @@ fun FridgeApp(
             }
             entry<Screen.Scan> { screen ->
                 ScanScreen(
-                    lookup = lookup,
+                    viewModel = viewModel,
                     snackbar = snackbar,
-                    onLookUp = viewModel::lookUp,
-                    onCancelLookup = viewModel::cancelLookup,
-                    onLookupShown = viewModel::lookupShown,
                     onOpenForm = { scanned, productId -> open(Screen.AddFood(productId, screen.openAreaId, scanned)) },
                     onAddByHand = { open(Screen.AddFood(openAreaId = screen.openAreaId)) },
                     onClose = { close(screen) },
@@ -197,62 +149,31 @@ fun FridgeApp(
             }
             entry<Screen.Food> { screen ->
                 FoodDetailScreen(
+                    viewModel = viewModel,
+                    contracts = contracts,
                     screen = screen,
-                    state = state,
-                    photo = photos[screen.productId],
-                    addingPhoto = screen.productId in photoImports,
-                    pickPhoto = pickPhoto,
-                    takePhoto = takePhoto,
-                    newCapture = viewModel::newCameraCapture,
-                    onPhotoPicked = { viewModel.setPhoto(screen.productId, it) },
-                    onRemovePhoto = { viewModel.removePhoto(screen.productId) },
                     snackbar = snackbar,
                     onEditProduct = { open(Screen.EditProduct(screen.productId)) },
                     onEditBatch = { open(Screen.EditBatch(it)) },
                     onAddBatch = { open(Screen.AddFood(productId = screen.productId, again = true)) },
-                    onPerform = viewModel::perform,
-                    onTryAgain = viewModel::load,
                     onBack = { close(screen) },
                 )
             }
             entry<Screen.EditProduct> { screen ->
-                EditProductScreen(
-                    screen = screen,
-                    state = state,
-                    formWrite = formWrite,
-                    snackbar = snackbar,
-                    onPerform = viewModel::perform,
-                    onFormWriteRead = viewModel::formWriteRead,
-                    onTryAgain = viewModel::load,
-                    onClose = { close(screen) },
-                )
+                EditProductScreen(viewModel, screen, snackbar, onClose = { close(screen) })
             }
             entry<Screen.EditBatch> { screen ->
                 EditBatchScreen(
+                    viewModel = viewModel,
                     screen = screen,
-                    state = state,
-                    formWrite = formWrite,
                     snackbar = snackbar,
-                    onPerform = viewModel::perform,
-                    onFormWriteRead = viewModel::formWriteRead,
                     onManageAreas = { open(Screen.StorageAreas) },
-                    scannedDates = scannedDates,
                     onScanDate = { open(Screen.ScanDate(it)) },
-                    onScannedDateRead = viewModel::scannedDateRead,
-                    onTryAgain = viewModel::load,
                     onClose = { close(screen) },
                 )
             }
             entry<Screen.StorageAreas> { screen ->
-                StorageAreasScreen(
-                    state = state,
-                    formWrite = formWrite,
-                    snackbar = snackbar,
-                    onPerform = viewModel::perform,
-                    onFormWriteRead = viewModel::formWriteRead,
-                    onTryAgain = viewModel::load,
-                    onBack = { close(screen) },
-                )
+                StorageAreasScreen(viewModel, snackbar, onBack = { close(screen) })
             }
         },
     )

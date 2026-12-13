@@ -11,6 +11,7 @@ import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.UseFirst
+import kotlinx.serialization.Serializable
 
 /** The data for one Home agenda card. Only the calendar agenda shows the storage area. */
 internal interface AgendaBatch {
@@ -111,6 +112,7 @@ data class FoodRow(
  *   empty set shows all food.
  * @property query The search text.
  */
+@Serializable
 data class FoodFilter(
     val areaId: String? = null,
     val category: Category? = null,

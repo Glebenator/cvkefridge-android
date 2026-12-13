@@ -1,6 +1,7 @@
 package com.cvke.fridge.ui
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -67,13 +68,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.BuildConfig
 import com.cvke.fridge.R
 import com.cvke.fridge.core.AppVersion
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.photo.ProductPhoto
-import com.cvke.fridge.reminder.ReminderSettings
 import com.cvke.fridge.ui.theme.BrandTile
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 import com.cvke.fridge.ui.theme.IconTile
@@ -94,27 +95,21 @@ import java.util.Locale
  * overdue items are never hidden on an earlier month. Tapping any day in the calendar focuses the agenda on all active
  * batches expiring on that day (including fresh future items). Tapping the same day again, or selecting "Needs
  * attention", returns to the default agenda.
- *
- * @param photos The photo of each product that has one.
- * @param reminders The reminder settings, or null before they are read.
  */
 @Composable
 fun HomeScreen(
-    state: FridgeUiState,
-    photos: Map<String, ProductPhoto>,
+    viewModel: FridgeViewModel,
     onViewAll: () -> Unit,
     onShowFreshness: (Freshness) -> Unit,
     onAddFood: () -> Unit,
     onScan: () -> Unit,
     onOpenFood: (productId: String) -> Unit,
-    onTryAgain: () -> Unit,
-    reminders: ReminderSettings?,
-    onTurnOnReminders: () -> Unit,
-    onDismissReminderOffer: () -> Unit,
-    onPermissionAsked: () -> Unit,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val photos by viewModel.photos.collectAsStateWithLifecycle()
+    val reminders by viewModel.reminderSettings.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val side = insets.horizontalPadding(16.dp)
     val ready = state as? FridgeUiState.Ready
@@ -125,29 +120,13 @@ fun HomeScreen(
     // Calendar UI state: preserved across tab switches and configuration changes.
     var selectedDateText by rememberSaveable { mutableStateOf<String?>(null) }
     var weekMode by rememberSaveable { mutableStateOf(false) }
-    var monthYear by rememberSaveable { mutableIntStateOf(ready?.today?.year ?: 0) }
-    var monthNum by rememberSaveable { mutableIntStateOf(ready?.today?.month ?: 0) }
-    var weekAnchorText by rememberSaveable { mutableStateOf<String?>(null) }
-
     val today = ready?.today
-    val displayedMonth = if (monthYear > 0 && monthNum in 1..12) {
-        CalendarMonth(monthYear, monthNum)
-    } else if (today != null) {
-        CalendarMonth.of(today)
-    } else {
-        null
-    }
-    val weekAnchor = weekAnchorText?.let(CalendarDate::parse) ?: today
+    var anchorDateText by rememberSaveable { mutableStateOf(today?.text) }
+    val anchor = anchorDateText?.let(CalendarDate::parse) ?: today
     val selectedDate = selectedDateText?.let(CalendarDate::parse)
 
-    fun setMonth(month: CalendarMonth) {
-        monthYear = month.year
-        monthNum = month.month
-    }
-
     fun jumpToDate(date: CalendarDate, select: Boolean) {
-        setMonth(CalendarMonth.of(date))
-        weekAnchorText = date.text
+        anchorDateText = date.text
         selectedDateText = if (select) date.text else null
     }
 
@@ -189,29 +168,27 @@ fun HomeScreen(
             if (offer != null) {
                 NotificationAccessHost(
                     asked = offer.permissionAsked,
-                    onAsked = onPermissionAsked,
-                    onTurnOn = onTurnOnReminders,
+                    onAsked = viewModel::notificationPermissionAsked,
+                    onTurnOn = { viewModel.setRemindersOn(on = true, fromOffer = true) },
                     // The person said no to the notifications. Home does not offer reminders again.
-                    onNotAllowed = onDismissReminderOffer,
+                    onNotAllowed = viewModel::dismissReminderOffer,
                 ) { _, turnOn, _ ->
-                    ReminderOffer(offer, onTurnOn = turnOn, onDismiss = onDismissReminderOffer, Modifier.padding(top = 16.dp))
+                    ReminderOffer(offer, onTurnOn = turnOn, onDismiss = viewModel::dismissReminderOffer, Modifier.padding(top = 16.dp))
                 }
             }
-            if (content != null && content.foodCount > 0 && today != null && displayedMonth != null && weekAnchor != null) {
+            if (content != null && content.foodCount > 0 && today != null && anchor != null) {
                 fun stepCalendar(delta: Int) {
-                    val anchor = if (weekMode) {
-                        weekAnchor.plusDays(7 * delta) ?: weekAnchor
+                    val next = if (weekMode) {
+                        anchor.plusDays(7 * delta) ?: anchor
                     } else {
-                        displayedMonth.plusMonths(delta).firstDay()
+                        CalendarMonth.of(anchor).plusMonths(delta).firstDay()
                     }
-                    setMonth(CalendarMonth.of(anchor))
-                    weekAnchorText = anchor.text
+                    anchorDateText = next.text
                 }
                 Spacer(Modifier.height(16.dp))
                 ExpiryCalendarCard(
                     today = today,
-                    month = displayedMonth,
-                    weekAnchor = weekAnchor,
+                    anchor = anchor,
                     weekMode = weekMode,
                     selectedDate = selectedDate,
                     scheduled = content.scheduled,
@@ -225,21 +202,14 @@ fun HomeScreen(
                     onStep = ::stepCalendar,
                     onToday = { jumpToDate(today, select = false) },
                     onToggleMode = {
-                        val nextWeekMode = !weekMode
-                        weekMode = nextWeekMode
-                        if (nextWeekMode) {
-                            val anchor = selectedDate ?: today
-                            weekAnchorText = anchor.text
-                            setMonth(CalendarMonth.of(anchor))
-                        } else {
-                            setMonth(CalendarMonth.of(selectedDate ?: weekAnchor))
-                        }
+                        weekMode = !weekMode
+                        anchorDateText = (selectedDate ?: if (weekMode) today else anchor).text
                     },
                 )
             }
             Spacer(Modifier.height(20.dp))
             if (state is FridgeUiState.LoadFailed) {
-                LoadFailed(onTryAgain)
+                LoadFailed(viewModel::load)
             } else if (selectedDate != null && content != null && content.foodCount > 0) {
                 SelectedDayAgenda(
                     date = selectedDate,
@@ -263,8 +233,7 @@ fun HomeScreen(
 @Composable
 private fun ExpiryCalendarCard(
     today: CalendarDate,
-    month: CalendarMonth,
-    weekAnchor: CalendarDate,
+    anchor: CalendarDate,
     weekMode: Boolean,
     selectedDate: CalendarDate?,
     scheduled: Map<CalendarDate, List<CalendarBatch>>,
@@ -278,26 +247,18 @@ private fun ExpiryCalendarCard(
     val locale = LocalConfiguration.current.locales[0]
     val firstDayOfWeek = remember(locale) { WeekFields.of(locale).firstDayOfWeek }
     val weekdays = remember(firstDayOfWeek) { HomeCalendar.weekdayOrder(firstDayOfWeek) }
-    val cells = remember(month, weekAnchor, weekMode, firstDayOfWeek, today, scheduled) {
+    val month = CalendarMonth.of(anchor)
+    val cells = remember(anchor, weekMode, firstDayOfWeek, today, scheduled) {
         if (weekMode) {
-            HomeCalendar.weekCells(weekAnchor, firstDayOfWeek, today, scheduled)
+            HomeCalendar.weekCells(anchor, firstDayOfWeek, today, scheduled)
         } else {
             HomeCalendar.monthCells(month, firstDayOfWeek, today, scheduled)
         }
     }
-    val headerMonth = if (weekMode) CalendarMonth.of(weekAnchor) else month
-    val monthTitle = remember(headerMonth, locale) { formatMonthYear(headerMonth, locale) }
-    val onTodayView = if (weekMode) {
-        cells.any { it.isToday }
-    } else {
-        month == CalendarMonth.of(today)
-    }
+    val monthTitle = remember(month, locale) { formatMonthYear(month, locale) }
+    val onTodayView = if (weekMode) cells.any { it.isToday } else month == CalendarMonth.of(today)
 
-    Card(
-        modifier.fillMaxWidth().testTag("home_calendar"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-    ) {
+    SurfaceCard(modifier.fillMaxWidth().testTag("home_calendar"), prominent = true) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -332,20 +293,14 @@ private fun ExpiryCalendarCard(
                 ) {
                     Text(stringResource(if (weekMode) R.string.calendar_month_view else R.string.calendar_week_view))
                 }
-                IconButton(onClick = { onStep(-1) }, Modifier.testTag("calendar_prev")) {
-                    Icon(
-                        painterResource(R.drawable.ic_chevron_left),
-                        contentDescription = stringResource(if (weekMode) R.string.calendar_previous_week else R.string.calendar_previous_month),
-                        tint = scheme.onSurfaceVariant,
-                    )
+                @Composable
+                fun Step(delta: Int, tag: String, @DrawableRes icon: Int, @StringRes week: Int, @StringRes month: Int) {
+                    IconButton(onClick = { onStep(delta) }, Modifier.testTag(tag)) {
+                        Icon(painterResource(icon), contentDescription = stringResource(if (weekMode) week else month), tint = scheme.onSurfaceVariant)
+                    }
                 }
-                IconButton(onClick = { onStep(1) }, Modifier.testTag("calendar_next")) {
-                    Icon(
-                        painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = stringResource(if (weekMode) R.string.calendar_next_week else R.string.calendar_next_month),
-                        tint = scheme.onSurfaceVariant,
-                    )
-                }
+                Step(-1, "calendar_prev", R.drawable.ic_chevron_left, R.string.calendar_previous_week, R.string.calendar_previous_month)
+                Step(1, "calendar_next", R.drawable.ic_chevron_right, R.string.calendar_next_week, R.string.calendar_next_month)
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -388,7 +343,6 @@ private fun CalendarDayTile(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val status = CvkeFridgeTheme.status
     val dateLabel = longDateText(cell.date)
     val description = if (cell.batches.isEmpty()) {
         stringResource(R.string.calendar_day_empty_description, dateLabel)
@@ -447,12 +401,7 @@ private fun CalendarDayTile(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for (freshness in cell.dotFreshnesses) {
-                val baseColor = when (freshness) {
-                    Freshness.EXPIRED -> scheme.error
-                    Freshness.EXPIRING -> status.warning
-                    Freshness.FRESH -> status.success
-                    Freshness.NO_EXPIRY_DATE -> scheme.outline
-                }
+                val baseColor = if (freshness == Freshness.NO_EXPIRY_DATE) scheme.outline else freshnessColor(freshness)
                 Box(
                     Modifier
                         .size(5.dp)
@@ -507,14 +456,7 @@ private fun SelectedDayAgenda(
                 }
             }
         } else {
-            Column(
-                Modifier.fillMaxWidth().testTag("calendar_day_list"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                for (batch in batches) {
-                    AgendaBatchCard(batch, photos[batch.productId], onOpenFood, Modifier.testTag("calendar_batch_${batch.id}"))
-                }
-            }
+            AgendaBatchList(batches, photos, onOpenFood, "calendar_day_list") { batch -> "calendar_batch_${batch.id}" }
         }
     }
 }
@@ -546,11 +488,7 @@ private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) 
     val status = CvkeFridgeTheme.status
     val noValue = stringResource(R.string.hero_no_value)
     val number = numberFormat()
-    Card(
-        modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-    ) {
+    SurfaceCard(modifier.fillMaxWidth(), prominent = true) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -575,12 +513,11 @@ private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) 
                 first = { item ->
                     Metric(
                         R.drawable.ic_clock,
-                        content?.let { number(it.expiringCount) } ?: noValue,
+                        content?.expiringCount,
                         stringResource(R.string.metric_expiring),
                         status.warning,
                         status.warningContainer,
                         status.onWarningContainer,
-                        enabled = content != null,
                         onClick = { onShowFreshness(Freshness.EXPIRING) },
                         item.testTag("metric_expiring"),
                     )
@@ -588,12 +525,11 @@ private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) 
                 second = { item ->
                     Metric(
                         R.drawable.ic_alert_outline,
-                        content?.let { number(it.expiredCount) } ?: noValue,
+                        content?.expiredCount,
                         stringResource(R.string.metric_expired),
                         scheme.error,
                         scheme.errorContainer,
                         scheme.onErrorContainer,
-                        enabled = content != null,
                         onClick = { onShowFreshness(Freshness.EXPIRED) },
                         item.testTag("metric_expired"),
                     )
@@ -611,16 +547,17 @@ private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) 
 @Composable
 private fun Metric(
     @DrawableRes icon: Int,
-    value: String,
+    count: Int?,
     label: String,
     color: Color,
     container: Color,
     onContainer: Color,
-    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val value = count?.let { numberFormat()(it) } ?: stringResource(R.string.hero_no_value)
+    val enabled = count != null
     val action = stringResource(R.string.metric_show)
     Surface(
         onClick = onClick,
@@ -712,17 +649,25 @@ private fun NeedsAttention(
                         }
                     }
                 }
-                AttentionPhase.LIST -> {
-                    Column(
-                        Modifier.fillMaxWidth().testTag("attention_list"),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        content?.attention.orEmpty().forEach { batch ->
-                            AgendaBatchCard(batch, photos[batch.productId], onOpenFood, Modifier.testTag("attention_${batch.id}"))
-                        }
-                    }
+                AttentionPhase.LIST -> AgendaBatchList(content?.attention.orEmpty(), photos, onOpenFood, "attention_list") { batch ->
+                    "attention_${batch.id}"
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AgendaBatchList(
+    batches: List<AgendaBatch>,
+    photos: Map<String, ProductPhoto>,
+    onOpenFood: (String) -> Unit,
+    tag: String,
+    batchTag: (AgendaBatch) -> String,
+) {
+    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (batch in batches) {
+            AgendaBatchCard(batch, photos[batch.productId], onOpenFood, Modifier.testTag(batchTag(batch)))
         }
     }
 }
@@ -743,30 +688,12 @@ private fun AgendaBatchCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val status = CvkeFridgeTheme.status
-    val container: Color
-    val onContainer: Color
-    val accent: Color
-    val statusIcon: Int
-    when (batch.freshness) {
-        Freshness.EXPIRED -> {
-            container = scheme.errorContainer
-            onContainer = scheme.onErrorContainer
-            accent = scheme.error
-            statusIcon = R.drawable.ic_alert
-        }
-        Freshness.EXPIRING -> {
-            container = status.warningContainer
-            onContainer = status.onWarningContainer
-            accent = status.warning
-            statusIcon = R.drawable.ic_clock
-        }
-        else -> {
-            container = scheme.surfaceContainerLow
-            onContainer = scheme.onSurface
-            accent = status.success
-            statusIcon = R.drawable.ic_calendar
-        }
+    val (container, onContainer, statusIcon) = when (batch.freshness) {
+        Freshness.EXPIRED -> Triple(scheme.errorContainer, scheme.onErrorContainer, R.drawable.ic_alert)
+        Freshness.EXPIRING -> Triple(status.warningContainer, status.onWarningContainer, R.drawable.ic_clock)
+        else -> Triple(scheme.surfaceContainerLow, scheme.onSurface, R.drawable.ic_calendar)
     }
+    val accent = if (batch.freshness == Freshness.NO_EXPIRY_DATE) status.success else freshnessColor(batch.freshness)
     val separator = stringResource(R.string.meta_separator)
     val meta = listOfNotNull(
         quantityText(batch.quantity, batch.unit),

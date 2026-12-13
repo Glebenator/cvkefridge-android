@@ -13,12 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,15 +26,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.cvke.fridge.R
+import com.cvke.fridge.ui.theme.BrandSpinner
 import kotlinx.coroutines.launch
+
+class PhotoContracts(
+    val pickPhoto: ActivityResultContract<Unit, Uri?>,
+    val takePhoto: ActivityResultContract<Uri, Boolean>,
+)
 
 /**
  * The two sources of a product photo: the camera app of the phone, and the photo picker of Android.
@@ -61,15 +68,11 @@ private enum class CameraDialog { NONE, EXPLAIN, BLOCKED }
  * The camera app writes the picture into a file of the app (see [com.cvke.fridge.photo.CameraCaptures]). The address
  * of the file stays when Android stops the app while the camera app is open, so the picture is not lost.
  *
- * @param pickPhoto Opens the photo picker. The device tests give a source with no screen.
- * @param takePhoto Opens the camera app with the address of the file for the picture. The device tests give a camera
- *   with no screen.
  * @param newCapture Makes the address of a new file for a picture.
  */
 @Composable
 fun rememberPhotoSources(
-    pickPhoto: ActivityResultContract<Unit, Uri?>,
-    takePhoto: ActivityResultContract<Uri, Boolean>,
+    contracts: PhotoContracts,
     newCapture: suspend () -> Uri,
     onPicture: (Uri) -> Unit,
 ): PhotoSources {
@@ -84,8 +87,8 @@ fun rememberPhotoSources(
     var dialog by rememberSaveable { mutableStateOf(CameraDialog.NONE) }
     var capture by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(pickPhoto) { uri -> if (uri != null) onPicture(uri) }
-    val camera = rememberLauncherForActivityResult(takePhoto) { taken ->
+    val picker = rememberLauncherForActivityResult(contracts.pickPhoto) { uri -> if (uri != null) onPicture(uri) }
+    val camera = rememberLauncherForActivityResult(contracts.takePhoto) { taken ->
         val uri = capture?.let(Uri::parse)
         capture = null
         // With no picture, the empty file goes at the next start.
@@ -158,31 +161,11 @@ fun PhotoButtons(sources: PhotoSources, modifier: Modifier = Modifier) {
 /** "Change photo", with a menu of the two sources. With no camera, it opens the photo picker at once. */
 @Composable
 fun ChangePhotoButton(sources: PhotoSources) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        PhotoButton(R.drawable.ic_image_edit, R.string.photo_change, "photo_change") {
-            if (sources.canTake) open = true else sources.choose()
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.photo_take)) },
-                onClick = {
-                    open = false
-                    sources.take()
-                },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_camera), contentDescription = null) },
-                modifier = Modifier.testTag("photo_change_take"),
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.photo_choose)) },
-                onClick = {
-                    open = false
-                    sources.choose()
-                },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_image_plus), contentDescription = null) },
-                modifier = Modifier.testTag("photo_change_choose"),
-            )
-        }
+    OptionMenu(anchor = { open ->
+        PhotoButton(R.drawable.ic_image_edit, R.string.photo_change, "photo_change", if (sources.canTake) open else sources.choose)
+    }) {
+        MenuItem(stringResource(R.string.photo_take), "photo_change_take", R.drawable.ic_camera, onClick = sources.take)
+        MenuItem(stringResource(R.string.photo_choose), "photo_change_choose", R.drawable.ic_image_plus, onClick = sources.choose)
     }
 }
 
@@ -191,5 +174,17 @@ fun ChangePhotoButton(sources: PhotoSources) {
 fun PhotoButton(@DrawableRes icon: Int, @StringRes label: Int, tag: String, onClick: () -> Unit) {
     TextButton(onClick, Modifier.testTag(tag), contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
         ButtonLabel(icon, stringResource(label))
+    }
+}
+
+@Composable
+internal fun PhotoAddingRow(tag: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BrandSpinner()
+        Text(stringResource(R.string.photo_adding), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
     }
 }

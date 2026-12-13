@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -64,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +92,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
@@ -107,7 +110,9 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.Json
 
 /**
  * A screen above the tabs: a top app bar with the [title] and a button that goes back, the [content], and the
@@ -288,23 +293,79 @@ internal fun NoteField(
 
 /** Apply the date accepted in the scanner to its form before consuming the result. */
 @Composable
-internal fun ScannedDateEffect(scanned: ScannedDate?, token: String, onRead: (String) -> Unit, onDate: (ScannedDate) -> Unit) {
+internal fun ScannedDateEffect(viewModel: FridgeViewModel, token: String, onDate: (ScannedDate) -> Unit) {
+    val dates by viewModel.scannedDates.collectAsStateWithLifecycle()
+    val scanned = dates[token]
     LaunchedEffect(token, scanned) {
         if (scanned != null) {
             onDate(scanned)
-            onRead(token)
+            viewModel.scannedDateRead(token)
+        }
+    }
+}
+
+internal data class FormSubmission(val token: String, val saving: Boolean, val failed: FormWrite.Failed?)
+
+@Composable
+internal fun rememberFormSubmission(viewModel: FridgeViewModel, onSaved: () -> Unit): FormSubmission {
+    val token = rememberSaveable { UUID.randomUUID().toString() }
+    val write = viewModel.formWrite.collectAsStateWithLifecycle().value
+    LaunchedEffect(token, write) {
+        if (write == FormWrite.Saved(token)) {
+            viewModel.formWriteRead(token)
+            onSaved()
+        }
+    }
+    return FormSubmission(token, write == FormWrite.Saving(token), (write as? FormWrite.Failed)?.takeIf { it.token == token })
+}
+
+@Composable
+internal fun EditFormScreen(
+    title: String,
+    tag: String,
+    snackbar: SnackbarHostState,
+    submission: FormSubmission,
+    onClose: () -> Unit,
+    onSave: () -> Unit,
+    fields: @Composable ColumnScope.() -> Unit,
+) {
+    SubScreen(title, onClose, snackbar, tag, close = true, bottomBar = {
+        FormButtons {
+            Button(onClick = { if (!submission.saving) onSave() }, Modifier.testTag("save"), enabled = !submission.saving) {
+                Text(stringResource(R.string.action_save))
+            }
+        }
+    }) { padding ->
+        FormColumn(padding) {
+            fields()
+            submission.failed?.let { SaveFailedNote(it.reason) }
         }
     }
 }
 
 @Composable
-internal fun SavedEffect(formWrite: FormWrite, token: String, onFormWriteRead: (String) -> Unit, onSaved: () -> Unit) {
-    LaunchedEffect(token, formWrite) {
-        if (formWrite == FormWrite.Saved(token)) {
-            onFormWriteRead(token)
-            onSaved()
-        }
-    }
+internal fun NameField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    nameError: String?,
+    modifier: Modifier = Modifier,
+    area: Boolean = false,
+    imeAction: ImeAction = ImeAction.Done,
+    supportingContent: (@Composable () -> Unit)? = null,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth().semantics { if (nameError != null) error(nameError) }
+            .testTag(if (area) "field_area_name" else "field_name"),
+        label = { Text(stringResource(R.string.field_name)) },
+        supportingText = if (nameError == null) supportingContent else {
+            { Text(nameError, Modifier.testTag(if (area) "error_area_name" else "error_name")) }
+        },
+        isError = nameError != null,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
+        singleLine = true,
+    )
 }
 
 @Composable
@@ -447,17 +508,7 @@ fun ExpiryField(
     modifier: Modifier = Modifier,
     printedNote: String? = null,
 ) {
-    var picking by rememberSaveable { mutableStateOf(false) }
-    if (picking) {
-        DateDialog(
-            initial = expiry?.date,
-            onConfirm = {
-                picking = false
-                onChange(ExpiryInput.Printed(it))
-            },
-            onDismiss = { picking = false },
-        )
-    }
+    val pickDate = rememberDatePick(expiry?.date) { onChange(ExpiryInput.Printed(it)) }
     val supporting = when {
         expiry?.source == ExpirySource.ESTIMATED ->
             stringResource(R.string.expiry_help_estimated, estimateHint ?: stringResource(R.string.expiry_estimate_plain))
@@ -474,7 +525,7 @@ fun ExpiryField(
                 expiry.source == ExpirySource.ESTIMATED -> stringResource(R.string.expiry_estimated, dateText(expiry.date))
                 else -> dateText(expiry.date)
             },
-            onClick = { picking = true },
+            onClick = pickDate,
             tag = "field_expiry",
             icon = R.drawable.ic_calendar,
             supportingText = supporting,
@@ -494,32 +545,25 @@ fun ExpiryField(
                 }
             }
         }
-        if (expiry?.source == ExpirySource.PRINTED) DateTypeField(dateType, onDateTypeChange, Modifier.padding(top = 4.dp))
-    }
-}
-
-/**
- * What the package says about the printed date: "Use by", "Best before", or "Not known", as Material segmented buttons
- * with one selection. The app does not guess the date type, so "Not known" is a value that the person can select again.
- */
-@Composable
-private fun DateTypeField(dateType: DateType?, onChange: (DateType?) -> Unit, modifier: Modifier = Modifier) {
-    val options = listOf(DateType.USE_BY, DateType.BEST_BEFORE, null)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Screen readers hear the label, and then each button as one of three choices.
-        Text(
-            stringResource(R.string.date_type_label),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        SegmentedChoices(
-            options = options,
-            selected = dateType,
-            optionLabel = { stringResource(dateTypeLabel(it)) },
-            optionTag = { option -> "date_type_${option?.key ?: "unknown"}" },
-            onSelect = onChange,
-            tag = "field_date_type",
-        )
+        if (expiry?.source == ExpirySource.PRINTED) {
+            val options = listOf(DateType.USE_BY, DateType.BEST_BEFORE, null)
+            Column(Modifier.padding(top = 4.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Screen readers hear the label, and then each button as one of three choices.
+                Text(
+                    stringResource(R.string.date_type_label),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                SegmentedChoices(
+                    options = options,
+                    selected = dateType,
+                    optionLabel = { stringResource(dateTypeLabel(it)) },
+                    optionTag = { option -> "date_type_${option?.key ?: "unknown"}" },
+                    onSelect = onDateTypeChange,
+                    tag = "field_date_type",
+                )
+            }
+        }
     }
 }
 
@@ -541,23 +585,12 @@ fun OpenedDateField(
     onChange: (CalendarDate?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var picking by rememberSaveable { mutableStateOf(false) }
-    if (picking) {
-        DateDialog(
-            initial = openedDate,
-            onConfirm = {
-                picking = false
-                onChange(it)
-            },
-            onDismiss = { picking = false },
-            latest = today,
-        )
-    }
+    val pickDate = rememberDatePick(openedDate, today, onChange)
     Column(modifier) {
         PickerField(
             label = stringResource(R.string.field_opened_date),
             value = openedDate?.let { dateText(it) } ?: stringResource(R.string.opened_date_none),
-            onClick = { picking = true },
+            onClick = pickDate,
             tag = "field_opened_date",
             icon = R.drawable.ic_calendar,
             supportingText = when {
@@ -571,6 +604,22 @@ fun OpenedDateField(
             }
         }
     }
+}
+
+@Composable
+internal fun rememberDatePick(
+    initial: CalendarDate?,
+    latest: CalendarDate? = null,
+    onConfirm: (CalendarDate) -> Unit,
+): () -> Unit {
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (open) {
+        DateDialog(initial, onConfirm = {
+            open = false
+            onConfirm(it)
+        }, onDismiss = { open = false }, latest = latest)
+    }
+    return { open = true }
 }
 
 /**
@@ -609,10 +658,8 @@ fun DateDialog(initial: CalendarDate?, onConfirm: (CalendarDate) -> Unit, onDism
     }
 }
 
-private val firstDay = checkNotNull(CalendarDate.of(1970, 1, 1))
-
 /** The instant of the start of the date in UTC. The Material date picker uses this value for a date. */
-private fun utcMillis(date: CalendarDate): Long = firstDay.daysUntil(date) * 86_400_000L
+private fun utcMillis(date: CalendarDate): Long = date.toLocalDate().toEpochDay() * 86_400_000L
 
 private val dateFormatters = ConcurrentHashMap<Pair<Locale, FormatStyle>, DateTimeFormatter>()
 
@@ -661,3 +708,8 @@ fun SaveFailedNote(reason: RejectionReason?, modifier: Modifier = Modifier) {
         }
     }
 }
+
+internal inline fun <reified T> jsonSaver(): Saver<T, String> = Saver(
+    save = { Json.encodeToString(it) },
+    restore = { Json.decodeFromString<T>(it) },
+)

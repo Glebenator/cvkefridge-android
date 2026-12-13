@@ -53,13 +53,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.TestReminderButton
 import com.cvke.fridge.reminder.NotificationAccess
 import com.cvke.fridge.reminder.ReminderRules
 import com.cvke.fridge.reminder.ReminderSchedule
 import com.cvke.fridge.reminder.ReminderSettings
-import com.cvke.fridge.settings.AppearanceSettings
 import com.cvke.fridge.ui.theme.Size
 import java.time.Instant
 import java.time.ZoneId
@@ -77,23 +77,16 @@ import java.time.ZoneId
  * "Wallpaper colours" is on at the start. Off gives the colours of CVKE Fridge (ADR 0008). Android 10 and 11 have no
  * wallpaper colours, so the switch is not there.
  *
- * @param settings The reminder settings, or null before the first read.
- * @param appearance How the app looks, or null before the first read.
  * @param insets The insets of the top edge and the sides. The navigation bar is below the screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    settings: ReminderSettings?,
-    appearance: AppearanceSettings?,
-    onSetRemindersOn: (Boolean) -> Unit,
-    onSetTime: (minuteOfDay: Int) -> Unit,
-    onSetLeadDays: (Int) -> Unit,
-    onPermissionAsked: () -> Unit,
-    onSendTestReminder: () -> Unit,
-    onSetWallpaperColours: (Boolean) -> Unit,
+    viewModel: FridgeViewModel,
     insets: PaddingValues,
 ) {
+    val settings = viewModel.reminderSettings.collectAsStateWithLifecycle().value
+    val appearance = viewModel.appearance.collectAsStateWithLifecycle().value
     var timeDialog by rememberSaveable { mutableStateOf(false) }
     var leadDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -102,10 +95,10 @@ fun SettingsScreen(
         // The settings come from small files. The screen is empty for the short time of the first read.
         if (settings == null || appearance == null) return@Column
         if (timeDialog) {
-            TimeDialog(settings.minuteOfDay, onConfirm = { onSetTime(it); timeDialog = false }, onDismiss = { timeDialog = false })
+            TimeDialog(settings.minuteOfDay, onConfirm = { viewModel.setReminderTime(it); timeDialog = false }, onDismiss = { timeDialog = false })
         }
         if (leadDialog) {
-            LeadDialog(settings.leadDays, onSelect = { onSetLeadDays(it); leadDialog = false }, onDismiss = { leadDialog = false })
+            LeadDialog(settings.leadDays, onSelect = { viewModel.setReminderLeadDays(it); leadDialog = false }, onDismiss = { leadDialog = false })
         }
         Box(
             Modifier.fillMaxSize().padding(insets.horizontalPadding()),
@@ -122,15 +115,15 @@ fun SettingsScreen(
                 SectionTitle(stringResource(R.string.settings_reminders))
                 NotificationAccessHost(
                     asked = settings.permissionAsked,
-                    onAsked = onPermissionAsked,
-                    onTurnOn = { onSetRemindersOn(true) },
+                    onAsked = viewModel::notificationPermissionAsked,
+                    onTurnOn = { viewModel.setRemindersOn(true) },
                     onNotAllowed = {},
                 ) { access, turnOn, fix ->
                     SwitchItem(
                         title = stringResource(R.string.reminders_switch),
                         body = stringResource(R.string.reminders_switch_body),
                         checked = settings.enabled,
-                        onChange = { on -> if (on) turnOn() else onSetRemindersOn(false) },
+                        onChange = { on -> if (on) turnOn() else viewModel.setRemindersOn(false) },
                         tag = "reminders_switch",
                     )
                     if (settings.enabled) {
@@ -139,7 +132,7 @@ fun SettingsScreen(
                         SettingItem(stringResource(R.string.reminders_lead), leadText(settings.leadDays), "reminders_lead") { leadDialog = true }
                         if (access == NotificationAccess.ALLOWED) NextReminder(settings, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         // Only the debug build has this button. The release build has no control here.
-                        TestReminderButton(onSendTestReminder, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        TestReminderButton(viewModel::sendTestReminder, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -148,7 +141,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.wallpaper_colours),
                         body = stringResource(R.string.wallpaper_colours_body),
                         checked = appearance.wallpaperColours,
-                        onChange = onSetWallpaperColours,
+                        onChange = viewModel::setWallpaperColours,
                         tag = "wallpaper_colours_switch",
                     )
                 }

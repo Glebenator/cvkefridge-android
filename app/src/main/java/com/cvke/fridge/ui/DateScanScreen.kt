@@ -2,6 +2,7 @@ package com.cvke.fridge.ui
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.util.Size as PixelSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,8 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,7 +52,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
-import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.inventory.DateCandidate
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.DateOrder
@@ -80,7 +78,6 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
-import android.util.Size as PixelSize
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -131,10 +128,10 @@ fun DateScanScreen(
     onClose: () -> Unit,
     readsWithoutCamera: Flow<ScanRead> = emptyFlow(),
 ) {
-    var result by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
+    var result by rememberSaveable(stateSaver = jsonSaver<List<DateCandidate>?>()) { mutableStateOf<List<DateCandidate>?>(null) }
     var entering by rememberSaveable { mutableStateOf(false) }
     // The dates of the last result. When the camera reads again, it ignores them for a short time.
-    var lastResult by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
+    var lastResult by rememberSaveable(stateSaver = jsonSaver<List<DateCandidate>?>()) { mutableStateOf<List<DateCandidate>?>(null) }
     // The photo of the read text, in memory only, while the result shows.
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var stillReading by remember { mutableStateOf(false) }
@@ -467,26 +464,3 @@ private const val NO_DATE_MILLIS = 5_000L
 
 /** The dates that the live reader confirmed count for a still picture with no date for this time. */
 private const val LIVE_FALLBACK_MILLIS = 4_000L
-
-/** Keeps the result when the screen turns, and when Android stops the app in the background. */
-private val CandidatesSaver: Saver<List<DateCandidate>?, Any> = listSaver(
-    save = { candidates ->
-        candidates.orEmpty().flatMap {
-            listOf(it.date.text, it.kind.name, it.text, it.labelWords.orEmpty(), it.monthOnly, it.yearAssumed, it.longAgo)
-        }
-    },
-    restore = { saved ->
-        saved.chunked(7).mapNotNull { values ->
-            val date = CalendarDate.parse(values[0] as String) ?: return@mapNotNull null
-            DateCandidate(
-                date = date,
-                kind = DateKind.valueOf(values[1] as String),
-                text = values[2] as String,
-                labelWords = (values[3] as String).ifEmpty { null },
-                monthOnly = values[4] as Boolean,
-                yearAssumed = values[5] as Boolean,
-                longAgo = values[6] as Boolean,
-            )
-        }.takeIf { it.isNotEmpty() }
-    },
-)

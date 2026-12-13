@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.SystemClock
+import android.util.Size as PixelSize
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -111,7 +112,6 @@ import com.cvke.fridge.scan.ScanWindowSpec
 import com.cvke.fridge.scan.deviceToday
 import com.cvke.fridge.scan.scannedCode
 import com.cvke.fridge.ui.theme.BrandSpinner
-import android.util.Size as PixelSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -154,16 +154,14 @@ private enum class CameraAccess {
  */
 @Composable
 fun ScanScreen(
-    lookup: LookupState,
+    viewModel: FridgeViewModel,
     snackbar: SnackbarHostState,
-    onLookUp: (ScannedCode, again: Boolean) -> Unit,
-    onCancelLookup: () -> Unit,
-    onLookupShown: (id: Long) -> Unit,
     onOpenForm: (Scanned, productId: String?) -> Unit,
     onAddByHand: () -> Unit,
     onClose: () -> Unit,
     readsWithoutCamera: Flow<ScanRead> = emptyFlow(),
 ) {
+    val lookup = viewModel.lookup.collectAsStateWithLifecycle().value
     var typing by rememberSaveable { mutableStateOf(false) }
     // The last read that the scanner looked up. When the scanner opens again, it ignores this read for a short time.
     var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -171,14 +169,14 @@ fun ScanScreen(
 
     LaunchedEffect(lookup) {
         if (lookup is LookupState.Done) {
-            onLookupShown(lookup.id)
+            viewModel.lookupShown(lookup.id)
             onOpenForm(lookup.scanned, lookup.productId)
         }
     }
     // "again" is true only for "Try again": that lookup sends a request also when the lookup pause is on.
     fun lookUp(code: ScannedCode, again: Boolean = false) {
         lastKey = code.key
-        onLookUp(code, again)
+        viewModel.lookUp(code, again)
     }
 
     val haptics = LocalHapticFeedback.current
@@ -212,14 +210,14 @@ fun ScanScreen(
     ScannerScaffold(camera, BARCODE_SCANNER, idle, onClose, snackbar = snackbar) {
         when (lookup) {
             is LookupState.Looking -> ScannerProgress(stringResource(R.string.lookup_looking, lookup.code.barcode), textTag = "lookup_looking") {
-                TextButton(onCancelLookup, Modifier.testTag("lookup_cancel")) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(viewModel::cancelLookup, Modifier.testTag("lookup_cancel")) { Text(stringResource(R.string.action_cancel)) }
             }
             is LookupState.Failed -> Failed(
                 lookup,
-                onScanAgain = onCancelLookup,
+                onScanAgain = viewModel::cancelLookup,
                 onTryAgain = { lookUp(lookup.code, again = true) },
                 onEnterByHand = {
-                    onCancelLookup()
+                    viewModel.cancelLookup()
                     onOpenForm(Scanned(lookup.code.barcode, ScanSource.NOT_LOOKED_UP).withDate(lookup.code), null)
                 },
             )

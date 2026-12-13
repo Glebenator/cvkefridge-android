@@ -1,3 +1,5 @@
+@file:UseSerializers(CalendarDateSerializer::class)
+
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Batch
@@ -5,22 +7,34 @@ import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /** What the person selected for the expiry date in a form. */
+@Serializable
 sealed interface ExpiryInput {
     /** The estimated date of the app. It follows the food, the storage area, and the date added. */
+    @Serializable
     data object Suggested : ExpiryInput
 
     /** The printed date that the person entered. The app does not change it. */
+    @Serializable
     data class Printed(val date: CalendarDate) : ExpiryInput
 
     /**
      * The date that the person chose because the food was still good (see [LaterExpiry]). It stays a chosen date while
      * the person does not select another date in the form.
      */
+    @Serializable
     data class Chosen(val date: CalendarDate) : ExpiryInput
 
     /** No expiry date. */
+    @Serializable
     data object None : ExpiryInput
 
     companion object {
@@ -58,4 +72,10 @@ object ExpiryChoice {
         val unchanged = storageAreaId == original.storageAreaId && dateAdded == original.dateAdded
         return if (unchanged) kept ?: estimate else estimate ?: kept
     }
+}
+
+internal object CalendarDateSerializer : KSerializer<CalendarDate> {
+    override val descriptor = PrimitiveSerialDescriptor("CalendarDate", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: CalendarDate) = encoder.encodeString(value.text)
+    override fun deserialize(decoder: Decoder) = requireNotNull(CalendarDate.parse(decoder.decodeString()))
 }

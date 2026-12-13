@@ -9,7 +9,6 @@ import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.FoodTable
-import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageHints
@@ -130,12 +129,6 @@ sealed interface LookupState {
     data class Failed(val code: ScannedCode, val failure: LookupFailure) : LookupState
 }
 
-/**
- * A request to show My Fridge with a freshness filter, from a tap on the reminder notification. The tabs screen shows
- * it and then calls [FridgeViewModel.showRequestDone] with the [id].
- */
-data class ShowRequest(val id: Long, val freshness: Set<Freshness>)
-
 /** The photo of the add form while the app makes it from a picture, and after. */
 sealed interface FormPhoto {
     data object Making : FormPhoto
@@ -228,10 +221,10 @@ class FridgeViewModel(
     /** The reminder settings, or null before the first read. */
     val reminderSettings: StateFlow<ReminderSettings?> = reminders.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _showRequest = MutableStateFlow<ShowRequest?>(null)
+    private val _attentionRequestId = MutableStateFlow<Long?>(null)
 
     /** The request of a tap on the reminder, or null. */
-    val showRequest: StateFlow<ShowRequest?> = _showRequest.asStateFlow()
+    val attentionRequestId: StateFlow<Long?> = _attentionRequestId.asStateFlow()
     private var showCount = 0L
 
     /** The photo of each product that has one. */
@@ -251,15 +244,15 @@ class FridgeViewModel(
     val formPhotos: StateFlow<Map<String, FormPhoto>> = _formPhotos.asStateFlow()
 
     /** How the app looks, or null before the first read. A file that cannot be read gives the default settings. */
-    val appearance: StateFlow<AppearanceSettings?> = appearanceStore.data
-        .catch { failure -> if (failure is IOException) emit(AppearanceSettingsSerializer.defaultValue) else throw failure }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val appearance: StateFlow<AppearanceSettings?> = appearanceStore.asState(AppearanceSettingsSerializer.defaultValue, null) { it }
 
-    /** The products that the person removed from the recent foods, by identifier. A file that cannot be read gives none. */
-    val recentHidden: StateFlow<Map<String, Long>> = recentStore.data
-        .catch { failure -> if (failure is IOException) emit(RecentSettingsSerializer.defaultValue) else throw failure }
-        .map { it.hidden }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    /** The products that the person removed from the recent foods, by identifier. */
+    val recentHidden = recentStore.asState(RecentSettingsSerializer.defaultValue, emptyMap()) { it.hidden }
+
+    private fun <T, R> DataStore<T>.asState(default: T, initial: R, transform: (T) -> R): StateFlow<R> = data
+        .catch { failure -> if (failure is IOException) emit(default) else throw failure }
+        .map { transform(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initial)
 
     /** What the last read or write gave. One read or write runs at a time. */
     private class Loaded(val changes: List<Change>, val inventory: Inventory, val foods: FoodTable, val origin: String)
@@ -277,22 +270,31 @@ class FridgeViewModel(
     private var storageHints: StorageHints? = null
     private var noticeCount = 0L
 
-    init {
+    private fun postNotice(
+        message: NoticeMessage,
+        undo: InventoryAction.Undo? = null,
+        retry: InventoryAction? = null,
+        restorePhoto: RemovedPhoto? = null,
+    ) {
+        _notice.value = Notice(++noticeCount, message, undo, retry, restorePhoto)
+    }
+
+    // The stores dispatch to their I/O threads. Cleanup and reminder refresh can wait for the next attempt.
+    private fun launchIo(errorNotice: NoticeMessage? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                photoStore.read()
+                block()
             } catch (_: IOException) {
-                // The screens show the category icons.
+                errorNotice?.let { postNotice(it) }
             }
         }
-        viewModelScope.launch {
-            // The files of forms that closed with no save, and of pictures of the camera that did not come back.
-            try {
-                photoStore.cleanPrepared()
-                cameraCaptures.clean()
-            } catch (_: IOException) {
-                // The next start tries again.
-            }
+    }
+
+    init {
+        launchIo { photoStore.read() }
+        launchIo {
+            photoStore.cleanPrepared()
+            cameraCaptures.clean()
         }
         load()
         // Sets the alarm again. Android removes it when the person stops the app in its settings.
@@ -304,7 +306,7 @@ class FridgeViewModel(
         if (_state.value is FridgeUiState.LoadFailed) _state.value = FridgeUiState.Loading
         viewModelScope.launch {
             mutex.withLock {
-                try {
+                fileOperation(onFailure = { _state.value = FridgeUiState.LoadFailed }) {
                     val origin = phoneId.get()
                     val changes = changeLog.read()
                     val inventory = withContext(work) { Inventory.replay(changes) }
@@ -314,15 +316,11 @@ class FridgeViewModel(
                         show(Loaded(changes, inventory, known ?: FoodTable(emptyList()), origin))
                     }
                     val table = known ?: readFoods().also { foods = it }
-                    if (tips == null) tips = readOptional(readBeforeDateTips, NO_TIPS)
+                    if (tips == null) tips = fileOperation({ NO_TIPS }) { readBeforeDateTips() }
                     inventoryChanged(inventory)
                     // No message with "Undo" can bring back a product of an earlier log.
                     cleanPhotos(inventory)
                     show(Loaded(changes, inventory, table, origin))
-                } catch (_: IOException) {
-                    _state.value = FridgeUiState.LoadFailed
-                } catch (_: IllegalArgumentException) {
-                    _state.value = FridgeUiState.LoadFailed
                 }
             }
         }
@@ -343,26 +341,40 @@ class FridgeViewModel(
     fun perform(action: InventoryAction, formToken: String? = null, photo: PreparedPhoto? = null) {
         if (formToken != null) _formWrite.value = FormWrite.Saving(formToken)
         viewModelScope.launch {
-            val result = mutex.withLock { write(action) }
-            // The photo of the add form goes to the product after the write. A product that is not saved gets no photo.
-            if (photo != null && result is WriteResult.Done && result.productId != null) adoptPhoto(result.productId, photo)
-            if (formToken != null) {
-                _formWrite.value = when (result) {
-                    is WriteResult.Done -> FormWrite.Saved(formToken)
-                    is WriteResult.Refused -> FormWrite.Failed(formToken, result.reason)
-                    WriteResult.FreezeRefused, WriteResult.Failed -> FormWrite.Failed(formToken, null)
+            fun fail(message: NoticeMessage = NoticeMessage.SaveFailed) {
+                if (formToken != null) {
+                    _formWrite.value = FormWrite.Failed(formToken, (message as? NoticeMessage.Refused)?.reason)
+                } else {
+                    postNotice(message, retry = action.takeIf { message == NoticeMessage.SaveFailed })
                 }
             }
-            val notice = when (result) {
-                is WriteResult.Done -> result.message?.let { message ->
-                    Notice(++noticeCount, message, undo = InventoryAction.Undo(result.changeIds).takeIf { result.undoable })
+
+            val (plan, undo) = mutex.withLock {
+                val current = loaded ?: return@launch fail()
+                val planned = when (val plan = InventoryActions.plan(action, current.inventory, today(), current.foods, newId)) {
+                    is Planned.Refused -> return@launch fail(NoticeMessage.Refused(plan.reason))
+                    Planned.FreezeRefused -> return@launch fail(NoticeMessage.FreezeNotPermitted)
+                    is Planned.Changes -> plan
                 }
-                // A form shows its failed write on the form.
-                is WriteResult.Refused -> Notice(++noticeCount, NoticeMessage.Refused(result.reason)).takeIf { formToken == null }
-                WriteResult.FreezeRefused -> Notice(++noticeCount, NoticeMessage.FreezeNotPermitted).takeIf { formToken == null }
-                WriteResult.Failed -> Notice(++noticeCount, NoticeMessage.SaveFailed, retry = action).takeIf { formToken == null }
+                // Replay before writing so that a rejected change never enters the log.
+                val (added, next) = withContext(work) {
+                    val added = NewChanges.stamp(planned.bodies, current.changes, now(), current.origin, newId)
+                    val changes = current.changes + added
+                    added to Loaded(changes, Inventory.replay(changes), current.foods, current.origin)
+                }
+                NewChanges.rejection(current.inventory, next.inventory)?.let { return@launch fail(NoticeMessage.Refused(it)) }
+                fileOperation(onFailure = { return@launch fail() }) { changeLog.append(added) }
+                show(next)
+                inventoryChanged(next.inventory)
+                planned to if (planned.undoable) InventoryAction.Undo(added.map(Change::id)) else null
             }
-            if (notice != null) _notice.value = notice
+            // Only a saved product gets the prepared photo. Release the log lock before touching the photo store.
+            if (photo != null && action is InventoryAction.AddFood) {
+                val id = action.productId ?: plan.bodies.firstNotNullOfOrNull { (it as? ChangeBody.ProductSaved)?.product?.id }
+                if (id != null) adoptPhoto(id, photo)
+            }
+            if (formToken != null) _formWrite.value = FormWrite.Saved(formToken)
+            plan.message?.let { postNotice(it, undo) }
         }
     }
 
@@ -397,7 +409,7 @@ class FridgeViewModel(
             val photo = importPhoto(uri, productId) {
                 photoStore.save(productId) { out -> photoEncoder.encode(uri, out) }
             }
-            if (photo == null) _notice.value = Notice(++noticeCount, NoticeMessage.PhotoFailed)
+            if (photo == null) postNotice(NoticeMessage.PhotoFailed)
         }
     }
 
@@ -411,7 +423,7 @@ class FridgeViewModel(
         viewModelScope.launch {
             val photo = importPhoto(uri) { photoStore.prepare { out -> photoEncoder.encode(uri, out) } }
             _formPhotos.update { if (photo == null) it - token else it + (token to FormPhoto.Ready(photo)) }
-            if (photo == null) _notice.value = Notice(++noticeCount, NoticeMessage.PhotoFailed)
+            if (photo == null) postNotice(NoticeMessage.PhotoFailed)
         }
     }
 
@@ -425,38 +437,25 @@ class FridgeViewModel(
         null
     } finally {
         if (productId != null) _photoImports.update { it - productId }
-        discardCapture(uri)
+        try {
+            cameraCaptures.discard(uri)
+        } catch (_: IOException) {
+            // The next start deletes it.
+        }
     }
 
     /** The form with the [token] took its photo. */
     fun formPhotoRead(token: String) = _formPhotos.update { if (it[token] is FormPhoto.Ready) it - token else it }
 
     /** Deletes a photo of the add form that no product got: the person removed it or selected another. */
-    fun discardFormPhoto(photo: PreparedPhoto) {
-        viewModelScope.launch {
-            try {
-                photoStore.discard(photo)
-            } catch (_: IOException) {
-                // The cleanup at the next start deletes it.
-            }
-        }
-    }
+    fun discardFormPhoto(photo: PreparedPhoto) = launchIo { photoStore.discard(photo) }
 
     /** Gives the photo of the add form to the product that the form saved. */
     private suspend fun adoptPhoto(productId: String, photo: PreparedPhoto) {
         try {
             photoStore.adopt(productId, photo)
         } catch (_: IOException) {
-            _notice.value = Notice(++noticeCount, NoticeMessage.PhotoFailed)
-        }
-    }
-
-    /** Deletes the file of a picture of the camera app. The app keeps only the photo that it made from it. */
-    private suspend fun discardCapture(uri: Uri) {
-        try {
-            cameraCaptures.discard(uri)
-        } catch (_: IOException) {
-            // The cleanup at the next start deletes it.
+            postNotice(NoticeMessage.PhotoFailed)
         }
     }
 
@@ -475,27 +474,13 @@ class FridgeViewModel(
     }
 
     /** Removes the photo of the product. The message has "Undo". */
-    fun removePhoto(productId: String) {
-        viewModelScope.launch {
-            _notice.value = try {
-                val removed = photoStore.remove(productId) ?: return@launch
-                Notice(++noticeCount, NoticeMessage.PhotoRemoved, restorePhoto = removed)
-            } catch (_: IOException) {
-                Notice(++noticeCount, NoticeMessage.PhotoNotRemoved)
-            }
-        }
+    fun removePhoto(productId: String) = launchIo(NoticeMessage.PhotoNotRemoved) {
+        val removed = photoStore.remove(productId) ?: return@launchIo
+        postNotice(NoticeMessage.PhotoRemoved, restorePhoto = removed)
     }
 
-    /** Deletes the photos of the products that are not in the [inventory], and the files that no photo needs. */
-    private fun cleanPhotos(inventory: Inventory) {
-        val products = inventory.products.mapTo(HashSet()) { it.id }
-        viewModelScope.launch {
-            try {
-                photoStore.clean(products)
-            } catch (_: IOException) {
-                // The next cleanup tries again.
-            }
-        }
+    private fun cleanPhotos(inventory: Inventory) = launchIo {
+        photoStore.clean(inventory.products.mapTo(HashSet()) { it.id })
     }
 
     /**
@@ -521,8 +506,9 @@ class FridgeViewModel(
                     is LookupResult.Found -> {
                         // The table of foods of the newest state, for the expiry estimate.
                         val foods = (_state.value as? FridgeUiState.Ready)?.foods ?: FoodTable(emptyList())
-                        val hints = storageHints ?: readOptional(readStorageHints, StorageHints(emptyList(), emptyMap()))
-                            .also { storageHints = it }
+                        val hints = storageHints ?: fileOperation({ StorageHints(emptyList(), emptyMap()) }) {
+                            readStorageHints()
+                        }.also { storageHints = it }
                         val scanned = withContext(work) { ScannedFoods.found(barcode, result.product, foods, hints) }
                         LookupState.Done(++lookupCount, scanned.withDate(code), null)
                     }
@@ -540,13 +526,13 @@ class FridgeViewModel(
     /** The form with the [token] put the scanned date in its expiry date. */
     fun scannedDateRead(token: String) = _scannedDates.update { it - token }
 
-    /** The screens work without before-date tips or storage hints if their tables cannot be read. */
-    private suspend fun <T> readOptional(read: suspend () -> T, fallback: T): T = try {
-        read()
+    /** Recover only from an unreadable file or invalid data. Cancellation and other errors propagate. */
+    private inline fun <T> fileOperation(onFailure: () -> T, block: () -> T): T = try {
+        block()
     } catch (_: IOException) {
-        fallback
+        onFailure()
     } catch (_: IllegalArgumentException) {
-        fallback
+        onFailure()
     }
 
     /** Stops the lookup that runs, and forgets its result. */
@@ -568,7 +554,7 @@ class FridgeViewModel(
     /** Turns reminders on or off. [fromOffer] is true for the offer on Home, which then says that reminders are on. */
     fun setRemindersOn(on: Boolean, fromOffer: Boolean = false) = settingsAction {
         reminders.setEnabled(on)
-        if (on && fromOffer) _notice.value = Notice(++noticeCount, NoticeMessage.RemindersOn)
+        if (on && fromOffer) postNotice(NoticeMessage.RemindersOn)
     }
 
     fun setReminderTime(minuteOfDay: Int) = settingsAction { reminders.setTime(minuteOfDay) }
@@ -578,7 +564,7 @@ class FridgeViewModel(
     /** Home does not offer reminders again, and says where the switch is. */
     fun dismissReminderOffer() = settingsAction {
         reminders.dismissOffer()
-        _notice.value = Notice(++noticeCount, NoticeMessage.RemindersInSettings)
+        postNotice(NoticeMessage.RemindersInSettings)
     }
 
     /** The app asked Android for the notification permission. */
@@ -586,84 +572,19 @@ class FridgeViewModel(
 
     /** Shows the reminder of today now. Only the debug build has a control for it. */
     fun sendTestReminder() = settingsAction {
-        _notice.value = Notice(++noticeCount, NoticeMessage.TestReminder(reminders.sendTest()))
+        postNotice(NoticeMessage.TestReminder(reminders.sendTest()))
     }
 
     /** A tap on the reminder: My Fridge with the food that is expiring or expired. */
     fun showAttention() {
-        _showRequest.value = ShowRequest(++showCount, setOf(Freshness.EXPIRING, Freshness.EXPIRED))
+        _attentionRequestId.value = ++showCount
     }
 
-    fun showRequestDone(id: Long) = _showRequest.update { if (it?.id == id) null else it }
+    fun showRequestDone(id: Long) = _attentionRequestId.update { if (it == id) null else it }
 
-    /** Runs a change of the settings. A settings file that cannot be written gives a message. */
-    private fun settingsAction(action: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                action()
-            } catch (_: IOException) {
-                _notice.value = Notice(++noticeCount, NoticeMessage.SettingsNotSaved)
-            }
-        }
-    }
+    private fun settingsAction(action: suspend () -> Unit) = launchIo(NoticeMessage.SettingsNotSaved, action)
 
-    /** Changes the reminder in the notification shade for the new inventory, after the screens have it. */
-    private fun inventoryChanged(inventory: Inventory) {
-        viewModelScope.launch {
-            try {
-                reminders.inventoryChanged(inventory)
-            } catch (_: IOException) {
-                // The reminder in the shade stays as it is. The next reminder reads the settings again.
-            }
-        }
-    }
-
-    private sealed interface WriteResult {
-        /** [productId] is the product of an [InventoryAction.AddFood], also when the action made the product. */
-        data class Done(
-            val changeIds: List<String>,
-            val message: NoticeMessage?,
-            val undoable: Boolean,
-            val productId: String? = null,
-        ) : WriteResult
-
-        data class Refused(val reason: RejectionReason) : WriteResult
-
-        /** The freeze check does not permit the move to a freezer. Nothing is in the change log. */
-        data object FreezeRefused : WriteResult
-
-        data object Failed : WriteResult
-    }
-
-    private suspend fun write(action: InventoryAction): WriteResult {
-        val current = loaded ?: return WriteResult.Failed
-        val date = today()
-        val planned = when (val plan = InventoryActions.plan(action, current.inventory, date, current.foods, newId)) {
-            is Planned.Refused -> return WriteResult.Refused(plan.reason)
-            Planned.FreezeRefused -> return WriteResult.FreezeRefused
-            is Planned.Changes -> plan
-        }
-        // Replay before writing so that a rejected change never enters the log.
-        val (added, next) = withContext(work) {
-            val added = NewChanges.stamp(planned.bodies, current.changes, now(), current.origin, newId)
-            val changes = current.changes + added
-            added to Loaded(changes, Inventory.replay(changes), current.foods, current.origin)
-        }
-        NewChanges.rejection(current.inventory, next.inventory)?.let { return WriteResult.Refused(it) }
-        try {
-            changeLog.append(added)
-        } catch (_: IOException) {
-            return WriteResult.Failed
-        } catch (_: IllegalArgumentException) {
-            return WriteResult.Failed
-        }
-        show(next)
-        inventoryChanged(next.inventory)
-        val productId = (action as? InventoryAction.AddFood)?.let { add ->
-            add.productId ?: planned.bodies.firstNotNullOfOrNull { (it as? ChangeBody.ProductSaved)?.product?.id }
-        }
-        return WriteResult.Done(added.map(Change::id), planned.message, planned.undoable, productId)
-    }
+    private fun inventoryChanged(inventory: Inventory) = launchIo { reminders.inventoryChanged(inventory) }
 
     private suspend fun show(next: Loaded) {
         val ready = buildReady(next)

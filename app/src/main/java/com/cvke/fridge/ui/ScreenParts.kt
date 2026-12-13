@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,16 +19,24 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,11 +58,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.ui.theme.BrandSpinner
+import com.cvke.fridge.ui.theme.Size
 import com.cvke.fridge.ui.theme.SliceComposition
 
 // FridgeFriend has no parts for these two cases. It shows its own sample as real food, and it hides a failed load.
@@ -182,15 +195,92 @@ internal fun OverflowMenu(
     tag: String,
     contentDescription: String,
     tint: Color? = null,
-    content: @Composable (dismiss: () -> Unit) -> Unit,
+    content: @Composable MenuScope.() -> Unit,
 ) {
+    OptionMenu(anchor = { open ->
+        IconButton(onClick = open, Modifier.testTag(tag)) {
+            Icon(painterResource(R.drawable.ic_more), contentDescription = contentDescription, tint = tint ?: LocalContentColor.current)
+        }
+    }, content = content)
+}
+
+@Composable
+internal fun OptionMenu(anchor: @Composable (open: () -> Unit) -> Unit, content: @Composable MenuScope.() -> Unit) {
     var open by remember { mutableStateOf(false) }
     val dismiss = { open = false }
     Box {
-        IconButton(onClick = { open = true }, Modifier.testTag(tag)) {
-            Icon(painterResource(R.drawable.ic_more), contentDescription = contentDescription, tint = tint ?: LocalContentColor.current)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = dismiss) { content(dismiss) }
+        anchor { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = dismiss) { MenuScope(dismiss).content() }
+    }
+}
+
+internal class MenuScope(private val dismiss: () -> Unit) {
+    @Composable
+    fun MenuItem(label: String, tag: String, @DrawableRes icon: Int? = null, checked: Boolean = false, onClick: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text(label) },
+            onClick = {
+                dismiss()
+                onClick()
+            },
+            modifier = Modifier.testTag(tag),
+            leadingIcon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
+            trailingIcon = if (checked) ({ Icon(painterResource(R.drawable.ic_check), contentDescription = null) }) else null,
+        )
+    }
+}
+
+@Composable
+internal fun CenteredLazyColumn(
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+    listModifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    spacing: Dp = 8.dp,
+    content: LazyListScope.() -> Unit,
+) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            Modifier.widthIn(max = Size.contentMax).fillMaxSize().then(listModifier),
+            state = state,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun SurfaceCard(
+    modifier: Modifier,
+    prominent: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier,
+        shape = if (prominent) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (prominent) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        content = content,
+    )
+}
+
+/**
+ * One line in the place of the list: the list loads, or no food is there for the filters and the search text. The
+ * [action] is below the line. Screen readers hear the line when it comes.
+ */
+@Composable
+internal fun ListMessage(text: String, tag: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+    Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text,
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        action()
     }
 }
 

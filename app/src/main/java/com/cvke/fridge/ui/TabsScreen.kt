@@ -1,21 +1,20 @@
 package com.cvke.fridge.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -44,15 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
+import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.StorageArea
-import com.cvke.fridge.photo.ProductPhoto
-import com.cvke.fridge.inventory.InventoryAction
-import com.cvke.fridge.reminder.ReminderSettings
 import com.cvke.fridge.ui.theme.Motion
 
 /**
@@ -90,46 +88,36 @@ enum class Tab(
  *
  * The filter of My Fridge is here, because Home opens My Fridge with a filter: "View all" shows all food, and the
  * number of expiring or expired batches shows the food with that freshness in all storage areas. A tap on the reminder
- * notification ([showRequest]) opens My Fridge in the same way, with all storage areas, no search text, and the
+ * notification ([attentionRequestId]) opens My Fridge in the same way, with all storage areas, no search text, and the
  * freshness of the request.
  *
- * @param photos The photo of each product that has one. The cards and the entries show it in the place of the icon.
  * @param onAddFood Opens the form that adds food. It gets the storage area of the tab of My Fridge that is open.
  * @param onScan Opens the scanner. It gets the storage area of the tab of My Fridge that is open.
  * @param onAddAgain Opens the form that adds a batch to a product that the person had before.
- * @param onShowRequestDone My Fridge shows the request with this identifier.
  */
 @Composable
 fun TabsScreen(
-    state: FridgeUiState,
-    photos: Map<String, ProductPhoto>,
+    viewModel: FridgeViewModel,
+    attentionRequestId: Long?,
     snackbar: SnackbarHostState,
     onAddFood: (openAreaId: String?) -> Unit,
     onScan: (openAreaId: String?) -> Unit,
     onOpenFood: (productId: String) -> Unit,
     onAddAgain: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
-    onPerform: (InventoryAction) -> Unit,
-    onTryAgain: () -> Unit,
-    reminders: ReminderSettings?,
-    onTurnOnReminders: () -> Unit,
-    onDismissReminderOffer: () -> Unit,
-    onPermissionAsked: () -> Unit,
-    showRequest: ShowRequest?,
-    onShowRequestDone: (id: Long) -> Unit,
-    settings: @Composable (insets: PaddingValues) -> Unit,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
-    var filter by rememberSaveable(stateSaver = FoodFilterSaver) { mutableStateOf(FoodFilter()) }
+    var filter by rememberSaveable(stateSaver = jsonSaver<FoodFilter>()) { mutableStateOf(FoodFilter()) }
     val screens = rememberSaveableStateHolder()
     fun showMyFridge(with: FoodFilter) {
         filter = with
         tab = Tab.MY_FRIDGE
     }
-    LaunchedEffect(showRequest) {
-        if (showRequest != null) {
-            showMyFridge(FoodFilter(freshness = showRequest.freshness))
-            onShowRequestDone(showRequest.id)
+    LaunchedEffect(attentionRequestId) {
+        if (attentionRequestId != null) {
+            showMyFridge(FoodFilter(freshness = setOf(Freshness.EXPIRING, Freshness.EXPIRED)))
+            viewModel.showRequestDone(attentionRequestId)
         }
     }
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
@@ -153,42 +141,31 @@ fun TabsScreen(
             screens.SaveableStateProvider(tab.name) {
                 when (tab) {
                     Tab.HOME -> HomeScreen(
-                        state,
-                        photos = photos,
+                        viewModel,
                         onViewAll = { showMyFridge(FoodFilter()) },
                         onShowFreshness = { showMyFridge(FoodFilter(freshness = setOf(it))) },
                         onAddFood = ::addFood,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
-                        onTryAgain = onTryAgain,
-                        reminders = reminders,
-                        onTurnOnReminders = onTurnOnReminders,
-                        onDismissReminderOffer = onDismissReminderOffer,
-                        onPermissionAsked = onPermissionAsked,
                         insets = insets,
                     )
                     Tab.MY_FRIDGE -> MyFridgeScreen(
-                        state,
-                        photos = photos,
+                        viewModel,
                         filter,
                         onFilterChange = { filter = it },
                         onAddFood = ::addFood,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
                         onManageAreas = onManageAreas,
-                        onPerform = onPerform,
-                        onTryAgain = onTryAgain,
                         insets = insets,
                     )
                     Tab.HISTORY -> HistoryScreen(
-                        state,
-                        photos = photos,
+                        viewModel,
                         onOpenFood = onOpenFood,
                         onAddAgain = onAddAgain,
-                        onTryAgain = onTryAgain,
                         insets = insets,
                     )
-                    Tab.SETTINGS -> settings(insets)
+                    Tab.SETTINGS -> SettingsScreen(viewModel, insets)
                 }
             }
         }

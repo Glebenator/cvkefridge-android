@@ -20,6 +20,7 @@ import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.NoFreezeReason
 import com.cvke.fridge.core.NoOfferReason
+import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.NameError
@@ -153,6 +154,12 @@ fun freshnessColor(freshness: Freshness): Color = when (freshness) {
     Freshness.EXPIRING -> CvkeFridgeTheme.status.warning
     Freshness.FRESH -> CvkeFridgeTheme.status.success
     Freshness.NO_EXPIRY_DATE -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@StringRes
+internal fun Outcome.label(): Int = when (this) {
+    Outcome.USED -> R.string.action_used
+    Outcome.THROWN_AWAY -> R.string.action_thrown_away
 }
 
 @StringRes

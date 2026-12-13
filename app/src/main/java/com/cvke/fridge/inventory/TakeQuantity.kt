@@ -7,12 +7,14 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.UseFirst
 import com.cvke.fridge.core.UsePlan
+import kotlinx.serialization.Serializable
 
 /**
  * What the person wants to record as used or as thrown away: a product, and the batches that can give the quantity.
  * A card of My Fridge gives the batches of the product in one storage area. The screen of a food gives all batches of
  * the product, or one batch.
  */
+@Serializable
 data class TakeRequest(val productId: String, val batchIds: List<String>, val outcome: Outcome)
 
 /**

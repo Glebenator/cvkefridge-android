@@ -1,3 +1,5 @@
+@file:UseSerializers(CalendarDateSerializer::class)
+
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Batch
@@ -13,6 +15,8 @@ import com.cvke.fridge.core.NoFreezeReason
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 
 /**
  * What the person typed and selected in the form that edits a product.
@@ -20,6 +24,7 @@ import com.cvke.fridge.core.StorageKind
  * @property note The text of the note field. An empty text or only spaces saves no note.
  * @property checked True after the person selected "Save" one time. The form then shows the problem of the name.
  */
+@Serializable
 data class ProductForm(
     val name: String,
     val category: Category,
@@ -65,6 +70,7 @@ data class ProductForm(
  *   one: [action] sets it when the form moves the batch out of a freezer.
  * @property checked True after the person selected "Save" one time. The form then shows the problem of each field.
  */
+@Serializable
 data class BatchForm(
     val quantity: String,
     val storageAreaId: String,
@@ -194,6 +200,7 @@ enum class FreezerMove { INTO, OUT }
  * @property id The storage area that the form edits, or null for a new one.
  * @property checked True after the person selected "Save" one time. The form then shows the problem of the name.
  */
+@Serializable
 data class StorageAreaForm(val id: String?, val name: String, val kind: StorageKind, val checked: Boolean = false) {
     /** The problem of the name. Two storage areas cannot have the same name, because a tab shows only the name. */
     fun nameError(areas: List<StorageArea>): NameError? =

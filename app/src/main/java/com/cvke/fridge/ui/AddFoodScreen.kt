@@ -1,23 +1,19 @@
 package com.cvke.fridge.ui
 
-import android.net.Uri
-import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -28,16 +24,14 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,39 +44,27 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
-import com.cvke.fridge.core.CalendarDate
-import com.cvke.fridge.core.Category
-import com.cvke.fridge.core.DateType
-import com.cvke.fridge.core.MeasureUnit
-import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.ExpiryChoice
 import com.cvke.fridge.inventory.ExpiryInput
-import com.cvke.fridge.inventory.InventoryAction
-import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.inventory.Suggestion
 import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
 import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.photo.ProductPhoto
-import com.cvke.fridge.ui.theme.BrandSpinner
 import java.text.DecimalFormatSymbols
-import java.util.UUID
 
 /**
  * The form that adds food by hand: the name, the category, the quantity and the unit, the storage area, and the
@@ -114,43 +96,27 @@ import java.util.UUID
  *
  * A write that fails leaves the form as it is, with a message above the buttons.
  *
- * @param photos The photo of each product that has one.
- * @param formPhotos The photos that the app makes for the add forms, by the token of the form.
- * @param onPerform Saves the action. It also gets the photo of the form, or null.
  * @param onSaved The changes are in the change log. It gets true for "Save and scan next".
- * @param recentHidden The products that the person removed from the recent foods, by identifier.
- * @param onHideRecent Removes a product from the recent foods.
  */
 @Composable
 fun AddFoodScreen(
+    viewModel: FridgeViewModel,
+    contracts: PhotoContracts,
     screen: Screen.AddFood,
-    state: FridgeUiState,
-    formWrite: FormWrite,
     snackbar: SnackbarHostState,
-    photos: Map<String, ProductPhoto>,
-    formPhotos: Map<String, FormPhoto>,
-    pickPhoto: ActivityResultContract<Unit, Uri?>,
-    takePhoto: ActivityResultContract<Uri, Boolean>,
-    newCapture: suspend () -> Uri,
-    onMakePhoto: (token: String, Uri) -> Unit,
-    onFormPhotoRead: (token: String) -> Unit,
-    onDiscardPhoto: (PreparedPhoto) -> Unit,
-    onPerform: (InventoryAction, String, PreparedPhoto?) -> Unit,
-    onFormWriteRead: (String) -> Unit,
-    recentHidden: Map<String, Long>,
-    onHideRecent: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
-    scannedDates: Map<String, ScannedDate>,
     onScanDate: (token: String) -> Unit,
-    onScannedDateRead: (token: String) -> Unit,
     onScan: () -> Unit,
-    onTryAgain: () -> Unit,
     onClose: () -> Unit,
     onSaved: (scanNext: Boolean) -> Unit,
 ) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val photos by viewModel.photos.collectAsStateWithLifecycle()
+    val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
+    val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
     val ready = state as? FridgeUiState.Ready
     if (ready == null) {
-        SubScreen(stringResource(R.string.add_food), onClose, snackbar, "add_food_screen", close = true) { NotReady(state, onTryAgain, it) }
+        SubScreen(stringResource(R.string.add_food), onClose, snackbar, "add_food_screen", close = true) { NotReady(state, viewModel::load, it) }
         return
     }
     val products = ready.inventory.products
@@ -158,8 +124,7 @@ fun AddFoodScreen(
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
     val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
-    val token = rememberSaveable { UUID.randomUUID().toString() }
-    var form by rememberSaveable(stateSaver = AddFoodFormSaver) {
+    var form by rememberSaveable(stateSaver = jsonSaver<AddFoodForm>()) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)
         val existing = products.firstOrNull { it.id == screen.productId }
         mutableStateOf(
@@ -181,27 +146,9 @@ fun AddFoodScreen(
     var another by rememberSaveable { mutableStateOf(false) }
     // The path of the photo of the form. It stays when Android stops the app in the background.
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
-    val makingPhoto = formPhotos[token] == FormPhoto.Making
-    LaunchedEffect(formPhotos[token]) {
-        val made = formPhotos[token] as? FormPhoto.Ready ?: return@LaunchedEffect
-        photo?.let { onDiscardPhoto(PreparedPhoto(it)) }
-        photo = made.photo.path
-        onFormPhotoRead(token)
-    }
-    ScannedDateEffect(scannedDates[token], token, onScannedDateRead) { form = form.withScannedDate(it) }
-    val sources = rememberPhotoSources(pickPhoto, takePhoto, newCapture) { onMakePhoto(token, it) }
     val nameFocus = remember { FocusRequester() }
     var nameFocused by remember { mutableStateOf(false) }
-    // With no name from the lookup, the person types the name first.
-    var focusAsked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (!focusAsked && scan != null && form.name.isEmpty()) nameFocus.requestFocus()
-        focusAsked = true
-    }
-
-    val saving = formWrite == FormWrite.Saving(token)
-    val failed = (formWrite as? FormWrite.Failed)?.takeIf { it.token == token }
-    SavedEffect(formWrite, token, onFormWriteRead) {
+    val (token, saving, failed) = rememberFormSubmission(viewModel) {
         when {
             scan != null -> onSaved(another)
             another -> {
@@ -213,6 +160,22 @@ fun AddFoodScreen(
             else -> onSaved(false)
         }
     }
+    val makingPhoto = formPhotos[token] == FormPhoto.Making
+    LaunchedEffect(formPhotos[token]) {
+        val made = formPhotos[token] as? FormPhoto.Ready ?: return@LaunchedEffect
+        photo?.let { viewModel.discardFormPhoto(PreparedPhoto(it)) }
+        photo = made.photo.path
+        viewModel.formPhotoRead(token)
+    }
+    ScannedDateEffect(viewModel, token) { form = form.withScannedDate(it) }
+    val sources = rememberPhotoSources(contracts, viewModel::newCameraCapture) { viewModel.makeFormPhoto(token, it) }
+    // With no name from the lookup, the person types the name first.
+    var focusAsked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!focusAsked && scan != null && form.name.isEmpty()) nameFocus.requestFocus()
+        focusAsked = true
+    }
+
     val existing = form.product(products)
     // A food in the inventory that has a photo keeps it. The form then has no photo field.
     val photoField = existing == null || photos[existing.id] == null
@@ -223,7 +186,7 @@ fun AddFoodScreen(
             form = form.copy(checked = true)
         } else {
             another = addAnother
-            onPerform(action, token, photo?.takeIf { photoField }?.let(::PreparedPhoto))
+            viewModel.perform(action, token, photo?.takeIf { photoField }?.let(::PreparedPhoto))
         }
     }
 
@@ -257,29 +220,20 @@ fun AddFoodScreen(
             if (scan != null) ScanNote(scan)
             // A new food can come from a barcode. The card is first in the form, so the scanner is one tap away.
             if (scan == null && screen.productId == null) ScanCard(onScan)
-            OutlinedTextField(
+            NameField(
                 value = form.name,
                 onValueChange = { form = form.withName(it, ready.foods, areas) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(nameFocus)
-                    .onFocusChanged { nameFocused = it.isFocused }
-                    .semantics { if (nameError != null) error(nameError) }
-                    .testTag("field_name"),
-                label = { Text(stringResource(R.string.field_name)) },
-                supportingText = when {
-                    nameError != null -> ({ Text(nameError, Modifier.testTag("error_name")) })
-                    existing != null -> ({
+                nameError = nameError,
+                modifier = Modifier.focusRequester(nameFocus).onFocusChanged { nameFocused = it.isFocused },
+                imeAction = ImeAction.Next,
+                supportingContent = if (existing == null) null else {
+                    {
                         Text(
                             stringResource(if (existing.id in inStock) R.string.add_food_existing else R.string.add_food_again),
                             Modifier.testTag("name_existing"),
                         )
-                    })
-                    else -> null
+                    }
                 },
-                isError = nameError != null,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-                singleLine = true,
             )
             // An empty name field shows the foods that the person added, used, or threw away last. A form after a scan
             // has its own name, so it does not show them.
@@ -303,7 +257,7 @@ fun AddFoodScreen(
                     modifier = Modifier.bringIntoViewRequester(suggestionsView),
                     inStock = inStock,
                     title = if (recent) stringResource(R.string.suggestions_recent) else null,
-                    onRemove = if (recent) onHideRecent else null,
+                    onRemove = if (recent) viewModel::hideRecent else null,
                     onSelect = { suggestion ->
                         val selected = form.withSuggestion(suggestion, ready.foods, areas)
                         // A product that the person had before, and each recent food, gets its storage area and its
@@ -356,7 +310,7 @@ fun AddFoodScreen(
                     making = makingPhoto,
                     sources = sources,
                     onRemove = {
-                        photo?.let { onDiscardPhoto(PreparedPhoto(it)) }
+                        photo?.let { viewModel.discardFormPhoto(PreparedPhoto(it)) }
                         photo = null
                     },
                 )
@@ -381,14 +335,7 @@ private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSource
             style = MaterialTheme.typography.labelLarge,
         )
         when {
-            making -> Row(
-                Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("form_photo_making"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BrandSpinner()
-                Text(stringResource(R.string.photo_adding), color = scheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-            }
+            making -> PhotoAddingRow("form_photo_making", Modifier.heightIn(min = 48.dp))
             photo != null -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProductPhotoImage(
                     ProductPhoto(photo),
@@ -559,72 +506,6 @@ fun DateKind.label(): Int = when (this) {
     DateKind.BEST_BEFORE -> R.string.date_kind_best_before
     DateKind.EXPIRATION, DateKind.UNKNOWN -> R.string.date_kind_expiration
 }
-
-/** Keeps the form when Android stops the app in the background, and while another screen is above the form. */
-private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
-    save = { form ->
-        listOf(
-            form.name,
-            form.foodId,
-            form.category.key,
-            form.categoryChosen,
-            form.quantity,
-            form.unit?.key,
-            form.storageAreaId,
-            expiryInputText(form.expiry),
-            form.checked,
-            form.barcode,
-            form.areaKept,
-            form.startAreaId,
-            form.note,
-            form.noteEdited,
-            form.hintKind?.key,
-            form.storageText,
-            form.dateType?.key,
-        )
-    },
-    restore = { saved ->
-        AddFoodForm(
-            name = saved[0] as String,
-            foodId = saved[1] as String?,
-            category = Category.fromKey(saved[2] as String) ?: Category.OTHER,
-            categoryChosen = saved[3] as Boolean,
-            quantity = saved[4] as String,
-            unit = (saved[5] as String?)?.let(MeasureUnit::fromKey),
-            storageAreaId = saved[6] as String,
-            expiry = expiryInputOf(saved[7] as String),
-            checked = saved[8] as Boolean,
-            barcode = saved[9] as String?,
-            areaKept = saved[10] as Boolean,
-            startAreaId = saved[11] as String,
-            note = saved[12] as String,
-            noteEdited = saved[13] as Boolean,
-            hintKind = (saved[14] as String?)?.let(StorageKind::fromKey),
-            storageText = saved[15] as String?,
-            dateType = (saved[16] as String?)?.let(DateType::fromKey),
-        )
-    },
-)
-
-/** The text of an [ExpiryInput] in saved state, and back. */
-fun expiryInputText(input: ExpiryInput): String = when (input) {
-    ExpiryInput.Suggested -> "suggested"
-    ExpiryInput.None -> "none"
-    is ExpiryInput.Printed -> input.date.text
-    is ExpiryInput.Chosen -> CHOSEN_PREFIX + input.date.text
-}
-
-fun expiryInputOf(text: String): ExpiryInput = when (text) {
-    "suggested" -> ExpiryInput.Suggested
-    "none" -> ExpiryInput.None
-    else -> if (text.startsWith(CHOSEN_PREFIX)) {
-        CalendarDate.parse(text.removePrefix(CHOSEN_PREFIX))?.let(ExpiryInput::Chosen) ?: ExpiryInput.Suggested
-    } else {
-        CalendarDate.parse(text)?.let(ExpiryInput::Printed) ?: ExpiryInput.Suggested
-    }
-}
-
-private const val CHOSEN_PREFIX = "chosen:"
 
 /**
  * The large button at the top of the form for a new food: it opens the scanner, and the scan fills in the form. It
