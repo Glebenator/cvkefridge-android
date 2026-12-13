@@ -88,8 +88,7 @@ class AutoCaptureGate(
         private set
 
     /** True when the gate used its one capture of other text. */
-    var fallbackUsed: Boolean = false
-        private set
+    private var fallbackUsed = false
 
     private var armedAt: Long? = null
     private var lastDateLikeAt: Long? = null
@@ -117,16 +116,12 @@ class AutoCaptureGate(
         } else {
             emptyCount = 0
         }
-        when (state) {
-            GateState.CAPTURING -> return null
-            GateState.WAITING_FOR_MOVEMENT -> {
-                if (!changedFromBlocked(observation, kind)) {
-                    previous = observation
-                    return null
-                }
-                rearm(now)
+        if (state == GateState.WAITING_FOR_MOVEMENT) {
+            if (!changedFromBlocked(observation, kind)) {
+                previous = observation
+                return null
             }
-            GateState.IDLE, GateState.STABILIZING -> Unit
+            rearm(now)
         }
         val box = observation.textBox
         if (kind == LiveText.NONE || box == null) {

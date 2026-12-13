@@ -22,7 +22,8 @@ class BarcodeReaderDeviceTest {
     fun close() = reader.close()
 
     private fun read(bitmap: Bitmap): List<String> =
-        Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0)), 20, TimeUnit.SECONDS).mapNotNull { it.retailBarcode() }
+        Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0)), 20, TimeUnit.SECONDS)
+            .mapNotNull { it.scannedCode(deviceToday())?.barcode }
 
     @Test
     fun theReaderGivesRetailBarcodesInTheFormOfTheApp() {

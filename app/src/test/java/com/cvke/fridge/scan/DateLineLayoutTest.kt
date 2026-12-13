@@ -16,13 +16,12 @@ class DateLineLayoutTest {
             RecognizedBox("23:46/22 A173204E", left = 120, top = 630, right = 820, bottom = 700),
         )
 
-        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000, filterToBand = true)
+        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000)
 
         assertEquals(
             listOf("BEST BEFORE/MEILLEUR", "2027 JA 10", "23:46/22 A173204E"),
             result.mergedLines,
         )
-        assertEquals(6, result.rawInBand.size)
         assertTrue(result.rawOutOfBand.isEmpty())
     }
 
@@ -33,36 +32,21 @@ class DateLineLayoutTest {
             RecognizedBox("2027 JA 10", left = 200, top = 460, right = 600, bottom = 530),
         )
 
-        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000, filterToBand = true)
+        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000)
 
         assertEquals(listOf("BEST BEFORE", "2027 JA 10"), result.mergedLines)
     }
 
     @Test
-    fun filtersOutOfBandBoxesAndMapsCroppedBandCoordinatesBackToFullFrame() {
+    fun filtersOutOfBandBoxes() {
         val fullBoxes = listOf(
             RecognizedBox("BRAND", left = 200, top = 50, right = 500, bottom = 120),
             RecognizedBox("2027 JA 10", left = 200, top = 450, right = 600, bottom = 520),
             RecognizedBox("500 g", left = 200, top = 850, right = 400, bottom = 920),
         )
-        val pass1 = DateLineLayout.extract(fullBoxes, width = 1000, height = 1000, filterToBand = true)
-        assertEquals(listOf("2027 JA 10"), pass1.mergedLines)
-        assertEquals(listOf("BRAND", "500 g"), pass1.rawOutOfBand)
-
-        val pass2 = DateLineLayout.extract(
-            boxes = listOf(RecognizedBox("2027 JA 10", left = 100, top = 100, right = 300, bottom = 150)),
-            width = 400,
-            height = 200,
-            filterToBand = false,
-            bandOffsetX = DateScanBand.MIN_X,
-            bandOffsetY = DateScanBand.MIN_Y,
-            bandScaleX = DateScanBand.MAX_X - DateScanBand.MIN_X,
-            bandScaleY = DateScanBand.MAX_Y - DateScanBand.MIN_Y,
-        )
-        val mapped = pass2.boxes.single()
-        assertTrue(mapped.inBand)
-        assertEquals(0.05f + 0.25f * 0.90f, mapped.left, 0.001f)
-        assertEquals(0.25f + 0.50f * 0.50f, mapped.top, 0.001f)
+        val result = DateLineLayout.extract(fullBoxes, width = 1000, height = 1000)
+        assertEquals(listOf("2027 JA 10"), result.mergedLines)
+        assertEquals(listOf("BRAND", "500 g"), result.rawOutOfBand)
     }
 
     @Test
@@ -73,7 +57,7 @@ class DateLineLayoutTest {
             RecognizedBox("500 g", left = 400, top = 600, right = 600, bottom = 640),
         )
         val band = NormalizedRect(0.2f, 0.1f, 0.8f, 0.25f)
-        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000, filterToBand = true, band = band)
+        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000, band = band)
         assertEquals(listOf("BEST BEFORE", "13.03.27"), result.mergedLines)
         assertEquals(listOf("500 g"), result.rawOutOfBand)
     }

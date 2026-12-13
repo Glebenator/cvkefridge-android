@@ -74,7 +74,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -110,6 +109,7 @@ import com.cvke.fridge.lookup.Scanned
 import com.cvke.fridge.lookup.ScannedCode
 import com.cvke.fridge.scan.BarcodeFrameReader
 import com.cvke.fridge.scan.CameraStatus
+import com.cvke.fridge.scan.CameraUiState
 import com.cvke.fridge.scan.ScanCamera
 import com.cvke.fridge.scan.ScanDebouncer
 import com.cvke.fridge.scan.ScanRead
@@ -123,7 +123,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 /** What a scanner can do with the camera. */
-internal enum class CameraAccess {
+private enum class CameraAccess {
     /** The device has no camera. */
     NONE,
 
@@ -170,7 +170,6 @@ fun ScanScreen(
     onClose: () -> Unit,
     readsWithoutCamera: Flow<ScanRead> = emptyFlow(),
 ) {
-    val (access, requestCamera) = rememberCameraAccess()
     var typing by rememberSaveable { mutableStateOf(false) }
     // The last read that the scanner looked up. When the scanner opens again, it ignores this read for a short time.
     var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,15 +199,11 @@ fun ScanScreen(
         }
     }
     val camera = remember { ScanCamera(BarcodeFrameReader(), BARCODE_PICTURE) { onRead(it) } }
-    DisposableEffect(camera) { onDispose { camera.close() } }
-    SideEffect { camera.isPaused = !idle }
     LaunchedEffect(readsWithoutCamera) {
         readsWithoutCamera.collect { read ->
             if (read is ScanRead.Code) onRead(listOfNotNull(scannedCode(read.format, read.raw, deviceToday())))
         }
     }
-    val torchAvailable by camera.hasTorch.collectAsStateWithLifecycle()
-    val torchOn by camera.torchOn.collectAsStateWithLifecycle()
 
     if (typing) {
         BarcodeDialog(
@@ -220,48 +215,88 @@ fun ScanScreen(
         )
     }
 
+    ScannerScaffold(camera, BARCODE_SCANNER, idle, onClose, snackbar = snackbar) {
+        when (lookup) {
+            is LookupState.Looking -> Looking(lookup.code.barcode, onCancelLookup)
+            is LookupState.Failed -> Failed(
+                lookup,
+                onScanAgain = onCancelLookup,
+                onTryAgain = { lookUp(lookup.code, again = true) },
+                onEnterByHand = {
+                    onCancelLookup()
+                    onOpenForm(Scanned(lookup.code.barcode, ScanSource.NOT_LOOKED_UP).withDate(lookup.code), null)
+                },
+            )
+            LookupState.Idle, is LookupState.Done -> Idle({ typing = true }, onAddByHand)
+        }
+    }
+}
+
+/** Both scanners share permission handling, camera controls, and a scrollable panel. */
+@Composable
+internal fun ScannerScaffold(
+    camera: ScanCamera<*>,
+    config: ScannerConfig,
+    reading: Boolean,
+    onClose: () -> Unit,
+    snackbar: SnackbarHostState? = null,
+    @StringRes hint: Int? = null,
+    highlightWindow: Boolean = false,
+    onScanWindow: ((ScanWindowSpec) -> Unit)? = null,
+    actions: @Composable (CameraUiState) -> Unit = {},
+    overlay: @Composable () -> Unit = {},
+    panel: @Composable (CameraUiState) -> Unit,
+) {
+    val (access, requestCamera) = rememberCameraAccess()
+    val state by camera.state.collectAsStateWithLifecycle()
+    val granted = access == CameraAccess.GRANTED
+    DisposableEffect(camera) { onDispose { camera.close() } }
+    SideEffect { camera.isPaused = !reading }
     SubScreen(
-        title = stringResource(R.string.scan_title),
+        title = stringResource(config.title),
         onBack = onClose,
-        // The snackbar is above the panel, not at the bottom edge of the screen.
         snackbar = null,
-        tag = "scan_screen",
+        tag = config.screenTag,
         close = true,
-        actions = { if (access == CameraAccess.GRANTED && torchAvailable) TorchButton(camera, torchOn) },
+        actions = {
+            if (granted) {
+                actions(state)
+                if (state.hasTorch) TorchButton(camera, state.torchOn)
+            }
+        },
     ) { padding ->
         ScannerLayout(
             padding = padding,
             cameraArea = { wide ->
-                if (access == CameraAccess.GRANTED) {
-                    CameraView(camera, idle, BARCODE_TEXTS, windowHeightRatio = 0.55f)
+                if (granted) {
+                    CameraView(camera, state.status, reading, config, overlay, hint, highlightWindow, onScanWindow)
                 } else {
-                    AccessMessage(access, requestCamera, BARCODE_TEXTS)
+                    AccessMessage(access, requestCamera, config)
                 }
-                // On a wide screen the camera area goes to the bottom edge, so the snackbar keeps clear of the
-                // navigation bar there.
-                NoticeHost(
-                    snackbar,
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .then(if (wide) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier)
-                        .testTag("scan_snackbar"),
-                )
+                // Keep Undo above the panel and clear of the navigation bar on wide screens.
+                if (snackbar != null) {
+                    NoticeHost(
+                        snackbar,
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .then(if (wide) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) else Modifier)
+                            .testTag("scan_snackbar"),
+                    )
+                }
             },
             panel = { modifier ->
-                Panel(
-                    lookup = lookup,
-                    onTypeBarcode = { typing = true },
-                    onAddByHand = onAddByHand,
-                    onCancel = onCancelLookup,
-                    onTryAgain = { (lookup as? LookupState.Failed)?.let { lookUp(it.code, again = true) } },
-                    onEnterByHand = {
-                        (lookup as? LookupState.Failed)?.let { failed ->
-                            onCancelLookup()
-                            onOpenForm(Scanned(failed.code.barcode, ScanSource.NOT_LOOKED_UP).withDate(failed.code), null)
-                        }
-                    },
-                    modifier = modifier,
-                )
+                Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(
+                        Modifier
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                            .testTag(config.panelTag),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        panel(if (granted) state else CameraUiState())
+                    }
+                }
             },
         )
     }
@@ -272,7 +307,7 @@ fun ScanScreen(
  * panel keeps its content clear of the system bars.
  */
 @Composable
-internal fun ScannerLayout(
+private fun ScannerLayout(
     padding: PaddingValues,
     cameraArea: @Composable BoxScope.(wide: Boolean) -> Unit,
     panel: @Composable (Modifier) -> Unit,
@@ -302,7 +337,7 @@ internal fun ScannerLayout(
 
 /** The button that turns the light of the camera on and off. */
 @Composable
-internal fun TorchButton(camera: ScanCamera<*>, torchOn: Boolean) {
+private fun TorchButton(camera: ScanCamera<*>, torchOn: Boolean) {
     IconButton(onClick = { camera.setTorch(!torchOn) }, Modifier.testTag("torch")) {
         Icon(
             painterResource(if (torchOn) R.drawable.ic_flashlight_off else R.drawable.ic_flashlight),
@@ -311,8 +346,12 @@ internal fun TorchButton(camera: ScanCamera<*>, torchOn: Boolean) {
     }
 }
 
-/** The texts of a scanner about the camera: the explanation of the permission, the problems, and the hints. */
-internal class CameraTexts(
+/** The scan window height is a fraction of its width. A barcode is taller than a line of text. */
+internal class ScannerConfig(
+    @param:StringRes val title: Int,
+    val screenTag: String,
+    val panelTag: String,
+    val windowHeightRatio: Float,
     @param:StringRes val askTitle: Int,
     @param:StringRes val deniedBody: Int,
     @param:StringRes val noneBody: Int,
@@ -322,7 +361,11 @@ internal class CameraTexts(
     @param:StringRes val description: Int,
 )
 
-private val BARCODE_TEXTS = CameraTexts(
+private val BARCODE_SCANNER = ScannerConfig(
+    title = R.string.scan_title,
+    screenTag = "scan_screen",
+    panelTag = "scan_panel",
+    windowHeightRatio = 0.55f,
     askTitle = R.string.camera_ask_title,
     deniedBody = R.string.camera_denied_body,
     noneBody = R.string.camera_none_body,
@@ -340,7 +383,7 @@ private val BARCODE_PICTURE = PixelSize(1280, 720)
  * screen comes back, for example from the settings of the app.
  */
 @Composable
-internal fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
+private fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val hasCamera = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
@@ -379,22 +422,22 @@ internal fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
  * The picture of the camera with the scan window. A tap focuses the camera on that point. After some seconds with no
  * read, the hint below the window says what helps.
  *
- * @param windowHeightRatio The height of the scan window for its width: a barcode is higher than a line of text.
  * @param hint A hint in the place of the hints of [texts], or null.
  * @param highlightWindow True to show a stronger frame on the scan window, for example while the text in it is stable.
  * @param onScanWindow Gets the scan window in the pixels of the camera area, each time the area changes its size.
  */
 @Composable
-internal fun CameraView(
+private fun CameraView(
     camera: ScanCamera<*>,
+    status: CameraStatus,
     reading: Boolean,
-    texts: CameraTexts,
-    windowHeightRatio: Float,
-    overlay: @Composable BoxScope.() -> Unit = {},
-    @StringRes hint: Int? = null,
-    highlightWindow: Boolean = false,
-    onScanWindow: ((ScanWindowSpec) -> Unit)? = null,
+    texts: ScannerConfig,
+    overlay: @Composable () -> Unit,
+    @StringRes hint: Int?,
+    highlightWindow: Boolean,
+    onScanWindow: ((ScanWindowSpec) -> Unit)?,
 ) {
+    val windowHeightRatio = texts.windowHeightRatio
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val density = LocalDensity.current
@@ -402,7 +445,6 @@ internal fun CameraView(
     LaunchedEffect(camera, owner) { camera.run(context.applicationContext, owner) }
     DisplayRotation(camera::setTargetRotation)
     val request by camera.surfaceRequest.collectAsStateWithLifecycle()
-    val status by camera.status.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
 
     if (status == CameraStatus.FAILED) {
@@ -510,16 +552,18 @@ private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Canvas(Modifier.fillMaxSize()) {
         val rect = scanWindowRect(size.width, size.height, heightRatio, SCAN_WINDOW_MAX_WIDTH.toPx())
-        val window = RoundRect(rect, CornerRadius(16.dp.toPx()))
+        val radius = CornerRadius(16.dp.toPx())
         val outside = Path().apply {
             fillType = PathFillType.EvenOdd
-            addRect(Rect(Offset.Zero, Size(size.width, size.height)))
-            addRoundRect(window)
+            addRect(Rect(Offset.Zero, size))
+            addRoundRect(RoundRect(rect, radius))
         }
         drawPath(outside, scheme.scrim.copy(alpha = 0.45f))
-        drawPath(
-            Path().apply { addRoundRect(window) },
-            if (highlight) scheme.primary else scheme.primaryContainer,
+        drawRoundRect(
+            color = if (highlight) scheme.primary else scheme.primaryContainer,
+            topLeft = rect.topLeft,
+            size = rect.size,
+            cornerRadius = radius,
             style = Stroke((if (highlight) 4.dp else 3.dp).toPx()),
         )
     }
@@ -527,14 +571,19 @@ private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
 
 /** The explanation of the camera permission, or the reason why the camera is off, with the action that helps. */
 @Composable
-internal fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: CameraTexts) {
+private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: ScannerConfig) {
     val context = LocalContext.current
     when (access) {
-        CameraAccess.ASK -> Message(R.drawable.ic_camera, stringResource(texts.askTitle), stringResource(R.string.camera_ask_body), "camera_ask") {
-            Button(onAllow, Modifier.testTag("camera_allow")) { Text(stringResource(R.string.camera_allow)) }
-        }
-        CameraAccess.DENIED -> Message(R.drawable.ic_camera_off, stringResource(R.string.camera_denied_title), stringResource(texts.deniedBody), "camera_denied") {
-            Button(onAllow, Modifier.testTag("camera_allow")) { Text(stringResource(R.string.camera_allow)) }
+        CameraAccess.ASK, CameraAccess.DENIED -> {
+            val ask = access == CameraAccess.ASK
+            Message(
+                if (ask) R.drawable.ic_camera else R.drawable.ic_camera_off,
+                stringResource(if (ask) texts.askTitle else R.string.camera_denied_title),
+                stringResource(if (ask) R.string.camera_ask_body else texts.deniedBody),
+                if (ask) "camera_ask" else "camera_denied",
+            ) {
+                Button(onAllow, Modifier.testTag("camera_allow")) { Text(stringResource(R.string.camera_allow)) }
+            }
         }
         CameraAccess.BLOCKED -> Message(R.drawable.ic_camera_off, stringResource(R.string.camera_denied_title), stringResource(R.string.camera_blocked_body), "camera_blocked") {
             Button(
@@ -551,7 +600,7 @@ internal fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: Cam
 
 /** An icon, a title, a text, and an optional action, in the middle of the camera area. */
 @Composable
-internal fun Message(@DrawableRes icon: Int, title: String, body: String, tag: String, action: @Composable () -> Unit = {}) {
+private fun Message(@DrawableRes icon: Int, title: String, body: String, tag: String, action: @Composable () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxSize().background(scheme.surface).verticalScroll(rememberScrollState()).padding(24.dp).testTag(tag),
@@ -571,74 +620,63 @@ internal fun Message(@DrawableRes icon: Int, title: String, body: String, tag: S
     }
 }
 
-/**
- * The panel below the camera: what leaves the phone and the two other ways to add food, the lookup that runs, or a
- * failed lookup with its actions. Screen readers hear each change of the panel.
- */
 @Composable
-private fun Panel(
-    lookup: LookupState,
-    onTypeBarcode: () -> Unit,
-    onAddByHand: () -> Unit,
-    onCancel: () -> Unit,
-    onTryAgain: () -> Unit,
-    onEnterByHand: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(
-            Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .testTag("scan_panel"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when (lookup) {
-                is LookupState.Looking -> Looking(lookup.code.barcode, onCancel)
-                is LookupState.Failed -> Failed(lookup, onCancel, onTryAgain, onEnterByHand)
-                LookupState.Idle, is LookupState.Done -> Idle(onTypeBarcode, onAddByHand)
-            }
-        }
+internal fun ScannerButtonLabel(@DrawableRes icon: Int, @StringRes label: Int) {
+    Icon(painterResource(icon), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+    Text(stringResource(label))
+}
+
+@Composable
+internal fun ScannerPrivacyNote(@StringRes text: Int, tag: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(R.drawable.ic_info), contentDescription = null, tint = scheme.onSurfaceVariant)
+        Text(
+            stringResource(text),
+            Modifier.testTag(tag),
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
 @Composable
 private fun Idle(onTypeBarcode: () -> Unit, onAddByHand: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(R.drawable.ic_info), contentDescription = null, tint = scheme.onSurfaceVariant)
-        Text(
-            stringResource(R.string.scan_privacy),
-            Modifier.testTag("scan_privacy"),
-            color = scheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
+    ScannerPrivacyNote(R.string.scan_privacy, "scan_privacy")
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onTypeBarcode, Modifier.testTag("type_barcode")) {
-            Icon(painterResource(R.drawable.ic_keyboard), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.action_type_barcode))
+            ScannerButtonLabel(R.drawable.ic_keyboard, R.string.action_type_barcode)
         }
         OutlinedButton(onAddByHand, Modifier.testTag("scan_add_by_hand")) {
-            Icon(painterResource(R.drawable.ic_pencil_plus), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.action_add_by_hand))
+            ScannerButtonLabel(R.drawable.ic_pencil_plus, R.string.action_add_by_hand)
         }
     }
 }
 
 @Composable
-private fun Looking(barcode: String, onCancel: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun ScannerProgress(
+    text: String,
+    modifier: Modifier = Modifier,
+    textTag: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         BrandSpinner(size = 24.dp)
         Text(
-            stringResource(R.string.lookup_looking, barcode),
-            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }.testTag("lookup_looking"),
+            text,
+            Modifier.weight(1f, fill = trailing != null).semantics { liveRegion = LiveRegionMode.Polite }
+                .then(if (textTag == null) Modifier else Modifier.testTag(textTag)),
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.bodyLarge,
         )
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun Looking(barcode: String, onCancel: () -> Unit) {
+    ScannerProgress(stringResource(R.string.lookup_looking, barcode), textTag = "lookup_looking") {
         TextButton(onCancel, Modifier.testTag("lookup_cancel")) { Text(stringResource(R.string.action_cancel)) }
     }
 }

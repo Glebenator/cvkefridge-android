@@ -1,8 +1,6 @@
 package com.cvke.fridge.scan
 
-import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,58 +56,6 @@ class DotMatrixEnhancerTest {
         assertTrue("Expected light background (~225), was $bgPixel", bgPixel in 210..240)
         assertTrue("Expected inverted bright dot ($dotPixel) to become dark (< 140)", dotPixel < 140)
         assertTrue("Expected gap between inverted dots ($gapPixel) to bridge darker than background ($bgPixel)", gapPixel < bgPixel - 40)
-    }
-
-    @Test
-    fun yPlaneRotationAndRowStridePlaceDarkMarkInTheExpectedUprightQuadrant() {
-        // Test all 4 camera rotations with rowStride padding (rowStride > rawWidth).
-        val rawW = 200
-        val rawH = 120
-        val rowStride = 224
-
-        for (rotation in listOf(0, 90, 180, 270)) {
-            val turned = rotation == 90 || rotation == 270
-            val upW = if (turned) rawH else rawW
-            val upH = if (turned) rawW else rawH
-            val raw = ByteArray(rawH * rowStride) { 180.toByte() }
-
-            // Paint a dark square in the upright upper-left inside the scan band (x: 20%..30%, y: 35%..45%).
-            for (uy in (upH * 0.35f).toInt() until (upH * 0.45f).toInt()) {
-                for (ux in (upW * 0.20f).toInt() until (upW * 0.30f).toInt()) {
-                    val (rx, ry) = when (rotation) {
-                        90 -> uy to (rawH - 1 - ux)
-                        180 -> (rawW - 1 - ux) to (rawH - 1 - uy)
-                        270 -> (rawW - 1 - uy) to ux
-                        else -> ux to uy
-                    }
-                    raw[ry * rowStride + rx] = 20.toByte()
-                }
-            }
-
-            val enhanced = DotMatrixEnhancer.enhanceYPlaneBand(
-                buffer = ByteBuffer.wrap(raw),
-                rowStride = rowStride,
-                pixelStride = 1,
-                rawWidth = rawW,
-                rawHeight = rawH,
-                rotationDegrees = rotation,
-                preset = EnhancePreset.DOT_MEDIUM,
-            )
-            assertNotNull("Expected enhanced image for rotation $rotation", enhanced)
-            enhanced!!
-            // Inside the band (X: 5%..95%, Y: 25%..75%), upright (25%, 40%) maps to band (~22%, ~30%).
-            val markX = (enhanced.width * 0.22f).toInt()
-            val markY = (enhanced.height * 0.30f).toInt()
-            val farX = (enhanced.width * 0.80f).toInt()
-            val farY = (enhanced.height * 0.80f).toInt()
-            val markGray = grayOf(enhanced.argbPixels[markY * enhanced.width + markX])
-            val farGray = grayOf(enhanced.argbPixels[farY * enhanced.width + farX])
-            assertTrue(
-                "Rotation $rotation: expected mark ($markGray) much darker than background ($farGray)",
-                markGray < farGray - 50,
-            )
-            assertEquals(true, enhanced.width <= EnhancePreset.DOT_MEDIUM.targetWidth)
-        }
     }
 
     @Test

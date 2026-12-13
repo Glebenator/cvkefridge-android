@@ -9,35 +9,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,10 +53,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.cvke.fridge.DateScanDebugButton
-import com.cvke.fridge.DateScanDebugOverlay
-import com.cvke.fridge.DateScanDebugPanel
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.DateType
@@ -79,8 +61,7 @@ import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.DateOrder
 import com.cvke.fridge.inventory.PrintedDates
 import com.cvke.fridge.inventory.ScannedDate
-import com.cvke.fridge.logDateScanDebug
-import com.cvke.fridge.logDateScanStill
+import com.cvke.fridge.rememberDateScanDebugger
 import com.cvke.fridge.scan.AutoCaptureGate
 import com.cvke.fridge.scan.CaptureTrigger
 import com.cvke.fridge.scan.DateFrameReader
@@ -97,12 +78,10 @@ import com.cvke.fridge.scan.ScanWindowSpec
 import com.cvke.fridge.scan.StillDateReader
 import com.cvke.fridge.scan.StillDebugSummary
 import com.cvke.fridge.scan.deviceToday
-import com.cvke.fridge.ui.theme.BrandSpinner
 import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import android.util.Size as PixelSize
 import kotlin.math.roundToInt
@@ -111,6 +90,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+
+/** The release build uses the empty implementation. The camera thread reads [capturing]. */
+internal interface DateScanDebugger {
+    val capturing: Boolean get() = false
+    fun onFrame(frame: DateScanDebugFrame) = Unit
+    fun onStill(still: StillDebugSummary) = Unit
+    fun updatePending(debouncer: DateScanDebouncer, now: Long) = Unit
+
+    @Composable fun Toggle() = Unit
+    @Composable fun Overlay() = Unit
+    @Composable fun Panel(gate: GateState, text: LiveText, zoom: Float) = Unit
+}
 
 /**
  * The date scanner. The camera reads the text near the printed date, the phone recognises the text with the model in
@@ -143,7 +134,6 @@ fun DateScanScreen(
     onClose: () -> Unit,
     readsWithoutCamera: Flow<ScanRead> = emptyFlow(),
 ) {
-    val (access, requestCamera) = rememberCameraAccess()
     var result by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
     var entering by rememberSaveable { mutableStateOf(false) }
     var editingInitial by rememberSaveable { mutableStateOf<String?>(null) }
@@ -159,14 +149,7 @@ fun DateScanScreen(
     val reading = result == null && !entering
     val locale = LocalConfiguration.current.locales[0]
     val order by rememberUpdatedState(remember(locale) { dateOrder(locale) })
-    var debugEnabled by rememberSaveable { mutableStateOf(false) }
-    var debugFrozen by rememberSaveable { mutableStateOf(false) }
-    var debugFrame by remember { mutableStateOf<DateScanDebugFrame?>(null) }
-    var debugStill by remember { mutableStateOf<StillDebugSummary?>(null) }
-    var debugPending by remember { mutableStateOf<List<Pair<CalendarDate, Int>>>(emptyList()) }
-    // Read both debug flags in DateScanScreen's own scope so toggling Debug or Freeze always recomposes SideEffect.
-    val shouldCaptureDebug = debugEnabled && !debugFrozen
-    val captureDebug = remember { AtomicBoolean(shouldCaptureDebug) }
+    val debugger = rememberDateScanDebugger()
 
     fun openPicker(initial: CalendarDate?, dateType: DateType?) {
         editingInitial = initial?.text
@@ -175,12 +158,11 @@ fun DateScanScreen(
     }
 
     val haptics = LocalHapticFeedback.current
-    val debouncer = remember { DateScanDebouncer(windowMillis = 2_000) }
+    val debouncer = remember { DateScanDebouncer() }
     val gate = remember { AutoCaptureGate() }
     // The dates that the live reader confirmed, with the time. A still picture with no date uses them.
     val liveConfirmed = remember { AtomicReference<Pair<Long, List<DateCandidate>>?>(null) }
     val scanWindow = remember { AtomicReference<ScanWindowSpec?>(null) }
-    val frameHandler = remember { AtomicReference<(DateFrameResult) -> Unit> {} }
     LaunchedEffect(reading) { if (reading) debouncer.ignore(lastResult, SystemClock.elapsedRealtime()) }
     LaunchedEffect(noDate) {
         if (noDate) {
@@ -196,42 +178,34 @@ fun DateScanScreen(
         photo = crop
     }
 
-    val onCandidates by rememberUpdatedState { found: List<DateCandidate> ->
+    fun confirmLive(candidates: List<DateCandidate>, now: Long): List<DateCandidate>? {
+        val confirmed = debouncer.read(candidates, now)
+        debugger.updatePending(debouncer, now)
+        return confirmed
+    }
+
+    val onCandidates by rememberUpdatedState { candidates: List<DateCandidate> ->
         if (reading && !stillReading) {
-            val now = SystemClock.elapsedRealtime()
-            val confirmed = debouncer.read(found, now)
-            if (shouldCaptureDebug) {
-                debugPending = debouncer.pendingCounts(now)
-            }
-            if (confirmed != null) show(confirmed, null)
+            confirmLive(candidates, SystemClock.elapsedRealtime())?.let { show(it, null) }
         }
     }
-    val camera = remember {
-        ScanCamera(
-            DateFrameReader(order = { order }, window = scanWindow::get, captureDebug = { captureDebug.get() }),
-            TEXT_PICTURE,
-            stillCapture = true,
-        ) { frame -> frameHandler.get()(frame) }
-    }
-    DisposableEffect(camera) { onDispose { camera.close() } }
     val stillReader = remember { StillDateReader(order = { order }) }
     DisposableEffect(stillReader) { onDispose { stillReader.close() } }
     val scope = rememberCoroutineScope()
-    val canCapture by camera.canCapture.collectAsStateWithLifecycle()
 
     /** Takes a still picture for [trigger] and reads it. The live reader stops until the read ends. */
-    fun capture(trigger: CaptureTrigger) {
+    fun ScanCamera<*>.capture(trigger: CaptureTrigger) {
         if (stillReading) return
         stillReading = true
         noDate = false
         gateState = gate.state
-        camera.isPaused = true
+        isPaused = true
         scope.launch {
             val read = try {
-                camera.captureStill()?.let { still ->
+                captureStill()?.let { still ->
                     val (cropWidth, cropHeight) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
                     val window = scanWindow.get()?.let { spec -> ScanGeometry.windowInImage(spec, cropWidth, cropHeight) }
-                    stillReader.read(still, window ?: NormalizedRect.BAND, trigger, debug = captureDebug.get())
+                    stillReader.read(still, window ?: NormalizedRect.BAND, trigger, debug = debugger.capturing)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -241,7 +215,7 @@ fun DateScanScreen(
             }
             stillReading = false
             val now = SystemClock.elapsedRealtime()
-            if (captureDebug.get()) read?.debug?.let { debugStill = it }
+            read?.debug?.let(debugger::onStill)
             val fallback = liveConfirmed.getAndSet(null)?.takeIf { now - it.first <= LIVE_FALLBACK_MILLIS }?.second
             val found = read?.candidates.orEmpty().ifEmpty { fallback.orEmpty() }
             val stillOpen = result == null && !entering
@@ -256,18 +230,12 @@ fun DateScanScreen(
         }
     }
 
-    val onFrame: (DateFrameResult) -> Unit = { frame ->
-        val debug = frame.debug
-        if (shouldCaptureDebug && debug != null) {
-            debugFrame = debug
-        }
+    val onFrame by rememberUpdatedState<ScanCamera<DateFrameResult>.(DateFrameResult) -> Unit> { frame ->
+        frame.debug?.let(debugger::onFrame)
         if (reading && !stillReading) {
             val now = SystemClock.elapsedRealtime()
-            val confirmed = debouncer.read(frame.candidates, now)
-            if (shouldCaptureDebug) {
-                debugPending = debouncer.pendingCounts(now)
-            }
-            if (!canCapture) {
+            val confirmed = confirmLive(frame.candidates, now)
+            if (!state.value.canCapture) {
                 // With no still capture, the dates that the live reader confirmed are the result.
                 if (confirmed != null) show(confirmed, null)
             } else {
@@ -282,24 +250,18 @@ fun DateScanScreen(
             }
         }
     }
-    SideEffect {
-        frameHandler.set(onFrame)
-        camera.isPaused = !reading || stillReading
-        captureDebug.set(shouldCaptureDebug)
+    val camera = remember {
+        ScanCamera(
+            DateFrameReader(order = { order }, window = scanWindow::get, captureDebug = { debugger.capturing }),
+            TEXT_PICTURE,
+            stillCapture = true,
+        ) { frame -> onFrame(frame) }
     }
     LaunchedEffect(readsWithoutCamera) {
         readsWithoutCamera.collect { read ->
             if (read is ScanRead.Lines) onCandidates(PrintedDates.read(read.lines, deviceToday(), order))
         }
     }
-    val torchAvailable by camera.hasTorch.collectAsStateWithLifecycle()
-    val torchOn by camera.torchOn.collectAsStateWithLifecycle()
-    val zoomRatio by camera.zoomRatio.collectAsStateWithLifecycle()
-    val maxZoomRatio by camera.maxZoomRatio.collectAsStateWithLifecycle()
-    LaunchedEffect(debugFrame) {
-        debugFrame?.let { logDateScanDebug(it, zoomRatio, debugPending, debouncer.requiredConfirmations, gateState) }
-    }
-    LaunchedEffect(debugStill) { debugStill?.let(::logDateScanStill) }
 
     if (entering) {
         DateDialog(
@@ -312,109 +274,49 @@ fun DateScanScreen(
         )
     }
 
-    SubScreen(
-        title = stringResource(R.string.date_scan_title),
-        onBack = onClose,
-        snackbar = null,
-        tag = "date_scan_screen",
-        close = true,
-        actions = {
-            if (access == CameraAccess.GRANTED) {
-                DateScanDebugButton(
-                    enabled = debugEnabled,
-                    onToggle = {
-                        debugEnabled = !debugEnabled
-                        if (!debugEnabled) {
-                            debugFrozen = false
-                            debugFrame = null
-                            debugStill = null
-                            debugPending = emptyList()
-                        }
-                    },
-                )
-            }
-            if (access == CameraAccess.GRANTED && maxZoomRatio >= 2f) ZoomButton(camera, zoomRatio)
-            if (access == CameraAccess.GRANTED && torchAvailable) TorchButton(camera, torchOn)
+    ScannerScaffold(
+        camera = camera,
+        config = DATE_SCANNER,
+        reading = reading && !stillReading,
+        onClose = onClose,
+        actions = { state ->
+            debugger.Toggle()
+            if (state.maxZoomRatio >= 2f) ZoomButton(camera, state.zoomRatio)
         },
-    ) { padding ->
-        ScannerLayout(
-            padding = padding,
-            cameraArea = {
-                if (access == CameraAccess.GRANTED) {
-                    CameraView(
-                        camera = camera,
-                        reading = reading && !stillReading,
-                        texts = DATE_TEXTS,
-                        windowHeightRatio = 0.3f,
-                        overlay = { DateScanDebugOverlay(debugEnabled, debugFrame, Modifier.fillMaxSize()) },
-                        hint = when {
-                            noDate -> R.string.date_scan_no_date
-                            gateState == GateState.WAITING_FOR_MOVEMENT -> R.string.date_scan_hint_move
-                            else -> null
-                        },
-                        highlightWindow = gateState == GateState.STABILIZING && liveText == LiveText.DATE_LIKE,
-                        onScanWindow = { spec ->
-                            scanWindow.set(spec)
-                            camera.setViewport(spec.viewWidth.roundToInt(), spec.viewHeight.roundToInt())
-                        },
-                    )
-                } else {
-                    AccessMessage(access, requestCamera, DATE_TEXTS)
-                }
-            },
-            panel = { modifier ->
-                Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(
-                        Modifier
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp)
-                            .testTag("date_scan_panel"),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        val candidates = result
-                        val debugPanel = @Composable {
-                            DateScanDebugPanel(
-                                enabled = debugEnabled,
-                                frozen = debugFrozen,
-                                frame = debugFrame,
-                                gateState = gateState,
-                                liveText = liveText,
-                                still = debugStill,
-                                zoomRatio = zoomRatio,
-                                pending = debugPending,
-                                requiredConfirmations = debouncer.requiredConfirmations,
-                                onToggleFreeze = { debugFrozen = !debugFrozen },
-                            )
-                        }
-                        if (candidates == null) {
-                            debugPanel()
-                            if (access == CameraAccess.GRANTED && canCapture) {
-                                DateCapture(
-                                    reading = stillReading,
-                                    onCapture = { gate.captureNow(CaptureTrigger.MANUAL)?.let(::capture) },
-                                )
-                            }
-                            DateScanIdle(onEnter = { openPicker(initial = null, dateType = null) })
-                        } else {
-                            DateResult(
-                                candidates = candidates,
-                                photo = photo,
-                                onUse = onUse,
-                                onEdit = { initial, dateType -> openPicker(initial, dateType) },
-                                onScanAgain = {
-                                    result = null
-                                    photo = null
-                                    gate.onScanAgain(SystemClock.elapsedRealtime())
-                                    gateState = gate.state
-                                },
-                            )
-                            debugPanel()
-                        }
-                    }
-                }
-            },
-        )
+        overlay = { debugger.Overlay() },
+        hint = when {
+            noDate -> R.string.date_scan_no_date
+            gateState == GateState.WAITING_FOR_MOVEMENT -> R.string.date_scan_hint_move
+            else -> null
+        },
+        highlightWindow = gateState == GateState.STABILIZING && liveText == LiveText.DATE_LIKE,
+        onScanWindow = { spec ->
+            scanWindow.set(spec)
+            camera.setViewport(spec.viewWidth.roundToInt(), spec.viewHeight.roundToInt())
+        },
+    ) { state ->
+        val candidates = result
+        if (candidates != null) {
+            DateResult(
+                candidates = candidates,
+                photo = photo,
+                onUse = onUse,
+                onEdit = ::openPicker,
+                onScanAgain = {
+                    result = null
+                    photo = null
+                    gate.onScanAgain(SystemClock.elapsedRealtime())
+                    gateState = gate.state
+                },
+            )
+        }
+        debugger.Panel(gateState, liveText, state.zoomRatio)
+        if (candidates == null) {
+            if (state.canCapture) {
+                DateCapture(stillReading) { gate.captureNow(CaptureTrigger.MANUAL)?.let { camera.capture(it) } }
+            }
+            DateScanIdle(onEnter = { openPicker(initial = null, dateType = null) })
+        }
     }
 }
 
@@ -425,24 +327,10 @@ fun DateScanScreen(
 @Composable
 private fun DateCapture(reading: Boolean, onCapture: () -> Unit) {
     if (reading) {
-        Row(
-            Modifier.heightIn(min = 48.dp).testTag("date_reading"),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BrandSpinner(size = 24.dp)
-            Text(
-                stringResource(R.string.date_scan_reading),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        }
+        ScannerProgress(stringResource(R.string.date_scan_reading), Modifier.heightIn(min = 48.dp).testTag("date_reading"))
     } else {
         Button(onCapture, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("date_capture")) {
-            Icon(painterResource(R.drawable.ic_camera), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.action_read_date))
+            ScannerButtonLabel(R.drawable.ic_camera, R.string.action_read_date)
         }
     }
 }
@@ -463,20 +351,9 @@ private fun ZoomButton(camera: ScanCamera<*>, zoomRatio: Float) {
 /** What the scanner does with the picture, and the way to enter the date with no scan. */
 @Composable
 private fun DateScanIdle(onEnter: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(R.drawable.ic_info), contentDescription = null, tint = scheme.onSurfaceVariant)
-        Text(
-            stringResource(R.string.date_scan_privacy),
-            Modifier.testTag("date_scan_privacy"),
-            color = scheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
+    ScannerPrivacyNote(R.string.date_scan_privacy, "date_scan_privacy")
     OutlinedButton(onEnter, Modifier.testTag("date_enter")) {
-        Icon(painterResource(R.drawable.ic_calendar), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(stringResource(R.string.action_enter_date))
+        ScannerButtonLabel(R.drawable.ic_calendar, R.string.action_enter_date)
     }
 }
 
@@ -596,7 +473,11 @@ private fun dateOrder(locale: Locale): DateOrder {
     return if (month in 0 until day) DateOrder.MONTH_FIRST else DateOrder.DAY_FIRST
 }
 
-private val DATE_TEXTS = CameraTexts(
+private val DATE_SCANNER = ScannerConfig(
+    title = R.string.date_scan_title,
+    screenTag = "date_scan_screen",
+    panelTag = "date_scan_panel",
+    windowHeightRatio = 0.3f,
     askTitle = R.string.date_camera_ask_title,
     deniedBody = R.string.date_camera_denied_body,
     noneBody = R.string.date_camera_none_body,

@@ -16,7 +16,7 @@ class DateScanDebouncer(
     private val windowMillis: Long = 2_000,
     private val ignoreMillis: Long = 3_000,
 ) {
-    private class Seen(var count: Int, var firstRead: Long, var best: DateCandidate)
+    private class Seen(var count: Int, val firstRead: Long, var best: DateCandidate)
 
     private val seen = HashMap<CalendarDate, Seen>()
     private var ignored: Map<CalendarDate, DateKind> = emptyMap()
@@ -30,10 +30,7 @@ class DateScanDebouncer(
         if (candidates.isEmpty()) return null
         if (now >= ignoredUntil) ignored = emptyMap()
         val expired = now - windowMillis
-        val iter = seen.entries.iterator()
-        while (iter.hasNext()) {
-            if (iter.next().value.firstRead < expired) iter.remove()
-        }
+        seen.values.removeAll { it.firstRead < expired }
 
         val confirmed = ArrayList<DateCandidate>()
         for (candidate in candidates) {
@@ -42,15 +39,10 @@ class DateScanDebouncer(
             if (ignoredKind != null && (ignoredKind != DateKind.UNKNOWN || candidate.kind == DateKind.UNKNOWN)) {
                 continue
             }
-            val entry = seen[candidate.date]
-            if (entry == null) {
-                seen[candidate.date] = Seen(count = 1, firstRead = now, best = candidate)
-            } else {
-                entry.count++
-                entry.best = prefer(entry.best, candidate)
-            }
-            val updated = seen.getValue(candidate.date)
-            if (updated.count >= confirmations) confirmed.add(updated.best)
+            val entry = seen.getOrPut(candidate.date) { Seen(count = 0, firstRead = now, best = candidate) }
+            entry.count++
+            entry.best = prefer(entry.best, candidate)
+            if (entry.count >= confirmations) confirmed.add(entry.best)
         }
         if (confirmed.isEmpty()) return null
 
@@ -81,9 +73,6 @@ class DateScanDebouncer(
         ignoredUntil = if (ignored.isEmpty()) Long.MIN_VALUE else now + ignoreMillis
     }
 
-    private fun prefer(existing: DateCandidate, incoming: DateCandidate): DateCandidate = when {
-        existing.kind == DateKind.UNKNOWN && incoming.kind != DateKind.UNKNOWN -> incoming
-        existing.kind != DateKind.UNKNOWN && incoming.kind == DateKind.UNKNOWN -> existing
-        else -> incoming
-    }
+    private fun prefer(existing: DateCandidate, incoming: DateCandidate): DateCandidate =
+        if (existing.kind != DateKind.UNKNOWN && incoming.kind == DateKind.UNKNOWN) existing else incoming
 }

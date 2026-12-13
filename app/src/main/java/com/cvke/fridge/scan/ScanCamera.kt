@@ -2,6 +2,7 @@ package com.cvke.fridge.scan
 
 import android.content.Context
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.media.Image
 import android.os.SystemClock
 import android.util.Rational
@@ -31,7 +32,6 @@ import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.inventory.DateCandidate
 import com.cvke.fridge.inventory.DateOrder
 import com.cvke.fridge.inventory.PrintedDates
-import com.cvke.fridge.lookup.Barcodes
 import com.cvke.fridge.lookup.ScannedCode
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScanner
@@ -39,6 +39,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.util.Size as PixelSize
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -75,19 +77,23 @@ enum class CameraStatus {
     FAILED,
 }
 
+/** Camera controls and availability. The viewfinder receives its surface requests separately. */
+data class CameraUiState(
+    val status: CameraStatus = CameraStatus.STARTING,
+    val hasTorch: Boolean = false,
+    val torchOn: Boolean = false,
+    val zoomRatio: Float = 1f,
+    val maxZoomRatio: Float = 1f,
+    val canCapture: Boolean = false,
+)
+
 /**
  * Reads one picture of the camera: the barcode reader or the text recogniser of ML Kit, with the model in the app. The
  * models work with no connection and with no Google Play services.
  */
 interface FrameReader<T> {
-    /** Reads the camera [image] with the clockwise [rotationDegrees] needed to make it upright. */
-    fun read(image: Image, rotationDegrees: Int): Task<T>
-
-    /**
-     * Reads the camera [image]. [crop] is the part of the image that the viewfinder shows, in the pixels of the image
-     * before the turn. The default reader reads the full image.
-     */
-    fun read(image: Image, rotationDegrees: Int, crop: PixelRect): Task<T> = read(image, rotationDegrees)
+    /** [crop] is the visible part of [image] before the clockwise turn of [rotationDegrees]. */
+    fun read(image: Image, rotationDegrees: Int, crop: PixelRect): Task<T>
 
     /** Stops the reader. */
     fun close()
@@ -111,7 +117,7 @@ class ScanCamera<T>(
     private val reader: FrameReader<T>,
     resolution: PixelSize,
     stillCapture: Boolean = false,
-    private val onRead: (T) -> Unit,
+    private val onRead: ScanCamera<T>.(T) -> Unit,
 ) {
     private val preview = Preview.Builder().build()
 
@@ -131,7 +137,6 @@ class ScanCamera<T>(
     }
 
     private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
-    private val stillThread: ExecutorService? = if (stillCapture) Executors.newSingleThreadExecutor() else null
     private val paused = AtomicBoolean(false)
 
     /** The aspect ratio of the viewfinder, as its width and height in pixels. */
@@ -145,31 +150,8 @@ class ScanCamera<T>(
     /** The request of the preview for a surface. The viewfinder shows the preview on it. */
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
 
-    private val _status = MutableStateFlow(CameraStatus.STARTING)
-    val status: StateFlow<CameraStatus> = _status.asStateFlow()
-
-    private val _hasTorch = MutableStateFlow(false)
-
-    /** True when the camera has a flash that can stay on as a light. */
-    val hasTorch: StateFlow<Boolean> = _hasTorch.asStateFlow()
-
-    private val _torchOn = MutableStateFlow(false)
-    val torchOn: StateFlow<Boolean> = _torchOn.asStateFlow()
-
-    private val _zoomRatio = MutableStateFlow(1f)
-
-    /** The current camera zoom ratio, starting at 1x. */
-    val zoomRatio: StateFlow<Float> = _zoomRatio.asStateFlow()
-
-    private val _maxZoomRatio = MutableStateFlow(1f)
-
-    /** The largest zoom ratio the camera supports. */
-    val maxZoomRatio: StateFlow<Float> = _maxZoomRatio.asStateFlow()
-
-    private val _canCapture = MutableStateFlow(false)
-
-    /** True when the camera is open with the still capture ([captureStill]). */
-    val canCapture: StateFlow<Boolean> = _canCapture.asStateFlow()
+    private val _state = MutableStateFlow(CameraUiState())
+    val state: StateFlow<CameraUiState> = _state.asStateFlow()
 
     private var minZoomRatio = 1f
     private var camera: Camera? = null
@@ -202,7 +184,7 @@ class ScanCamera<T>(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            _status.value = CameraStatus.FAILED
+            _state.update { it.copy(status = CameraStatus.FAILED) }
             return@withContext
         }
         if (capture == null) {
@@ -215,31 +197,27 @@ class ScanCamera<T>(
     /** Binds the use cases, with a view port of [viewportSize] for still capture, until the coroutine is cancelled. */
     private suspend fun bindAndWait(provider: ProcessCameraProvider, owner: LifecycleOwner, viewportSize: Pair<Int, Int>?) {
         val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA).firstOrNull { camera ->
-            try {
-                provider.hasCamera(camera)
-            } catch (_: Exception) {
-                false
-            }
+            runCatching { provider.hasCamera(camera) }.getOrDefault(false)
         }
         val bound = selector?.let { bind(provider, owner, it, viewportSize) }
         if (bound == null) {
             // No camera that CameraX can use, or the camera cannot be bound.
-            _status.value = CameraStatus.FAILED
+            _state.update { it.copy(status = CameraStatus.FAILED) }
             return
         }
         camera = bound
-        _hasTorch.value = bound.cameraInfo.hasFlashUnit()
+        _state.update { it.copy(hasTorch = bound.cameraInfo.hasFlashUnit()) }
         val observer = Observer<CameraState> { state ->
-            _status.value = when {
+            val status = when {
                 state.error != null -> CameraStatus.FAILED
                 state.type == CameraState.Type.OPEN -> CameraStatus.RUNNING
                 else -> CameraStatus.STARTING
             }
+            _state.update { it.copy(status = status) }
         }
         val zoomObserver = Observer<ZoomState> { state ->
             minZoomRatio = state.minZoomRatio
-            _maxZoomRatio.value = state.maxZoomRatio
-            _zoomRatio.value = state.zoomRatio
+            _state.update { it.copy(zoomRatio = state.zoomRatio, maxZoomRatio = state.maxZoomRatio) }
         }
         bound.cameraInfo.cameraState.observe(owner, observer)
         bound.cameraInfo.zoomState.observe(owner, zoomObserver)
@@ -250,13 +228,9 @@ class ScanCamera<T>(
             bound.cameraInfo.zoomState.removeObserver(zoomObserver)
             provider.unbind(*listOfNotNull(preview, analysis, capture).toTypedArray())
             camera = null
-            _canCapture.value = false
             _surfaceRequest.value = null
-            _torchOn.value = false
-            _zoomRatio.value = 1f
-            _maxZoomRatio.value = 1f
             minZoomRatio = 1f
-            _status.value = CameraStatus.STARTING
+            _state.value = CameraUiState()
         }
     }
 
@@ -268,24 +242,19 @@ class ScanCamera<T>(
     private fun bind(provider: ProcessCameraProvider, owner: LifecycleOwner, selector: CameraSelector, viewportSize: Pair<Int, Int>?): Camera? {
         val capture = capture
         if (capture == null || viewportSize == null) {
-            return try {
-                provider.bindToLifecycle(owner, selector, preview, analysis)
-            } catch (_: Exception) {
-                null
-            }
+            return runCatching { provider.bindToLifecycle(owner, selector, preview, analysis) }.getOrNull()
         }
         val port = ViewPort.Builder(Rational(viewportSize.first, viewportSize.second), displayRotation)
             .setScaleType(ViewPort.FILL_CENTER)
             .build()
         for (useCases in listOf(listOf(preview, analysis, capture), listOf(preview, capture), listOf(preview, analysis))) {
             val group = UseCaseGroup.Builder().setViewPort(port).apply { useCases.forEach(::addUseCase) }.build()
-            try {
-                val bound = provider.bindToLifecycle(owner, selector, group)
-                _canCapture.value = capture in useCases
-                return bound
-            } catch (_: Exception) {
-                provider.unbind(preview, analysis, capture)
-            }
+            runCatching { provider.bindToLifecycle(owner, selector, group) }
+                .onSuccess { bound ->
+                    _state.update { it.copy(canCapture = capture in useCases) }
+                    return bound
+                }
+                .onFailure { provider.unbind(preview, analysis, capture) }
         }
         return null
     }
@@ -315,11 +284,10 @@ class ScanCamera<T>(
      */
     suspend fun captureStill(): CapturedStill? = withContext(Dispatchers.Main.immediate) {
         val capture = capture
-        val executor = stillThread
-        if (capture == null || executor == null || !_canCapture.value) return@withContext null
+        if (capture == null || !state.value.canCapture) return@withContext null
         suspendCancellableCoroutine { continuation ->
             capture.takePicture(
-                executor,
+                Dispatchers.Default.asExecutor(),
                 object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
                         val still = try {
@@ -343,21 +311,21 @@ class ScanCamera<T>(
     /** Turns the light of the camera on or off. */
     fun setTorch(on: Boolean) {
         val control = camera?.cameraControl ?: return
-        if (!_hasTorch.value) return
+        if (!state.value.hasTorch) return
         control.enableTorch(on)
-        _torchOn.value = on
+        _state.update { it.copy(torchOn = on) }
     }
 
     /** Sets the camera zoom ratio, clamped to the limits of the camera. */
     fun setZoom(ratio: Float) {
         val control = camera?.cameraControl ?: return
-        val target = ratio.coerceIn(minZoomRatio, _maxZoomRatio.value)
+        val target = ratio.coerceIn(minZoomRatio, state.value.maxZoomRatio)
         control.setZoomRatio(target)
     }
 
     /** Scales the current camera zoom ratio by [scaleFactor]. */
     fun zoomBy(scaleFactor: Float) {
-        setZoom(_zoomRatio.value * scaleFactor)
+        setZoom(state.value.zoomRatio * scaleFactor)
     }
 
     /** Focuses the camera on a point of the preview surface, in the pixels of [SurfaceRequest.getResolution]. */
@@ -372,7 +340,6 @@ class ScanCamera<T>(
         analysis.clearAnalyzer()
         reader.close()
         analysisThread.shutdown()
-        stillThread?.shutdown()
     }
 
     @androidx.annotation.OptIn(ExperimentalGetImage::class)
@@ -382,7 +349,7 @@ class ScanCamera<T>(
             proxy.close()
             return
         }
-        val crop = proxy.cropRect.let { PixelRect(it.left, it.top, it.right, it.bottom) }
+        val crop = proxy.cropRect.toPixelRect()
         reader.read(image, proxy.imageInfo.rotationDegrees, crop)
             .addOnSuccessListener { result -> if (!paused.get()) onRead(result) }
             // The next picture comes when this one is closed.
@@ -402,9 +369,11 @@ class ScanCamera<T>(
     }
 }
 
+private fun Rect.toPixelRect() = PixelRect(left, top, right, bottom)
+
 /** The still picture of [this] proxy in memory: the JPEG bytes, or a bitmap for another format. */
 private fun ImageProxy.toCapturedStill(): CapturedStill {
-    val crop = cropRect.let { PixelRect(it.left, it.top, it.right, it.bottom) }
+    val crop = cropRect.toPixelRect()
     val rotation = imageInfo.rotationDegrees
     return if (format == ImageFormat.JPEG && planes.isNotEmpty()) {
         val buffer = planes[0].buffer.duplicate()
@@ -420,7 +389,7 @@ private fun ImageProxy.toCapturedStill(): CapturedStill {
 /**
  * The barcode reader of the scanner. It reads the barcodes of retail packages (EAN-13, EAN-8, UPC-A, UPC-E) and the
  * GS1 2D barcodes (GS1 DataMatrix, and a QR Code or a Data Matrix with a GS1 Digital Link URI). It gives each barcode
- * with a correct check digit in the form of [Barcodes], with the printed date of GS1 data ([Gs1]). A QR Code with no
+ * with a correct check digit in the form of [ScannedCode], including any printed date from GS1 data. A QR Code with no
  * GS1 data, for example a web link, gives nothing: the app does not open it.
  *
  * @param today The date of today, for the century of a GS1 date.
@@ -429,7 +398,7 @@ class BarcodeFrameReader(private val today: () -> CalendarDate = ::deviceToday) 
     private val scanner = retailBarcodeReader()
     private val parseExecutor = Dispatchers.Default.asExecutor()
 
-    override fun read(image: Image, rotationDegrees: Int): Task<List<ScannedCode>> =
+    override fun read(image: Image, rotationDegrees: Int, crop: PixelRect): Task<List<ScannedCode>> =
         scanner.process(InputImage.fromMediaImage(image, rotationDegrees))
             .continueWith(parseExecutor) { task -> task.result.mapNotNull { it.scannedCode(today()) } }
 
@@ -463,7 +432,6 @@ data class DateScanDebugFrame(
     val visible: NormalizedRect,
     val window: NormalizedRect,
     val band: NormalizedRect,
-    val rawInBandLines: List<String>,
     val mergedLines: List<String>,
     val outOfBandLines: List<String>,
     val windowLines: List<String>,
@@ -478,7 +446,7 @@ data class DateScanDebugFrame(
  * [StillDateReader], for a still picture only.
  *
  * @param window The scan window on the viewfinder, or null before the viewfinder has a size. With no window, the
- *   reader uses [DateScanBand].
+ *   reader uses [NormalizedRect.BAND].
  */
 class DateFrameReader(
     private val order: () -> DateOrder,
@@ -490,9 +458,6 @@ class DateFrameReader(
     private val parseExecutor = Dispatchers.Default.asExecutor()
     private val frameCounter = AtomicInteger(0)
 
-    override fun read(image: Image, rotationDegrees: Int): Task<DateFrameResult> =
-        read(image, rotationDegrees, PixelRect(0, 0, image.width, image.height))
-
     override fun read(image: Image, rotationDegrees: Int, crop: PixelRect): Task<DateFrameResult> {
         val startNanos = SystemClock.elapsedRealtimeNanos()
         val frameNum = frameCounter.incrementAndGet()
@@ -503,7 +468,6 @@ class DateFrameReader(
         val windowInCrop = window()?.let { ScanGeometry.windowInImage(it, cropWidth, cropHeight) } ?: NormalizedRect.BAND
         val windowPixels = ScanGeometry.cropToBuffer(windowInCrop, safeCrop, rotationDegrees)
         val windowRect = ScanGeometry.bufferToUpright(windowPixels, image.width, image.height, rotationDegrees)
-        val visible = ScanGeometry.bufferToUpright(safeCrop, image.width, image.height, rotationDegrees)
         // The label words of a date are often on the line above or below it.
         val band = windowRect.expand(horizontal = 0.03f, vertical = 0.5f)
         val gateWindow = windowRect.expand(horizontal = 0f, vertical = 0.15f)
@@ -515,26 +479,21 @@ class DateFrameReader(
         }
 
         return recognizer.process(InputImage.fromMediaImage(image, rotationDegrees)).continueWith(parseExecutor) { task ->
-            val boxes = task.result.textBlocks.flatMap { block ->
-                block.lines.map { line ->
-                    val rect = line.boundingBox
-                    RecognizedBox(line.text, rect?.left ?: 0, rect?.top ?: 0, rect?.right ?: 0, rect?.bottom ?: 0)
-                }
-            }
-            val layout = DateLineLayout.extract(boxes, width, height, filterToBand = true, band = band)
+            val boxes = task.result.toRecognizedBoxes()
+            val layout = DateLineLayout.extract(boxes, width, height, band)
             val candidates = if (layout.mergedLines.isEmpty()) {
                 emptyList()
             } else {
                 PrintedDates.read(layout.mergedLines, today(), order())
             }
             val inWindow = boxes.filter { box ->
-                box.text.any(Char::isLetterOrDigit) && box.right > box.left && box.bottom > box.top &&
+                box.text.any(Char::isLetterOrDigit) && box.hasBounds &&
                     gateWindow.contains(box.centerX / width, box.centerY / height)
             }
             val textBox = inWindow
                 .map { NormalizedRect(it.left.toFloat() / width, it.top.toFloat() / height, it.right.toFloat() / width, it.bottom.toFloat() / height) }
                 .reduceOrNull(NormalizedRect::union)
-            val windowLines = DateLineLayout.mergeVisualRows(inWindow.map { it.copy(text = it.text.trim()) })
+            val windowLines = DateLineLayout.mergeVisualRows(inWindow)
             val observation = LiveObservation(windowLines, textBox, sharpness, hasDate = candidates.isNotEmpty())
             DateFrameResult(
                 candidates = candidates,
@@ -546,10 +505,9 @@ class DateFrameReader(
                         frameHeight = height,
                         durationMillis = (SystemClock.elapsedRealtimeNanos() - startNanos) / 1_000_000L,
                         sharpness = sharpness,
-                        visible = visible,
+                        visible = ScanGeometry.bufferToUpright(safeCrop, image.width, image.height, rotationDegrees),
                         window = windowRect,
                         band = band,
-                        rawInBandLines = layout.rawInBand,
                         mergedLines = layout.mergedLines,
                         outOfBandLines = layout.rawOutOfBand,
                         windowLines = windowLines,
@@ -580,10 +538,12 @@ internal fun retailBarcodeReader(): BarcodeScanner = BarcodeScanning.getClient(
         .build(),
 )
 
-/** The barcode of a read of a retail format in the form of [Barcodes], or null for another format or a wrong check digit. */
-internal fun Barcode.retailBarcode(): String? {
-    val format = retailFormat(format) ?: return null
-    return rawValue?.let { Barcodes.fromScan(format, it) }
+/** The text and bounds of each line in a live frame or still picture. */
+internal fun Text.toRecognizedBoxes(): List<RecognizedBox> = textBlocks.flatMap { block ->
+    block.lines.map { line ->
+        val rect = line.boundingBox
+        RecognizedBox(line.text.trim(), rect?.left ?: 0, rect?.top ?: 0, rect?.right ?: 0, rect?.bottom ?: 0)
+    }
 }
 
 /** The read of a retail barcode or of a GS1 2D barcode, or null for another code ([scannedCode]). */

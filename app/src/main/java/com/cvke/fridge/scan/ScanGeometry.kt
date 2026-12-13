@@ -35,8 +35,8 @@ data class NormalizedRect(val left: Float, val top: Float, val right: Float, val
     companion object {
         val FULL = NormalizedRect(0f, 0f, 1f, 1f)
 
-        /** The fixed band of [DateScanBand], for a picture with no scan window. */
-        val BAND = NormalizedRect(DateScanBand.MIN_X, DateScanBand.MIN_Y, DateScanBand.MAX_X, DateScanBand.MAX_Y)
+        /** The part of the picture to read when the viewfinder has no size yet. */
+        val BAND = NormalizedRect(0.05f, 0.25f, 0.95f, 0.75f)
     }
 }
 

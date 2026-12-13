@@ -33,7 +33,7 @@ fun scannedCode(format: Int, raw: String?, today: CalendarDate): ScannedCode? {
 }
 
 /** The format of [Barcodes] for the ML Kit format of a retail barcode, or null for another format. */
-internal fun retailFormat(format: Int): Barcodes.Format? = when (format) {
+private fun retailFormat(format: Int): Barcodes.Format? = when (format) {
     Barcode.FORMAT_EAN_13 -> Barcodes.Format.EAN_13
     Barcode.FORMAT_EAN_8 -> Barcodes.Format.EAN_8
     Barcode.FORMAT_UPC_A -> Barcodes.Format.UPC_A

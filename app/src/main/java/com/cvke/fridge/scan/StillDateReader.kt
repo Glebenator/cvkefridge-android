@@ -112,87 +112,84 @@ class StillDateReader(
     suspend fun read(still: CapturedStill, window: NormalizedRect, trigger: CaptureTrigger, debug: Boolean): StillReadResult =
         withContext(Dispatchers.Default) {
             val start = SystemClock.elapsedRealtime()
-            val passes = ArrayList<StillPassDebug>()
+            val passes = if (debug) ArrayList<StillPassDebug>() else null
             val source = StillSource.open(still)
             var preview: Bitmap? = null
             var enhancedPreview: Bitmap? = null
             var winner: String? = null
             var candidates = emptyList<DateCandidate>()
+            var original: Bitmap? = null
+
+            suspend fun runPass(label: String, bitmap: Bitmap): Boolean {
+                ensureActive()
+                val passStart = SystemClock.elapsedRealtime()
+                val lines = DateLineLayout.mergeVisualRows(recognize(bitmap))
+                candidates = if (lines.isEmpty()) emptyList() else PrintedDates.read(lines, today(), order())
+                passes?.add(StillPassDebug(label, bitmap.width, bitmap.height, lines, candidates.size, SystemClock.elapsedRealtime() - passStart))
+                if (candidates.isEmpty()) return false
+                winner = label
+                return true
+            }
+
+            suspend fun trackEnhanced(label: String, bitmap: Bitmap?): Boolean {
+                if (bitmap == null) return false
+                if (!debug) return bitmap.useRecycled { runPass(label, it) }
+                enhancedPreview?.recycle()
+                enhancedPreview = bitmap
+                return runPass(label, bitmap)
+            }
+
             try {
-                // Pass 1: the original strip, with room for a label line above and below the date.
                 val strip = window.expand(horizontal = 0.04f, vertical = 0.35f)
-                val original = source?.decode(strip, maxSide = MAX_ORIGINAL_SIDE)
+                original = source?.decode(strip, maxSide = MAX_ORIGINAL_SIDE)
                 if (original != null) {
                     preview = scaledCopy(original, PREVIEW_MAX_WIDTH)
-                    candidates = pass(PASS_ORIGINAL, original, passes)
-                    if (candidates.isNotEmpty()) winner = PASS_ORIGINAL
+                    runPass("Original", original)
                 }
 
-                // Pass 2: a wider strip with local contrast.
-                if (candidates.isEmpty() && source != null) {
+                if (winner == null && source != null) {
                     ensureActive()
-                    val wide = source.decode(window.expand(horizontal = 0.08f, vertical = 1.0f), maxSide = MAX_ORIGINAL_SIDE)
-                    if (wide != null) {
-                        val enhanced = enhance(wide, EnhancePreset.LOCAL_CONTRAST)
-                        wide.recycle()
-                        if (enhanced != null) {
-                            candidates = pass(PASS_CONTRAST, enhanced, passes)
-                            if (candidates.isNotEmpty()) winner = PASS_CONTRAST
-                            if (debug) enhancedPreview = keep(enhancedPreview, enhanced) else enhanced.recycle()
-                        }
-                    }
+                    val wide = window.expand(horizontal = 0.08f, vertical = 1.0f)
+                    val contrast = source.decode(wide, MAX_ORIGINAL_SIDE)?.useRecycled { enhance(it, EnhancePreset.LOCAL_CONTRAST) }
+                    trackEnhanced("Wide contrast", contrast)
                 }
 
-                // Pass 3: a square around the window, turned for dates that go up or down.
-                if (candidates.isEmpty() && source != null) {
+                if (winner == null && source != null) {
                     ensureActive()
-                    val (uprightWidth, uprightHeight) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
-                    val side = (window.width + 0.04f) * uprightWidth
-                    val halfHeight = side / 2f / uprightHeight
+                    val (width, height) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
+                    val halfHeight = (window.width + 0.04f) * width / 2f / height
                     val square = NormalizedRect(
                         left = (window.left - 0.02f).coerceIn(0f, 1f),
                         top = (window.centerY - halfHeight).coerceIn(0f, 1f),
                         right = (window.right + 0.02f).coerceIn(0f, 1f),
                         bottom = (window.centerY + halfHeight).coerceIn(0f, 1f),
                     )
-                    val upright = source.decode(square, maxSide = MAX_ROTATED_SIDE)
-                    if (upright != null) {
-                        for ((label, degrees) in listOf(PASS_ROTATED_90 to 90f, PASS_ROTATED_270 to 270f)) {
+                    source.decode(square, MAX_ROTATED_SIDE)?.useRecycled { upright ->
+                        for (degrees in listOf(90, 270)) {
                             ensureActive()
-                            val turned = rotate(upright, degrees)
-                            candidates = pass(label, turned, passes)
-                            if (candidates.isNotEmpty()) {
-                                winner = label
-                                preview?.recycle()
-                                preview = scaledCopy(turned, PREVIEW_MAX_WIDTH)
-                                turned.recycle()
-                                break
+                            upright.rotated(degrees).useRecycled { turned ->
+                                if (runPass("Turned ${degrees}°", turned)) {
+                                    preview?.recycle()
+                                    preview = scaledCopy(turned, PREVIEW_MAX_WIDTH)
+                                }
                             }
-                            turned.recycle()
+                            if (winner != null) break
                         }
-                        upright.recycle()
                     }
                 }
 
-                // Pass 4: dot-matrix fusion on the strip of pass 1.
-                if (candidates.isEmpty() && original != null) {
+                if (winner == null && original != null) {
                     for (preset in listOf(EnhancePreset.DOT_MEDIUM, EnhancePreset.DOT_WIDE, EnhancePreset.LIGHT_ON_DARK)) {
                         ensureActive()
-                        val enhanced = enhance(original, preset) ?: continue
-                        candidates = pass(preset.label, enhanced, passes)
-                        if (debug) enhancedPreview = keep(enhancedPreview, enhanced) else enhanced.recycle()
-                        if (candidates.isNotEmpty()) {
-                            winner = preset.label
-                            break
-                        }
+                        if (trackEnhanced(preset.label, enhance(original, preset))) break
                     }
                 }
-                original?.recycle()
             } catch (cancelled: CancellationException) {
                 preview?.recycle()
                 enhancedPreview?.recycle()
                 throw cancelled
             } finally {
+                original?.recycle()
                 source?.close()
             }
             StillReadResult(
@@ -207,7 +204,7 @@ class StillDateReader(
                         stillHeight = stillHeight,
                         cropWidth = cropWidth,
                         cropHeight = cropHeight,
-                        passes = passes,
+                        passes = passes.orEmpty(),
                         winningPass = winner,
                         totalMillis = SystemClock.elapsedRealtime() - start,
                         candidates = candidates,
@@ -226,38 +223,19 @@ class StillDateReader(
         recognizer.close()
     }
 
-    /** Reads [bitmap] and finds the dates. A failed read of the recogniser gives no date. */
-    private suspend fun pass(label: String, bitmap: Bitmap, passes: MutableList<StillPassDebug>): List<DateCandidate> {
-        val start = SystemClock.elapsedRealtime()
-        val boxes = if (closed.get()) {
+    /** A failed read gives no text. Cancellation still stops the remaining passes. */
+    private suspend fun recognize(bitmap: Bitmap): List<RecognizedBox> {
+        if (closed.get()) return emptyList()
+        return try {
+            recognizer.process(InputImage.fromBitmap(bitmap, 0)).await().toRecognizedBoxes()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             emptyList()
-        } else {
-            try {
-                val text = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
-                text.textBlocks.flatMap { block ->
-                    block.lines.map { line ->
-                        val rect = line.boundingBox
-                        RecognizedBox(line.text.trim(), rect?.left ?: 0, rect?.top ?: 0, rect?.right ?: 0, rect?.bottom ?: 0)
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyList()
-            }
         }
-        val lines = DateLineLayout.mergeVisualRows(boxes.filter { it.text.isNotEmpty() })
-        val candidates = if (lines.isEmpty()) emptyList() else PrintedDates.read(lines, today(), order())
-        passes += StillPassDebug(label, bitmap.width, bitmap.height, lines, candidates.size, SystemClock.elapsedRealtime() - start)
-        return candidates
     }
 
     private companion object {
-        const val PASS_ORIGINAL = "Original"
-        const val PASS_CONTRAST = "Wide contrast"
-        const val PASS_ROTATED_90 = "Turned 90°"
-        const val PASS_ROTATED_270 = "Turned 270°"
-
         /** The longest side of a decoded strip. A strip of a 12 MP still is smaller, so it keeps its full resolution. */
         const val MAX_ORIGINAL_SIDE = 3_200
 
@@ -272,22 +250,22 @@ class StillDateReader(
                 bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
             }?.toBitmap()
 
-        fun rotate(bitmap: Bitmap, degrees: Float): Bitmap =
-            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees) }, false)
-
         fun scaledCopy(bitmap: Bitmap, maxWidth: Int): Bitmap {
             if (bitmap.width <= maxWidth) return bitmap.copy(Bitmap.Config.ARGB_8888, false)
             val height = (bitmap.height.toFloat() * maxWidth / bitmap.width).roundToInt().coerceAtLeast(1)
             return bitmap.scale(maxWidth, height)
         }
-
-        /** Keeps [next] as the enhanced picture of the debug inspector, and recycles the one before it. */
-        fun keep(previous: Bitmap?, next: Bitmap): Bitmap {
-            previous?.recycle()
-            return next
-        }
     }
 }
+
+private inline fun <T> Bitmap.useRecycled(block: (Bitmap) -> T): T = try {
+    block(this)
+} finally {
+    recycle()
+}
+
+private fun Bitmap.rotated(degrees: Int): Bitmap =
+    Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, false)
 
 /** Decodes the parts of a [CapturedStill], upright, with no decode of the full picture for a JPEG. */
 private class StillSource private constructor(
@@ -324,9 +302,8 @@ private class StillSource private constructor(
         } catch (_: IllegalArgumentException) {
             null
         } ?: return null
-        val degrees = still.rotationDegrees.toFloat()
         if (still.rotationDegrees % 360 == 0) return raw
-        val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(degrees) }, false)
+        val upright = raw.rotated(still.rotationDegrees)
         if (upright !== raw) raw.recycle()
         return upright
     }

@@ -2,17 +2,6 @@ package com.cvke.fridge.scan
 
 import kotlin.math.abs
 
-/**
- * The middle band of the upright camera picture that holds the printed date and its nearby label words. The band is
- * slightly taller than the drawn scan window so a label on the line above or below the date stays in the read.
- */
-object DateScanBand {
-    const val MIN_X = 0.05f
-    const val MAX_X = 0.95f
-    const val MIN_Y = 0.25f
-    const val MAX_Y = 0.75f
-}
-
 /** One line box from the text recogniser, in the pixels of the image that the recogniser read. */
 data class RecognizedBox(
     val text: String,
@@ -21,6 +10,7 @@ data class RecognizedBox(
     val right: Int,
     val bottom: Int,
 ) {
+    val hasBounds: Boolean get() = right > left && bottom > top
     val width: Int get() = (right - left).coerceAtLeast(1)
     val height: Int get() = (bottom - top).coerceAtLeast(1)
     val centerX: Float get() = (left + right) / 2f
@@ -48,74 +38,37 @@ data class NormalizedBox(
 object DateLineLayout {
     data class Result(
         val mergedLines: List<String>,
-        val rawInBand: List<String>,
         val rawOutOfBand: List<String>,
         val boxes: List<NormalizedBox>,
     )
 
-    /**
-     * Extracts merged visual lines from [boxes] read on an image of size [width] by [height].
-     *
-     * When [filterToBand] is true, only boxes whose centre lies inside [band] (in fractions of the image, by default
-     * [DateScanBand]) are parsed. When [filterToBand]
-     * is false (because the image was already cropped to the band), every box is kept and mapped back to full-frame
-     * normalized coordinates with [bandOffsetX], [bandOffsetY], [bandScaleX], and [bandScaleY].
-     */
+    /** Reads lines whose centres are in [band]. A line with no bounds still counts. */
     fun extract(
         boxes: List<RecognizedBox>,
         width: Int,
         height: Int,
-        filterToBand: Boolean = true,
-        bandOffsetX: Float = 0f,
-        bandOffsetY: Float = 0f,
-        bandScaleX: Float = 1f,
-        bandScaleY: Float = 1f,
         band: NormalizedRect = NormalizedRect.BAND,
     ): Result {
-        if (boxes.isEmpty() || width <= 0 || height <= 0) {
-            return Result(emptyList(), emptyList(), emptyList(), emptyList())
-        }
-        val minX = width * band.left
-        val maxX = width * band.right
-        val minY = height * band.top
-        val maxY = height * band.bottom
-
-        val inBandBoxes = ArrayList<RecognizedBox>()
-        val rawInBand = ArrayList<String>()
-        val rawOutOfBand = ArrayList<String>()
+        if (boxes.isEmpty() || width <= 0 || height <= 0) return Result(emptyList(), emptyList(), emptyList())
+        val inBand = ArrayList<RecognizedBox>()
+        val outside = ArrayList<String>()
         val normalized = ArrayList<NormalizedBox>(boxes.size)
-
-        val sortedRaw = boxes.sortedWith(compareBy({ it.top }, { it.left }))
-        for (box in sortedRaw) {
-            val trimmed = box.text.trim()
-            if (trimmed.isEmpty()) continue
-            val hasBounds = box.right > box.left && box.bottom > box.top
-            val inside = !filterToBand || !hasBounds || (box.centerY in minY..maxY && box.centerX in minX..maxX)
-            if (inside) {
-                inBandBoxes += box.copy(text = trimmed)
-                rawInBand += trimmed
-            } else {
-                rawOutOfBand += trimmed
-            }
-            if (hasBounds) {
+        for (box in boxes.sortedWith(compareBy({ it.top }, { it.left }))) {
+            if (box.text.isEmpty()) continue
+            val inside = !box.hasBounds || band.contains(box.centerX / width, box.centerY / height)
+            if (inside) inBand += box else outside += box.text
+            if (box.hasBounds) {
                 normalized += NormalizedBox(
-                    text = trimmed,
-                    left = (bandOffsetX + (box.left.toFloat() / width) * bandScaleX).coerceIn(0f, 1f),
-                    top = (bandOffsetY + (box.top.toFloat() / height) * bandScaleY).coerceIn(0f, 1f),
-                    right = (bandOffsetX + (box.right.toFloat() / width) * bandScaleX).coerceIn(0f, 1f),
-                    bottom = (bandOffsetY + (box.bottom.toFloat() / height) * bandScaleY).coerceIn(0f, 1f),
+                    text = box.text,
+                    left = (box.left.toFloat() / width).coerceIn(0f, 1f),
+                    top = (box.top.toFloat() / height).coerceIn(0f, 1f),
+                    right = (box.right.toFloat() / width).coerceIn(0f, 1f),
+                    bottom = (box.bottom.toFloat() / height).coerceIn(0f, 1f),
                     inBand = inside,
                 )
             }
         }
-
-        val merged = mergeVisualRows(inBandBoxes)
-        return Result(
-            mergedLines = merged,
-            rawInBand = rawInBand,
-            rawOutOfBand = rawOutOfBand,
-            boxes = normalized,
-        )
+        return Result(mergeVisualRows(inBand), outside, normalized)
     }
 
     /**
@@ -133,8 +86,7 @@ object DateLineLayout {
         val rows = ArrayList<MutableList<RecognizedBox>>()
 
         for (box in leftToRight) {
-            val hasBounds = box.right > box.left && box.bottom > box.top
-            if (!hasBounds) {
+            if (!box.hasBounds) {
                 rows += mutableListOf(box)
                 continue
             }
@@ -142,7 +94,7 @@ object DateLineLayout {
             var bestDeltaY = Float.MAX_VALUE
             for (row in rows) {
                 val neighbor = row.last()
-                if (neighbor.right <= neighbor.left || neighbor.bottom <= neighbor.top) continue
+                if (!neighbor.hasBounds) continue
                 if (sameVisualRow(neighbor, box)) {
                     val deltaY = abs(box.centerY - neighbor.centerY)
                     if (deltaY < bestDeltaY) {
