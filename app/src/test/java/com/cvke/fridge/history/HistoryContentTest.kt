@@ -31,8 +31,10 @@ class HistoryContentTest {
     private fun thrown(batch: String, quantity: Long, on: String) = ChangeBody.BatchThrownAway(batch, quantity, date(on))
 
     /** The replay of the bodies, with the changes `c0`, `c1`, and so on, in this order. */
-    private fun inventory(vararg bodies: ChangeBody): Inventory =
-        Inventory.replay(bodies.mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) })
+    private fun inventory(vararg bodies: ChangeBody): Inventory = Inventory.replay(changes(bodies))
+
+    private fun changes(bodies: Array<out ChangeBody>) =
+        bodies.mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
 
     private val log = arrayOf(
         product("milk", "Milk", MeasureUnit.L, Category.DAIRY),
@@ -199,7 +201,7 @@ class HistoryContentTest {
         val base = inventory(*log)
         val baseHistory = HistoryContent.of(base, today)
         val added = listOf(Change("c99", 99L, "test", used("s2", 10_000, "2026-11-12")))
-        val next = base.applyAppended(added)
+        val next = Inventory.replay(changes(log) + added)
         val incremental = checkNotNull(baseHistory.appendEntries(next.history.subList(base.history.size, next.history.size), next, today))
         val full = HistoryContent.of(next, today)
         assertEquals(full, incremental)

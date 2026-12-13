@@ -739,19 +739,9 @@ class FridgeViewModel(
             is Planned.Changes -> plan
         }
         val added = NewChanges.stampAfter(planned.bodies, current.maxAt, now(), current.origin, newId)
-        val canAppend = canIncrementallyAppend(added, current)
 
         // The replay runs before the write. A change that the core rejects does not go into the change log.
-        val inventory = withContext(work) {
-            if (canAppend) {
-                current.inventory.applyAppended(added)
-            } else {
-                val combined = ArrayList<Change>(current.changes.size + added.size)
-                combined.addAll(current.changes)
-                combined.addAll(added)
-                Inventory.replay(combined)
-            }
-        }
+        val inventory = withContext(work) { Inventory.replay(current.changes + added) }
         NewChanges.rejection(current.inventory, inventory)?.let { return WriteResult.Refused(it) }
         try {
             changeLog.append(added)
@@ -779,6 +769,11 @@ class FridgeViewModel(
                 inventory.storageAreas.any { it.id == areaId }
             }
 
+            // Rebuild the screens if replay could have changed an earlier entry.
+            val canAppend = added.isNotEmpty() && previousInventory.rejected.none { it.reason == RejectionReason.UNKNOWN_CHANGE } &&
+                added.none { it.body is ChangeBody.ChangeUndone || it.id in current.changeIds } &&
+                added.distinctBy { it.id }.size == added.size &&
+                (current.maxAt?.let { added.first().at > it } ?: true) && added.last().at >= added.first().at
             val productDisplayChanged = added.any { change ->
                 val body = change.body as? ChangeBody.ProductSaved ?: return@any false
                 val prev = previousInventory.product(body.product.id) ?: return@any false
@@ -874,27 +869,6 @@ class FridgeViewModel(
     private fun warmHistoryAsync(history: HistoryContent) {
         historyWarmJob?.cancel()
         historyWarmJob = viewModelScope.launch(work) { history.warmUp() }
-    }
-
-    /** True when [added] satisfies all preconditions for [Inventory.applyAppended] to match full [Inventory.replay]. */
-    private fun canIncrementallyAppend(added: List<Change>, current: Loaded): Boolean {
-        if (added.isEmpty()) return false
-        val unresolvedUndos = current.inventory.unresolvedUndoTargets
-        var prevAt = current.maxAt
-        var seenInBatch: HashSet<String>? = null
-        for (i in added.indices) {
-            val c = added[i]
-            if (c.body is ChangeBody.ChangeUndone) return false
-            if (c.id in current.changeIds) return false
-            if (unresolvedUndos.isNotEmpty() && c.id in unresolvedUndos) return false
-            if (prevAt != null && c.at <= prevAt) return false
-            if (added.size > 1) {
-                val set = seenInBatch ?: HashSet<String>(added.size * 2).also { seenInBatch = it }
-                if (!set.add(c.id)) return false
-            }
-            prevAt = c.at
-        }
-        return true
     }
 
     /**

@@ -18,12 +18,7 @@ enum class ExpirySource(val key: String) {
     CHOSEN("chosen");
 
     companion object {
-        fun fromKey(key: String): ExpirySource? = when (key) {
-            "printed" -> PRINTED
-            "estimated" -> ESTIMATED
-            "chosen" -> CHOSEN
-            else -> null
-        }
+        fun fromKey(key: String): ExpirySource? = entries.firstOrNull { it.key == key }
     }
 }
 

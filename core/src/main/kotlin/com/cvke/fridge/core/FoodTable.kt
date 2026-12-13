@@ -1,6 +1,13 @@
 package com.cvke.fridge.core
 
-import java.util.EnumMap
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * What the table of foods says about a food after its date. Rule 1 and rule 9.1 of `spec/rules.md`.
@@ -55,12 +62,7 @@ data class Food(
  * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/FoodTable.swift` must give the same results for the same input.
  */
 data class FoodTable(val foods: List<Food>) {
-    private val byId: Map<String, Food> = HashMap<String, Food>(foods.size * 4 / 3 + 1).apply {
-        for (i in foods.indices) {
-            val f = foods[i]
-            putIfAbsent(f.id, f)
-        }
-    }
+    private val byId: Map<String, Food> = buildMap(foods.size) { foods.forEach { putIfAbsent(it.id, it) } }
 
     /** The food with this identifier. If two foods have it, the first one. */
     fun food(id: String): Food? = byId[id]
@@ -97,477 +99,68 @@ data class FoodTable(val foods: List<Food>) {
          *
          * @throws IllegalArgumentException when the text is not in this format.
          */
-        fun decode(json: String): FoodTable = FoodTable(FastFoodTableReader(json).readTable())
+        fun decode(json: String): FoodTable {
+            val root = Json.parseToJsonElement(json) as? JsonObject ?: fail("The table is not an object")
+            val list = root["foods"] as? JsonArray ?: fail("The table has no foods array")
+            return FoodTable(list.map(::decodeFood))
+        }
+
+        private fun decodeFood(element: JsonElement): Food {
+            val food = element as? JsonObject ?: fail("A food is not an object")
+            val days = food["days"] as? JsonObject ?: fail("A food has no days object")
+            fun optional(key: String) = food[key]?.takeUnless { it is JsonNull }
+            fun optionalText(key: String) = optional(key)?.let { text(it, key) }
+
+            return Food(
+                id = text(food["id"], "id"),
+                name = text(food["name"], "name"),
+                subtitle = optionalText("subtitle"),
+                category = Category.fromKey(text(food["category"], "category")) ?: fail("Unknown category"),
+                keywords = when (val keywords = food["keywords"]) {
+                    null -> emptyList()
+                    is JsonArray -> keywords.map { text(it, "keyword") }
+                    else -> fail("keywords is not an array")
+                },
+                days = daysOf(days, "days"),
+                usualKind = optionalText("usualKind")?.let { StorageKind.fromKey(it) ?: fail("Unknown storage kind: $it") },
+                common = optional("common")?.let {
+                    (it as? JsonPrimitive)?.takeUnless { value -> value.isString }?.booleanOrNull
+                        ?: fail("common is not true or false")
+                } ?: false,
+                aliases = when (val aliases = optional("aliases")) {
+                    null -> emptyList()
+                    is JsonArray -> aliases.map { text(it, "alias") }
+                    else -> fail("aliases is not an array")
+                },
+                tips = when (val tips = optional("tips")) {
+                    null -> emptyMap()
+                    is JsonObject -> tips.entries.associate { (key, value) ->
+                        (StorageKind.fromKey(key) ?: fail("Unknown storage kind: $key")) to text(value, "tip")
+                    }
+                    else -> fail("tips is not an object")
+                },
+                openedDays = when (val openedDays = optional("openedDays")) {
+                    null -> emptyMap()
+                    is JsonObject -> daysOf(openedDays, "openedDays")
+                    else -> fail("openedDays is not an object")
+                },
+                afterDate = optionalText("afterDate")?.let {
+                    AfterDateClass.fromKey(it) ?: fail("Unknown after-date class: $it")
+                } ?: AfterDateClass.STRICT,
+            )
+        }
+
+        /** A number of days for each storage kind. */
+        private fun daysOf(days: JsonObject, name: String): Map<StorageKind, Int> = days.entries.associate { (key, value) ->
+            val kind = StorageKind.fromKey(key) ?: fail("Unknown storage kind in $name: $key")
+            val count = (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                ?: fail("The $name for $key are not a whole number")
+            kind to count
+        }
+
+        private fun text(element: JsonElement?, name: String): String =
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("$name is not text")
 
         private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
-
-        private class FastFoodTableReader(private val s: String) {
-            private val len = s.length
-            private var pos = 0
-
-            fun readTable(): List<Food> {
-                skipWs()
-                if (pos >= len || s[pos] != '{') fail("The table is not an object")
-                pos++
-                var foods: List<Food>? = null
-                skipWs()
-                if (pos < len && s[pos] == '}') {
-                    pos++
-                } else {
-                    while (true) {
-                        val key = readString("key")
-                        expect(':')
-                        if (key == "foods") {
-                            foods = readFoodsArray()
-                        } else {
-                            skipValue()
-                        }
-                        skipWs()
-                        if (pos >= len) fail("Unexpected end of JSON")
-                        when (s[pos]) {
-                            ',' -> pos++
-                            '}' -> {
-                                pos++
-                                break
-                            }
-                            else -> fail("Expected ',' or '}' in table")
-                        }
-                    }
-                }
-                skipWs()
-                if (pos != len) fail("Trailing characters after JSON")
-                return foods ?: fail("The table has no foods array")
-            }
-
-            private fun readFoodsArray(): List<Food> {
-                skipWs()
-                if (pos >= len || s[pos] != '[') fail("The table has no foods array")
-                pos++
-                val list = ArrayList<Food>(680)
-                skipWs()
-                if (pos < len && s[pos] == ']') {
-                    pos++
-                    return list
-                }
-                while (true) {
-                    list.add(readFood())
-                    skipWs()
-                    if (pos >= len) fail("Unexpected end of JSON")
-                    when (s[pos]) {
-                        ',' -> pos++
-                        ']' -> {
-                            pos++
-                            return list
-                        }
-                        else -> fail("Expected ',' or ']' in foods")
-                    }
-                }
-            }
-
-            private fun readFood(): Food {
-                skipWs()
-                if (pos >= len || s[pos] != '{') fail("A food is not an object")
-                pos++
-                var id: String? = null
-                var name: String? = null
-                var subtitle: String? = null
-                var category: Category? = null
-                var keywords: List<String> = emptyList()
-                var days: Map<StorageKind, Int>? = null
-                var usualKind: StorageKind? = null
-                var common = false
-                var aliases: List<String> = emptyList()
-                var tips: Map<StorageKind, String> = emptyMap()
-                var openedDays: Map<StorageKind, Int> = emptyMap()
-                var afterDate = AfterDateClass.STRICT
-
-                skipWs()
-                if (pos < len && s[pos] == '}') {
-                    pos++
-                } else {
-                    while (true) {
-                        val key = readString("key")
-                        expect(':')
-                        when (key) {
-                            "id" -> id = readString("id")
-                            "name" -> name = readString("name")
-                            "subtitle" -> subtitle = readNullableString("subtitle")
-                            "category" -> {
-                                val raw = readString("category")
-                                category = Category.fromKey(raw) ?: fail("Unknown category")
-                            }
-                            "keywords" -> keywords = readStringArray("keywords", "keyword", allowNull = false)
-                            "days" -> days = readDays("days", allowNull = false)
-                            "usualKind" -> {
-                                val raw = readNullableString("usualKind")
-                                usualKind = raw?.let { StorageKind.fromKey(it) ?: fail("Unknown storage kind: $it") }
-                            }
-                            "common" -> common = readNullableBoolean("common")
-                            "aliases" -> aliases = readStringArray("aliases", "alias", allowNull = true)
-                            "tips" -> tips = readNullableTips()
-                            "openedDays" -> openedDays = readDays("openedDays", allowNull = true)
-                            "afterDate" -> {
-                                val raw = readNullableString("afterDate")
-                                afterDate = raw?.let { AfterDateClass.fromKey(it) ?: fail("Unknown after-date class: $it") }
-                                    ?: AfterDateClass.STRICT
-                            }
-                            else -> skipValue()
-                        }
-                        skipWs()
-                        if (pos >= len) fail("Unexpected end of JSON")
-                        when (s[pos]) {
-                            ',' -> pos++
-                            '}' -> {
-                                pos++
-                                break
-                            }
-                            else -> fail("Expected ',' or '}' in food")
-                        }
-                    }
-                }
-                return Food(
-                    id = id ?: fail("id is not text"),
-                    name = name ?: fail("name is not text"),
-                    subtitle = subtitle,
-                    category = category ?: fail("category is not text"),
-                    keywords = keywords,
-                    days = days ?: fail("A food has no days object"),
-                    usualKind = usualKind,
-                    common = common,
-                    aliases = aliases,
-                    tips = tips,
-                    openedDays = openedDays,
-                    afterDate = afterDate,
-                )
-            }
-
-            private fun readDays(name: String, allowNull: Boolean): Map<StorageKind, Int> {
-                skipWs()
-                if (allowNull && pos < len && s[pos] == 'n') {
-                    consumeNull(name)
-                    return emptyMap()
-                }
-                if (pos >= len || s[pos] != '{') {
-                    fail(if (allowNull) "$name is not an object" else "A food has no $name object")
-                }
-                pos++
-                skipWs()
-                if (pos < len && s[pos] == '}') {
-                    pos++
-                    return emptyMap()
-                }
-                val map = EnumMap<StorageKind, Int>(StorageKind::class.java)
-                while (true) {
-                    val rawKey = readString("$name key")
-                    val kind = StorageKind.fromKey(rawKey) ?: fail("Unknown storage kind in $name: $rawKey")
-                    expect(':')
-                    map[kind] = readInt(name, rawKey)
-                    skipWs()
-                    if (pos >= len) fail("Unexpected end of JSON")
-                    when (s[pos]) {
-                        ',' -> pos++
-                        '}' -> {
-                            pos++
-                            return map
-                        }
-                        else -> fail("Expected ',' or '}' in $name")
-                    }
-                }
-            }
-
-            private fun readNullableTips(): Map<StorageKind, String> {
-                skipWs()
-                if (pos < len && s[pos] == 'n') {
-                    consumeNull("tips")
-                    return emptyMap()
-                }
-                if (pos >= len || s[pos] != '{') fail("tips is not an object")
-                pos++
-                skipWs()
-                if (pos < len && s[pos] == '}') {
-                    pos++
-                    return emptyMap()
-                }
-                val map = EnumMap<StorageKind, String>(StorageKind::class.java)
-                while (true) {
-                    val rawKey = readString("tips key")
-                    val kind = StorageKind.fromKey(rawKey) ?: fail("Unknown storage kind: $rawKey")
-                    expect(':')
-                    map[kind] = readString("tip")
-                    skipWs()
-                    if (pos >= len) fail("Unexpected end of JSON")
-                    when (s[pos]) {
-                        ',' -> pos++
-                        '}' -> {
-                            pos++
-                            return map
-                        }
-                        else -> fail("Expected ',' or '}' in tips")
-                    }
-                }
-            }
-
-            private fun readStringArray(name: String, itemName: String, allowNull: Boolean): List<String> {
-                skipWs()
-                if (allowNull && pos < len && s[pos] == 'n') {
-                    consumeNull(name)
-                    return emptyList()
-                }
-                if (pos >= len || s[pos] != '[') fail("$name is not an array")
-                pos++
-                skipWs()
-                if (pos < len && s[pos] == ']') {
-                    pos++
-                    return emptyList()
-                }
-                val list = ArrayList<String>(4)
-                while (true) {
-                    list.add(readString(itemName))
-                    skipWs()
-                    if (pos >= len) fail("Unexpected end of JSON")
-                    when (s[pos]) {
-                        ',' -> pos++
-                        ']' -> {
-                            pos++
-                            return list
-                        }
-                        else -> fail("Expected ',' or ']' in $name")
-                    }
-                }
-            }
-
-            private fun readNullableBoolean(name: String): Boolean {
-                skipWs()
-                if (pos >= len) fail("$name is not true or false")
-                return when (s[pos]) {
-                    't' -> {
-                        if (pos + 4 <= len && s.regionMatches(pos, "true", 0, 4)) {
-                            pos += 4
-                            true
-                        } else {
-                            fail("$name is not true or false")
-                        }
-                    }
-                    'f' -> {
-                        if (pos + 5 <= len && s.regionMatches(pos, "false", 0, 5)) {
-                            pos += 5
-                            false
-                        } else {
-                            fail("$name is not true or false")
-                        }
-                    }
-                    'n' -> {
-                        consumeNull(name)
-                        false
-                    }
-                    else -> fail("$name is not true or false")
-                }
-            }
-
-            private fun readInt(name: String, key: String): Int {
-                skipWs()
-                if (pos >= len) fail("The $name for $key are not a whole number")
-                val start = pos
-                var negative = false
-                if (s[pos] == '-') {
-                    negative = true
-                    pos++
-                    if (pos >= len) fail("The $name for $key are not a whole number")
-                }
-                val digitStart = pos
-                val first = s[pos]
-                if (first !in '0'..'9') fail("The $name for $key are not a whole number")
-                if (first == '0') {
-                    pos++
-                    if (pos < len && s[pos] in '0'..'9') fail("The $name for $key are not a whole number")
-                } else {
-                    pos++
-                    while (pos < len && s[pos] in '0'..'9') pos++
-                }
-                if (pos < len && (s[pos] == '.' || s[pos] == 'e' || s[pos] == 'E')) {
-                    fail("The $name for $key are not a whole number")
-                }
-                val count = pos - digitStart
-                if (count <= 9) {
-                    var value = 0
-                    for (i in digitStart until pos) value = value * 10 + (s[i] - '0')
-                    return if (negative) -value else value
-                }
-                return s.substring(start, pos).toIntOrNull() ?: fail("The $name for $key are not a whole number")
-            }
-
-            private fun expect(ch: Char) {
-                skipWs()
-                if (pos >= len || s[pos] != ch) fail("Expected '$ch'")
-                pos++
-            }
-
-            private fun skipWs() {
-                while (pos < len) {
-                    val c = s[pos]
-                    if (c == ' ' || c == '\n' || c == '\r' || c == '\t') pos++ else break
-                }
-            }
-
-            private fun readNullableString(name: String): String? {
-                skipWs()
-                if (pos < len && s[pos] == 'n') {
-                    consumeNull(name)
-                    return null
-                }
-                return readString(name)
-            }
-
-            private fun readString(name: String): String {
-                skipWs()
-                if (pos >= len || s[pos] != '"') fail("$name is not text")
-                pos++
-                val start = pos
-                while (pos < len) {
-                    val c = s[pos]
-                    if (c == '"') {
-                        val result = s.substring(start, pos)
-                        pos++
-                        return result
-                    }
-                    if (c == '\\') return readEscapedString(start)
-                    if (c.code < 0x20) fail("Unescaped control character in $name")
-                    pos++
-                }
-                fail("Unterminated string for $name")
-            }
-
-            private fun readEscapedString(start: Int): String {
-                val sb = StringBuilder(pos - start + 16)
-                sb.append(s, start, pos)
-                while (pos < len) {
-                    val c = s[pos++]
-                    when {
-                        c == '"' -> return sb.toString()
-                        c == '\\' -> {
-                            if (pos >= len) fail("Unterminated escape")
-                            when (val esc = s[pos++]) {
-                                '"' -> sb.append('"')
-                                '\\' -> sb.append('\\')
-                                '/' -> sb.append('/')
-                                'b' -> sb.append('\b')
-                                'f' -> sb.append('\u000C')
-                                'n' -> sb.append('\n')
-                                'r' -> sb.append('\r')
-                                't' -> sb.append('\t')
-                                'u' -> {
-                                    if (pos + 4 > len) fail("Short unicode escape")
-                                    var code = 0
-                                    for (i in 0 until 4) {
-                                        val digit = hexValue(s[pos++])
-                                        if (digit < 0) fail("Invalid unicode escape")
-                                        code = (code shl 4) or digit
-                                    }
-                                    sb.append(code.toChar())
-                                }
-                                else -> fail("Invalid escape: \\$esc")
-                            }
-                        }
-                        c.code < 0x20 -> fail("Unescaped control character")
-                        else -> sb.append(c)
-                    }
-                }
-                fail("Unterminated string")
-            }
-
-            private fun hexValue(c: Char): Int = when (c) {
-                in '0'..'9' -> c - '0'
-                in 'a'..'f' -> c - 'a' + 10
-                in 'A'..'F' -> c - 'A' + 10
-                else -> -1
-            }
-
-            private fun consumeNull(name: String) {
-                if (pos + 4 <= len && s[pos] == 'n' && s[pos + 1] == 'u' && s[pos + 2] == 'l' && s[pos + 3] == 'l') {
-                    pos += 4
-                } else {
-                    fail("$name is invalid")
-                }
-            }
-
-            private fun skipValue(depth: Int = 0) {
-                if (depth > 128) fail("JSON nesting too deep")
-                skipWs()
-                if (pos >= len) fail("Unexpected end of JSON")
-                when (s[pos]) {
-                    '"' -> readString("value")
-                    '{' -> {
-                        pos++
-                        skipWs()
-                        if (pos < len && s[pos] == '}') {
-                            pos++
-                            return
-                        }
-                        while (true) {
-                            readString("key")
-                            expect(':')
-                            skipValue(depth + 1)
-                            skipWs()
-                            if (pos >= len) fail("Unexpected end of JSON")
-                            when (s[pos]) {
-                                ',' -> pos++
-                                '}' -> {
-                                    pos++
-                                    return
-                                }
-                                else -> fail("Expected ',' or '}'")
-                            }
-                        }
-                    }
-                    '[' -> {
-                        pos++
-                        skipWs()
-                        if (pos < len && s[pos] == ']') {
-                            pos++
-                            return
-                        }
-                        while (true) {
-                            skipValue(depth + 1)
-                            skipWs()
-                            if (pos >= len) fail("Unexpected end of JSON")
-                            when (s[pos]) {
-                                ',' -> pos++
-                                ']' -> {
-                                    pos++
-                                    return
-                                }
-                                else -> fail("Expected ',' or ']'")
-                            }
-                        }
-                    }
-                    't' -> if (pos + 4 <= len && s.regionMatches(pos, "true", 0, 4)) pos += 4 else fail("Invalid token")
-                    'f' -> if (pos + 5 <= len && s.regionMatches(pos, "false", 0, 5)) pos += 5 else fail("Invalid token")
-                    'n' -> consumeNull("value")
-                    '-', in '0'..'9' -> skipNumber()
-                    else -> fail("Unexpected token in JSON")
-                }
-            }
-
-            private fun skipNumber() {
-                if (s[pos] == '-') pos++
-                if (pos >= len || s[pos] !in '0'..'9') fail("Invalid number")
-                if (s[pos] == '0') {
-                    pos++
-                } else {
-                    while (pos < len && s[pos] in '0'..'9') pos++
-                }
-                if (pos < len && s[pos] == '.') {
-                    pos++
-                    if (pos >= len || s[pos] !in '0'..'9') fail("Invalid number")
-                    while (pos < len && s[pos] in '0'..'9') pos++
-                }
-                if (pos < len && (s[pos] == 'e' || s[pos] == 'E')) {
-                    pos++
-                    if (pos < len && (s[pos] == '+' || s[pos] == '-')) pos++
-                    if (pos >= len || s[pos] !in '0'..'9') fail("Invalid number")
-                    while (pos < len && s[pos] in '0'..'9') pos++
-                }
-            }
-        }
     }
 }

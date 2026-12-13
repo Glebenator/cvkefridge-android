@@ -298,8 +298,8 @@ class InventoryContentTest {
             batch("b2", "eggs", "fridge", "2026-11-01", "2026-11-10", quantity = 2_000),
         ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
         val emptyFoods = FoodTable(emptyList())
-        var inv = Inventory.replay(baseChanges)
-        var current = InventoryContent.of(inv, today, emptyFoods)
+        val changes = baseChanges.toMutableList()
+        var current = InventoryContent.of(Inventory.replay(changes), today, emptyFoods)
 
         val steps = listOf(
             "milk" to listOf(Change("c10", 10L, "test", batch("b3", "milk", "pantry", "2026-11-11", "2026-11-11", quantity = 500))),
@@ -308,7 +308,8 @@ class InventoryContentTest {
             "milk" to listOf(Change("c13", 13L, "test", product("milk", "Whole Milk", Category.BEVERAGE))),
         )
         for ((productId, added) in steps) {
-            inv = inv.applyAppended(added)
+            changes += added
+            val inv = Inventory.replay(changes)
             current = InventoryContent.updateProduct(current, productId, inv, today, emptyFoods, sample = false)
             assertEquals(InventoryContent.of(inv, today, emptyFoods, sample = false), current)
         }

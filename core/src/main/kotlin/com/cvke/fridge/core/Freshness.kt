@@ -31,12 +31,6 @@ enum class Freshness(val key: String) {
             else -> FRESH
         }
 
-        fun fromKey(key: String): Freshness? = when (key) {
-            "fresh" -> FRESH
-            "expiring" -> EXPIRING
-            "expired" -> EXPIRED
-            "noExpiryDate" -> NO_EXPIRY_DATE
-            else -> null
-        }
+        fun fromKey(key: String): Freshness? = entries.firstOrNull { it.key == key }
     }
 }

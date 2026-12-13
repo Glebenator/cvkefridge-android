@@ -150,7 +150,7 @@ class AddAgainTest {
         val added = listOf(
             Change("c100", 100L, "test", batch("j2", "jam", 1_000, "fridge", "2026-11-12")),
         )
-        val nextInventory = inventory.applyAppended(added)
+        val nextInventory = Inventory.replay(inventoryLog + added)
         assertEquals(AddAgain.recent(inventoryLog + added, nextInventory), AddAgain.updateRecent(baseRecent, added, nextInventory))
     }
 }

@@ -104,11 +104,8 @@ data class BeforeDateTips(val sources: Map<String, TipSource>, val tips: List<Be
             )
         }
 
-        private fun text(element: JsonElement?, name: String): String {
-            val primitive = element as? JsonPrimitive
-            if (primitive == null || !primitive.isString) fail("$name is not text")
-            return primitive.content
-        }
+        private fun text(element: JsonElement?, name: String): String =
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("$name is not text")
 
         private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
     }

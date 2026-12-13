@@ -14,12 +14,7 @@ enum class StorageKind(val key: String) {
     FREEZER("freezer");
 
     companion object {
-        fun fromKey(key: String): StorageKind? = when (key) {
-            "pantry" -> PANTRY
-            "fridge" -> FRIDGE
-            "freezer" -> FREEZER
-            else -> null
-        }
+        fun fromKey(key: String): StorageKind? = entries.firstOrNull { it.key == key }
     }
 }
 
