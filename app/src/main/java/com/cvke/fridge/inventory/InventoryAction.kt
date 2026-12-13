@@ -45,22 +45,8 @@ sealed interface InventoryAction {
     /** Replaces the values of a product. */
     data class SaveProduct(val product: Product) : InventoryAction
 
-    /**
-     * Replaces the values of a batch. The change replaces all of them (rule 7.2 of the shared specification): the
-     * date type is in [expiry], and an [openedDate], a [frozenDate], or a [thawedDate] of null removes that date of the
-     * batch. [BatchForm.action] sets the frozen date and the thawed date when the form moves the batch to a freezer or
-     * out of a freezer.
-     */
-    data class EditBatch(
-        val batchId: String,
-        val quantity: Long,
-        val storageAreaId: String,
-        val dateAdded: CalendarDate,
-        val expiry: ExpiryDate?,
-        val openedDate: CalendarDate?,
-        val frozenDate: CalendarDate?,
-        val thawedDate: CalendarDate?,
-    ) : InventoryAction
+    /** Replaces all values of a batch. [BatchForm.action] sets the dates for a move into or out of a freezer. */
+    data class EditBatch(val edit: ChangeBody.BatchEdited) : InventoryAction
 
     /**
      * Records a quantity of a product as used or as thrown away. The quantity comes from the batches with the
@@ -135,7 +121,7 @@ sealed interface NoticeMessage {
     /** [quantity] is the quantity that the batches gave, in thousandths. */
     data class Taken(val name: String, val quantity: Long, val unit: MeasureUnit?, val outcome: Outcome) : NoticeMessage
 
-    data class FoodDeleted(val name: String) : NoticeMessage
+    data class Deleted(val name: String) : NoticeMessage
 
     /** [count] is the number of batches. */
     data class BatchDeleted(val name: String, val count: Int) : NoticeMessage
@@ -151,8 +137,6 @@ sealed interface NoticeMessage {
 
     /** A batch of the food got a new expiry date. */
     data class ExpiryMoved(val name: String, val date: CalendarDate) : NoticeMessage
-
-    data class StorageAreaDeleted(val name: String) : NoticeMessage
 
     /** The change log could not be written. */
     data object SaveFailed : NoticeMessage
@@ -211,40 +195,31 @@ object InventoryActions {
     fun plan(action: InventoryAction, inventory: Inventory, today: CalendarDate, foods: FoodTable, newId: () -> String): Planned = when (action) {
         is InventoryAction.AddFood -> addFood(action, inventory, today, newId)
         is InventoryAction.SaveProduct -> Planned.Changes(listOf(ChangeBody.ProductSaved(action.product)))
-        is InventoryAction.EditBatch -> Planned.Changes(
-            listOf(
-                ChangeBody.BatchEdited(
-                    batchId = action.batchId,
-                    quantity = action.quantity,
-                    storageAreaId = action.storageAreaId,
-                    dateAdded = action.dateAdded,
-                    expiry = action.expiry,
-                    openedDate = action.openedDate,
-                    frozenDate = action.frozenDate,
-                    thawedDate = action.thawedDate,
-                ),
-            ),
-        )
+        is InventoryAction.EditBatch -> Planned.Changes(listOf(action.edit))
         is InventoryAction.Take -> take(action, inventory, today, foods)
-        is InventoryAction.OpenBatch -> openBatch(action, inventory, today)
+        is InventoryAction.OpenBatch -> Planned.Changes(
+            listOf(ChangeBody.BatchOpened(action.batchId, today)),
+            NoticeMessage.Opened(inventory.batchName(action.batchId)),
+            undoable = true,
+        )
         is InventoryAction.FreezeBatch -> freezeBatch(action, inventory, today, foods)
-        is InventoryAction.ThawBatch -> thawBatch(action, inventory, today)
+        is InventoryAction.ThawBatch -> Planned.Changes(
+            listOf(ChangeBody.BatchThawed(action.batchId, action.storageAreaId, today)),
+            NoticeMessage.Moved(inventory.batchName(action.batchId), inventory.area(action.storageAreaId)?.name.orEmpty()),
+            undoable = true,
+        )
         is InventoryAction.ChangeFrozenDate -> editExpiry(inventory, action.batchId, action.date, clearFrozenDate = true)
         is InventoryAction.MoveExpiry -> editExpiry(inventory, action.batchId, action.date, clearFrozenDate = false)
         is InventoryAction.DeleteBatches -> deleteBatches(action, inventory)
         is InventoryAction.DeleteProduct -> {
             val name = inventory.product(action.productId)?.name.orEmpty()
-            Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.FoodDeleted(name), undoable = true)
+            Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.Deleted(name), undoable = true)
         }
         is InventoryAction.SaveStorageArea ->
             Planned.Changes(listOf(ChangeBody.StorageAreaSaved(action.id ?: newId(), action.name, action.kind)))
         is InventoryAction.DeleteStorageArea -> {
-            val name = inventory.storageAreas.firstOrNull { it.id == action.id }?.name.orEmpty()
-            Planned.Changes(
-                listOf(ChangeBody.StorageAreaDeleted(action.id)),
-                NoticeMessage.StorageAreaDeleted(name),
-                undoable = true,
-            )
+            val name = inventory.area(action.id)?.name.orEmpty()
+            Planned.Changes(listOf(ChangeBody.StorageAreaDeleted(action.id)), NoticeMessage.Deleted(name), undoable = true)
         }
         is InventoryAction.Undo ->
             if (action.changeIds.isEmpty()) {
@@ -310,12 +285,9 @@ object InventoryActions {
         )
     }
 
-    /** The change `batchOpened` for today. The replay gives the reason when the batch is not there or has ended. */
-    private fun openBatch(action: InventoryAction.OpenBatch, inventory: Inventory, today: CalendarDate): Planned {
-        val batch = inventory.batch(action.batchId)
-        val name = batch?.productId?.let(inventory::product)?.name.orEmpty()
-        return Planned.Changes(listOf(ChangeBody.BatchOpened(action.batchId, today)), NoticeMessage.Opened(name), undoable = true)
-    }
+    private fun Inventory.area(id: String) = storageAreas.firstOrNull { it.id == id }
+
+    private fun Inventory.batchName(id: String) = batch(id)?.productId?.let(::product)?.name.orEmpty()
 
     /**
      * The change `batchFrozen` for today. The plan does the freeze check for the batch as it is in the inventory now:
@@ -324,9 +296,9 @@ object InventoryActions {
     private fun freezeBatch(action: InventoryAction.FreezeBatch, inventory: Inventory, today: CalendarDate, foods: FoodTable): Planned {
         val batch = inventory.batch(action.batchId) ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val product = inventory.product(batch.productId) ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
-        val kind = inventory.storageAreas.firstOrNull { it.id == batch.storageAreaId }?.kind
+        val kind = inventory.area(batch.storageAreaId)?.kind
             ?: return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)
-        val target = inventory.storageAreas.firstOrNull { it.id == action.storageAreaId }
+        val target = inventory.area(action.storageAreaId)
             ?: return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)
         if (target.kind != StorageKind.FREEZER || !FreezeCheck.of(product, batch, kind, today, foods).isPermitted) {
             return Planned.FreezeRefused
@@ -334,18 +306,6 @@ object InventoryActions {
         return Planned.Changes(
             listOf(ChangeBody.BatchFrozen(batch.id, target.id, today)),
             NoticeMessage.Moved(product.name, target.name),
-            undoable = true,
-        )
-    }
-
-    /** The change `batchThawed` for today. The replay gives the reason when the batch or the storage area is not there. */
-    private fun thawBatch(action: InventoryAction.ThawBatch, inventory: Inventory, today: CalendarDate): Planned {
-        val batch = inventory.batch(action.batchId)
-        val name = batch?.productId?.let(inventory::product)?.name.orEmpty()
-        val areaName = inventory.storageAreas.firstOrNull { it.id == action.storageAreaId }?.name.orEmpty()
-        return Planned.Changes(
-            listOf(ChangeBody.BatchThawed(action.batchId, action.storageAreaId, today)),
-            NoticeMessage.Moved(name, areaName),
             undoable = true,
         )
     }
@@ -375,7 +335,7 @@ object InventoryActions {
         return if (others) {
             Planned.Changes(action.batchIds.map(ChangeBody::BatchDeleted), NoticeMessage.BatchDeleted(name, action.batchIds.size), undoable = true)
         } else {
-            Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.FoodDeleted(name), undoable = true)
+            Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.Deleted(name), undoable = true)
         }
     }
 }
@@ -388,12 +348,7 @@ object NewChanges {
      * clock of the phone went back.
      */
     fun stamp(bodies: List<ChangeBody>, log: List<Change>, now: Long, origin: String, newId: () -> String): List<Change> {
-        val last = log.maxOfOrNull { it.at }
-        return stampAfter(bodies, last, now, origin, newId)
-    }
-
-    /** O(bodies.size) version of [stamp] when the largest instant in the log is already known. */
-    fun stampAfter(bodies: List<ChangeBody>, lastAt: Long?, now: Long, origin: String, newId: () -> String): List<Change> {
+        val lastAt = log.maxOfOrNull { it.at }
         val first = if (lastAt == null || lastAt < now) now else lastAt + 1
         return bodies.mapIndexed { index, body -> Change(newId(), first + index, origin, body) }
     }

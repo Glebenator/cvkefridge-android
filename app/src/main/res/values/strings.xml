@@ -655,7 +655,6 @@
     </plurals>
     <string name="action_use_date">Use this date</string>
     <!-- For screen readers: a tap on a date of the list puts it in the form. -->
-    <string name="date_result_use_description">Use this date</string>
 
     <!-- Below a printed date that came from a GS1 2D barcode. -->
     <string name="expiry_help_barcode">Printed date, from the barcode. Check it on the package. You can change it.</string>

@@ -296,7 +296,7 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
 private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
     is NoticeMessage.Added, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, is NoticeMessage.Moved,
     NoticeMessage.RemindersOn -> NoticeTone.DONE
-    is NoticeMessage.FoodDeleted, is NoticeMessage.BatchDeleted, is NoticeMessage.StorageAreaDeleted, NoticeMessage.PhotoRemoved ->
+    is NoticeMessage.Deleted, is NoticeMessage.BatchDeleted, NoticeMessage.PhotoRemoved ->
         NoticeTone.REMOVED
     NoticeMessage.RemindersInSettings -> NoticeTone.INFO
     NoticeMessage.SaveFailed, is NoticeMessage.Refused, NoticeMessage.FreezeNotPermitted, NoticeMessage.SettingsNotSaved,
@@ -316,9 +316,8 @@ private fun noticeText(message: NoticeMessage): String = when (message) {
         quantityText(message.quantity, message.unit),
         message.name,
     )
-    is NoticeMessage.FoodDeleted -> stringResource(R.string.notice_deleted, message.name)
+    is NoticeMessage.Deleted -> stringResource(R.string.notice_deleted, message.name)
     is NoticeMessage.BatchDeleted -> pluralStringResource(R.plurals.notice_batches_deleted, message.count, message.count, message.name)
-    is NoticeMessage.StorageAreaDeleted -> stringResource(R.string.notice_deleted, message.name)
     is NoticeMessage.ExpiryMoved -> stringResource(R.string.notice_expiry_moved, message.name, dateText(message.date))
     is NoticeMessage.Opened -> stringResource(R.string.notice_opened, message.name)
     is NoticeMessage.Moved -> stringResource(R.string.notice_moved, message.name, message.areaName)

@@ -2,10 +2,8 @@ package com.cvke.fridge.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * What a before-date tip says to do.
@@ -83,30 +81,25 @@ data class BeforeDateTips(val sources: Map<String, TipSource>, val tips: List<Be
             val attribution = root["attribution"]
             val decodedSources = sources.entries.associate { (key, value) ->
                 val source = value as? JsonObject ?: fail("The source $key is not an object")
-                key to TipSource(key, text(source["name"], "name"), text(source["url"], "url"), text(source["licence"], "licence"))
+                key to TipSource(key, source.jsonText("name"), source.jsonText("url"), source.jsonText("licence"))
             }
             return BeforeDateTips(
                 sources = decodedSources,
                 tips = tips.map { element ->
                     val tip = element as? JsonObject ?: fail("A tip is not an object")
                     val foods = tip["foods"] as? JsonArray ?: fail("The foods of a tip are not an array")
-                    val source = text(tip["source"], "source")
+                    val source = tip.jsonText("source")
                     if (source !in decodedSources) fail("Unknown source of a tip: $source")
                     BeforeDateTip(
-                        id = text(tip["id"], "id"),
-                        kind = text(tip["kind"], "kind").let { TipKind.fromKey(it) ?: fail("Unknown kind of a tip: $it") },
-                        foods = foods.map { text(it, "food") },
-                        text = text(tip["text"], "text"),
+                        id = tip.jsonText("id"),
+                        kind = tip.jsonText("kind").let { TipKind.fromKey(it) ?: fail("Unknown kind of a tip: $it") },
+                        foods = foods.map { jsonText(it, "food") },
+                        text = tip.jsonText("text"),
                         source = source,
                     )
                 },
-                attribution = if (attribution == null || attribution is JsonNull) null else text(attribution, "attribution"),
+                attribution = if (attribution == null || attribution is JsonNull) null else jsonText(attribution, "attribution"),
             )
         }
-
-        private fun text(element: JsonElement?, name: String): String =
-            (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("$name is not text")
-
-        private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
     }
 }

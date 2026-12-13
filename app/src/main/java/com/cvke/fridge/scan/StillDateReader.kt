@@ -17,7 +17,6 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.max
@@ -103,7 +102,9 @@ class StillDateReader(
     private val today: () -> CalendarDate = ::deviceToday,
 ) {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val closed = AtomicBoolean(false)
+
+    @Volatile
+    private var closed = false
 
     /**
      * Reads [still] around [window], a rectangle in fractions of the upright crop of the still. With [debug], the
@@ -113,6 +114,7 @@ class StillDateReader(
         withContext(Dispatchers.Default) {
             val start = SystemClock.elapsedRealtime()
             val passes = if (debug) ArrayList<StillPassDebug>() else null
+            val (cropWidth, cropHeight) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
             val source = StillSource.open(still)
             var preview: Bitmap? = null
             var enhancedPreview: Bitmap? = null
@@ -156,8 +158,7 @@ class StillDateReader(
 
                 if (winner == null && source != null) {
                     ensureActive()
-                    val (width, height) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
-                    val halfHeight = (window.width + 0.04f) * width / 2f / height
+                    val halfHeight = (window.width + 0.04f) * cropWidth / 2f / cropHeight
                     val square = NormalizedRect(
                         left = (window.left - 0.02f).coerceIn(0f, 1f),
                         top = (window.centerY - halfHeight).coerceIn(0f, 1f),
@@ -197,7 +198,6 @@ class StillDateReader(
                 previewCrop = preview,
                 debug = if (debug) {
                     val (stillWidth, stillHeight) = ScanGeometry.uprightSize(still.bufferWidth, still.bufferHeight, still.rotationDegrees)
-                    val (cropWidth, cropHeight) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
                     StillDebugSummary(
                         trigger = trigger,
                         stillWidth = stillWidth,
@@ -219,13 +219,13 @@ class StillDateReader(
 
     /** Stops the text recogniser. Call it one time, when the scanner goes away. */
     fun close() {
-        closed.set(true)
+        closed = true
         recognizer.close()
     }
 
     /** A failed read gives no text. Cancellation still stops the remaining passes. */
     private suspend fun recognize(bitmap: Bitmap): List<RecognizedBox> {
-        if (closed.get()) return emptyList()
+        if (closed) return emptyList()
         return try {
             recognizer.process(InputImage.fromBitmap(bitmap, 0)).await().toRecognizedBoxes()
         } catch (cancelled: CancellationException) {

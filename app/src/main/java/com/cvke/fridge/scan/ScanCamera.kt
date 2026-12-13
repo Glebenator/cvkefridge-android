@@ -47,7 +47,6 @@ import java.util.TimeZone
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
@@ -137,7 +136,6 @@ class ScanCamera<T>(
     }
 
     private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
-    private val paused = AtomicBoolean(false)
 
     /** The aspect ratio of the viewfinder, as its width and height in pixels. */
     private val viewport = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -166,9 +164,8 @@ class ScanCamera<T>(
     }
 
     /** True while the scanner does not want reads, for example during a lookup. The reader then does no work. */
-    var isPaused: Boolean
-        get() = paused.get()
-        set(value) = paused.set(value)
+    @Volatile
+    var isPaused = false
 
     /**
      * Opens the back camera for the [owner], or the front camera when the device has no back camera, and keeps it
@@ -345,13 +342,13 @@ class ScanCamera<T>(
     @androidx.annotation.OptIn(ExperimentalGetImage::class)
     private fun analyze(proxy: ImageProxy) {
         val image = proxy.image
-        if (paused.get() || image == null) {
+        if (isPaused || image == null) {
             proxy.close()
             return
         }
         val crop = proxy.cropRect.toPixelRect()
         reader.read(image, proxy.imageInfo.rotationDegrees, crop)
-            .addOnSuccessListener { result -> if (!paused.get()) onRead(result) }
+            .addOnSuccessListener { result -> if (!isPaused) onRead(result) }
             // The next picture comes when this one is closed.
             .addOnCompleteListener { proxy.close() }
     }
@@ -464,8 +461,7 @@ class DateFrameReader(
         val debug = captureDebug()
         val (width, height) = ScanGeometry.uprightSize(image.width, image.height, rotationDegrees)
         val safeCrop = if (crop.isEmpty) PixelRect(0, 0, image.width, image.height) else crop
-        val (cropWidth, cropHeight) = ScanGeometry.uprightSize(safeCrop.width, safeCrop.height, rotationDegrees)
-        val windowInCrop = window()?.let { ScanGeometry.windowInImage(it, cropWidth, cropHeight) } ?: NormalizedRect.BAND
+        val windowInCrop = ScanGeometry.windowInCrop(window(), safeCrop, rotationDegrees)
         val windowPixels = ScanGeometry.cropToBuffer(windowInCrop, safeCrop, rotationDegrees)
         val windowRect = ScanGeometry.bufferToUpright(windowPixels, image.width, image.height, rotationDegrees)
         // The label words of a date are often on the line above or below it.

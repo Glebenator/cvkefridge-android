@@ -119,11 +119,7 @@ object PrintedDates {
                     ?: labelIn(after, fromEnd = false)
                     ?: adjacentLine(index - 1 downTo 0)?.let { labelIn(it, fromEnd = true) }
                     ?: adjacentLine(index + 1 until lines.size)?.let { labelIn(it, fromEnd = false) }
-                val kind = when (val meaning = label?.first) {
-                    is Meaning.Expiry -> meaning.kind
-                    Meaning.NotExpiry, Meaning.Lot -> return@forEachIndexed
-                    null -> DateKind.UNKNOWN
-                }
+                val kind = if (label == null) DateKind.UNKNOWN else label.first.kind ?: return@forEachIndexed
                 if (date.needsLabel && label == null && !END_WORD.containsMatchIn(fold(before))) return@forEachIndexed
                 for (value in date.values) {
                     candidates += DateCandidate(
@@ -265,21 +261,19 @@ object PrintedDates {
         if (!inWindow(year, today) || month !in 1..12) null else (31 downTo 28).firstNotNullOfOrNull { CalendarDate.of(year, month, it) }
 
     /** What a label word says about a date. */
-    private sealed interface Meaning {
-        data class Expiry(val kind: DateKind) : Meaning
-
-        /** A packaging date, a production date, or a sell-by date. */
-        data object NotExpiry : Meaning
-
-        /** A lot number. The word comes right before its number. */
-        data object Lot : Meaning
+    private enum class Meaning(val kind: DateKind? = null) {
+        BEST_BEFORE(DateKind.BEST_BEFORE),
+        USE_BY(DateKind.USE_BY),
+        EXPIRATION(DateKind.EXPIRATION),
+        NOT_EXPIRY, // A packaging date, a production date, or a sell-by date.
+        LOT, // The word comes right before its number.
     }
 
     /** Search folded text, but keep the original spelling. Only a lot directly before a date counts. */
     private fun labelIn(text: String, fromEnd: Boolean, lots: Boolean = false): Pair<Meaning, String>? {
         val folded = fold(text)
         val labels = findLabels(folded).filter { (meaning, range) ->
-            meaning != Meaning.Lot || lots && LOT_GAP.matches(folded.substring(range.last + 1))
+            meaning != Meaning.LOT || lots && LOT_GAP.matches(folded.substring(range.last + 1))
         }
         val nearest = if (fromEnd) labels.maxByOrNull { it.second.last } else labels.minByOrNull { it.second.first }
         return nearest?.let { (meaning, range) -> meaning to text.substring(range) }
@@ -334,16 +328,9 @@ object PrintedDates {
     }
 
     private val ACCENTS: Map<Char, Char> = buildMap {
-        "àáâãäåā".forEach { put(it, 'a') }
-        "çć".forEach { put(it, 'c') }
-        "èéêëē".forEach { put(it, 'e') }
-        "ìíîïī".forEach { put(it, 'i') }
-        put('ñ', 'n')
-        "òóôõöø".forEach { put(it, 'o') }
-        "ùúûüū".forEach { put(it, 'u') }
-        put('ÿ', 'y')
-        put('ß', 's')
-        "’‘´`".forEach { put(it, '\'') }
+        for (group in listOf("aàáâãäåā", "cçć", "eèéêëē", "iìíîïī", "nñ", "oòóôõöø", "uùúûüū", "yÿ", "sß", "'’‘´`")) {
+            for (index in 1 until group.length) put(group[index], group.first())
+        }
     }
 
     /** The months by their folded names and short names, in English, French, German, Dutch, Spanish, and Italian. */
@@ -420,7 +407,7 @@ object PrintedDates {
     private val LABELS: List<Pair<String, Meaning>> = buildList {
         fun add(meaning: Meaning, vararg phrases: String) = phrases.forEach { add(it to meaning) }
         add(
-            Meaning.Expiry(DateKind.BEST_BEFORE),
+            Meaning.BEST_BEFORE,
             "best before end", "best before", "bestbefore", "best by", "bestby", "best if used by", "bbe", "bb",
             "meilleur avant", "meilleuravant", "consommer de preference avant", "de preference avant", "ddm",
             "mindestens haltbar bis", "haltbar bis", "mhd",
@@ -429,19 +416,19 @@ object PrintedDates {
             "da consumarsi preferibilmente entro", "preferibilmente entro", "tmc",
         )
         add(
-            Meaning.Expiry(DateKind.USE_BY),
+            Meaning.USE_BY,
             "use by", "useby", "consommer jusqu", "employez avant", "dlc",
             "zu verbrauchen bis", "verbrauchen bis",
             "te gebruiken tot", "tgt",
             "fecha de caducidad", "caducidad", "da consumarsi entro", "consumarsi entro",
         )
         add(
-            Meaning.Expiry(DateKind.EXPIRATION),
+            Meaning.EXPIRATION,
             "expiration date", "expiration", "expiry date", "expiry", "expires", "exp",
             "date d'expiration", "date limite d'utilisation", "dlu",
         )
         add(
-            Meaning.NotExpiry,
+            Meaning.NOT_EXPIRY,
             "packaged on", "packed on", "pack date", "packaged", "packed", "empaquete le", "emballe le", "conditionne le",
             "produced on", "produced", "production date", "prod", "mfg", "mfd", "manufactured", "made on",
             "date de fabrication", "fabrique le", "fabrication", "hergestellt am", "hergestellt", "herstellungsdatum",
@@ -450,6 +437,6 @@ object PrintedDates {
             "prodotto il", "data di produzione", "confezionato il", "data di confezionamento",
             "sell by", "display until",
         )
-        add(Meaning.Lot, "lot", "lote", "lotto", "batch", "charge", "partij", "ch.-b")
+        add(Meaning.LOT, "lot", "lote", "lotto", "batch", "charge", "partij", "ch.-b")
     }.sortedByDescending { it.first.length }
 }

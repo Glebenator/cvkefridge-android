@@ -67,28 +67,28 @@ class EditFormsTest {
         val original = batch(ExpiryDate(date("2026-11-20"), ExpirySource.ESTIMATED))
         val form = BatchForm.of(original, '.')
         assertEquals("250", form.quantity)
-        assertEquals(original.expiry, form.copy(quantity = "100").action(original, butter, areas, foods, today)?.expiry)
+        assertEquals(original.expiry, form.copy(quantity = "100").action(original, butter, areas, foods, today)?.edit?.expiry)
 
-        val frozen = form.copy(storageAreaId = "freezer").action(original, butter, areas, foods, today)
+        val frozen = form.copy(storageAreaId = "freezer").action(original, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2027-04-30"), ExpirySource.ESTIMATED), frozen?.expiry)
-        val later = form.copy(dateAdded = date("2026-11-05")).action(original, butter, areas, foods, today)
+        val later = form.copy(dateAdded = date("2026-11-05")).action(original, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2026-12-05"), ExpirySource.ESTIMATED), later?.expiry)
         // The product has no food, so there is no new estimate. The estimated date of the batch stays.
-        assertEquals(original.expiry, form.copy(storageAreaId = "freezer").action(original, milk, areas, foods, today)?.expiry)
+        assertEquals(original.expiry, form.copy(storageAreaId = "freezer").action(original, milk, areas, foods, today)?.edit?.expiry)
     }
 
     @Test
     fun aPrintedDateAndNoExpiryDateStay() {
         val printed = batch(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED))
-        assertEquals(printed.expiry, BatchForm.of(printed, '.').copy(storageAreaId = "freezer").action(printed, butter, areas, foods, today)?.expiry)
+        assertEquals(printed.expiry, BatchForm.of(printed, '.').copy(storageAreaId = "freezer").action(printed, butter, areas, foods, today)?.edit?.expiry)
 
         val none = batch(null)
         val form = BatchForm.of(none, '.')
-        assertNull(form.copy(storageAreaId = "freezer").action(none, butter, areas, foods, today)?.expiry)
+        assertNull(form.copy(storageAreaId = "freezer").action(none, butter, areas, foods, today)?.edit?.expiry)
         // The person can select the estimated date for a batch that has no expiry date.
         assertEquals(
             ExpiryDate(date("2026-12-01"), ExpirySource.ESTIMATED),
-            form.copy(expiry = ExpiryInput.Suggested).action(none, butter, areas, foods, today)?.expiry,
+            form.copy(expiry = ExpiryInput.Suggested).action(none, butter, areas, foods, today)?.edit?.expiry,
         )
     }
 
@@ -97,21 +97,21 @@ class EditFormsTest {
         val opened = date("2026-11-03")
         val useBy = batch(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED, DateType.USE_BY)).copy(openedDate = opened)
         val form = BatchForm.of(useBy, '.')
-        val same = checkNotNull(form.copy(quantity = "100").action(useBy, butter, areas, foods, today))
+        val same = checkNotNull(form.copy(quantity = "100").action(useBy, butter, areas, foods, today)).edit
         assertEquals(useBy.expiry, same.expiry)
         assertEquals(opened, same.openedDate)
         // A new printed date comes from the same package, so it keeps the date type.
-        val corrected = form.copy(expiry = ExpiryInput.Printed(date("2026-11-22"))).action(useBy, butter, areas, foods, today)
+        val corrected = form.copy(expiry = ExpiryInput.Printed(date("2026-11-22"))).action(useBy, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2026-11-22"), ExpirySource.PRINTED, DateType.USE_BY), corrected?.expiry)
         // An estimated date and a chosen date have no date type. The opened date stays.
-        val estimated = checkNotNull(form.copy(expiry = ExpiryInput.Suggested).action(useBy, butter, areas, foods, today))
+        val estimated = checkNotNull(form.copy(expiry = ExpiryInput.Suggested).action(useBy, butter, areas, foods, today)).edit
         assertEquals(ExpiryDate(date("2026-12-01"), ExpirySource.ESTIMATED), estimated.expiry)
         assertEquals(opened, estimated.openedDate)
-        assertNull(form.copy(expiry = ExpiryInput.None).action(useBy, butter, areas, foods, today)?.expiry)
+        assertNull(form.copy(expiry = ExpiryInput.None).action(useBy, butter, areas, foods, today)?.edit?.expiry)
 
         // A printed date for a batch that had no printed date has no date type.
         val chosen = batch(ExpiryDate(date("2026-11-20"), ExpirySource.CHOSEN))
-        val printed = BatchForm.of(chosen, '.').copy(expiry = ExpiryInput.Printed(date("2026-11-25"))).action(chosen, butter, areas, foods, today)
+        val printed = BatchForm.of(chosen, '.').copy(expiry = ExpiryInput.Printed(date("2026-11-25"))).action(chosen, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2026-11-25"), ExpirySource.PRINTED), printed?.expiry)
         assertNull(printed?.openedDate)
     }
@@ -124,27 +124,27 @@ class EditFormsTest {
         assertEquals(date("2026-11-03"), form.openedDate)
 
         // The person says what the package says, and corrects the opened date.
-        val changed = checkNotNull(form.copy(dateType = DateType.BEST_BEFORE, openedDate = date("2026-11-05")).action(original, butter, areas, foods, today))
+        val changed = checkNotNull(form.copy(dateType = DateType.BEST_BEFORE, openedDate = date("2026-11-05")).action(original, butter, areas, foods, today)).edit
         assertEquals(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED, DateType.BEST_BEFORE), changed.expiry)
         assertEquals(date("2026-11-05"), changed.openedDate)
         // "Not known" removes the date type, and "Not opened" removes the opened date.
         val useBy = original.copy(expiry = ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED, DateType.USE_BY))
-        val removed = checkNotNull(BatchForm.of(useBy, '.').copy(dateType = null, openedDate = null).action(useBy, butter, areas, foods, today))
+        val removed = checkNotNull(BatchForm.of(useBy, '.').copy(dateType = null, openedDate = null).action(useBy, butter, areas, foods, today)).edit
         assertEquals(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED), removed.expiry)
         assertNull(removed.openedDate)
         // A batch that is not opened can get an opened date in the form.
         val closed = batch(null)
-        assertEquals(date("2026-11-10"), BatchForm.of(closed, '.').copy(openedDate = date("2026-11-10")).action(closed, butter, areas, foods, today)?.openedDate)
+        assertEquals(date("2026-11-10"), BatchForm.of(closed, '.').copy(openedDate = date("2026-11-10")).action(closed, butter, areas, foods, today)?.edit?.openedDate)
     }
 
     @Test
     fun aScannedDateBringsItsDateTypeToTheEditForm() {
         val useBy = batch(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED, DateType.USE_BY))
         val form = BatchForm.of(useBy, '.')
-        val bestBefore = form.withScannedDate(ScannedDate(date("2026-11-25"), DateType.BEST_BEFORE)).action(useBy, butter, areas, foods, today)
+        val bestBefore = form.withScannedDate(ScannedDate(date("2026-11-25"), DateType.BEST_BEFORE)).action(useBy, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2026-11-25"), ExpirySource.PRINTED, DateType.BEST_BEFORE), bestBefore?.expiry)
         // A read with no label words keeps the date type of the form.
-        val noWords = form.withScannedDate(ScannedDate(date("2026-11-25"), null)).action(useBy, butter, areas, foods, today)
+        val noWords = form.withScannedDate(ScannedDate(date("2026-11-25"), null)).action(useBy, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2026-11-25"), ExpirySource.PRINTED, DateType.USE_BY), noWords?.expiry)
         // A date that is not a printed date removes the date type of the form.
         assertNull(form.withExpiry(ExpiryInput.Suggested).dateType)
@@ -169,7 +169,7 @@ class EditFormsTest {
         val original = batch(null)
         assertNull(BatchForm.of(original, ',').copy(quantity = "").action(original, butter, areas, foods, today))
         assertNull(BatchForm.of(original, ',').copy(storageAreaId = "gone").action(original, butter, areas, foods, today))
-        assertEquals(1_500L, BatchForm.of(original, ',').copy(quantity = "1,5").action(original, butter, areas, foods, today)?.quantity)
+        assertEquals(1_500L, BatchForm.of(original, ',').copy(quantity = "1,5").action(original, butter, areas, foods, today)?.edit?.quantity)
     }
 
     @Test
@@ -177,14 +177,14 @@ class EditFormsTest {
         val original = batch(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED))
         val form = BatchForm.of(original, '.')
         assertNull(form.freezerMove(original, areas))
-        val same = checkNotNull(form.copy(quantity = "100").action(original, butter, areas, foods, today))
+        val same = checkNotNull(form.copy(quantity = "100").action(original, butter, areas, foods, today)).edit
         assertNull(same.frozenDate)
         assertNull(same.thawedDate)
 
         val moved = form.copy(storageAreaId = "freezer")
         assertEquals(FreezerMove.INTO, moved.freezerMove(original, areas))
         assertNull(moved.freezeProblem(original, butter, areas, foods, today))
-        val frozen = checkNotNull(moved.action(original, butter, areas, foods, today))
+        val frozen = checkNotNull(moved.action(original, butter, areas, foods, today)).edit
         assertEquals(today, frozen.frozenDate)
         assertNull(frozen.thawedDate)
     }
@@ -193,7 +193,7 @@ class EditFormsTest {
     fun aFormDoesNotMoveABatchToAFreezerAfterItsDateOrAfterItWasThawed() {
         // On its date, the batch can go into the freezer. One day after it, the form has a problem and saves nothing.
         val onDate = batch(ExpiryDate(today, ExpirySource.PRINTED))
-        assertEquals(today, BatchForm.of(onDate, '.').copy(storageAreaId = "freezer").action(onDate, butter, areas, foods, today)?.frozenDate)
+        assertEquals(today, BatchForm.of(onDate, '.').copy(storageAreaId = "freezer").action(onDate, butter, areas, foods, today)?.edit?.frozenDate)
         val late = batch(ExpiryDate(date("2026-11-09"), ExpirySource.ESTIMATED))
         val lateForm = BatchForm.of(late, '.').copy(storageAreaId = "freezer")
         assertEquals(NoFreezeReason.AFTER_DATE, lateForm.freezeProblem(late, butter, areas, foods, today))
@@ -201,14 +201,14 @@ class EditFormsTest {
         // A new date in the same form does not help: the check is for the batch as it is in the inventory.
         assertNull(lateForm.copy(expiry = ExpiryInput.Printed(date("2026-12-01"))).action(late, butter, areas, foods, today))
         // The form can save other values of a batch that is after its date.
-        assertEquals(100_000L, BatchForm.of(late, '.').copy(quantity = "100").action(late, butter, areas, foods, today)?.quantity)
+        assertEquals(100_000L, BatchForm.of(late, '.').copy(quantity = "100").action(late, butter, areas, foods, today)?.edit?.quantity)
 
         val thawed = batch(ExpiryDate(date("2026-11-20"), ExpirySource.PRINTED)).copy(frozenDate = date("2026-11-02"), thawedDate = today)
         val thawedForm = BatchForm.of(thawed, '.').copy(storageAreaId = "freezer")
         assertEquals(NoFreezeReason.THAWED, thawedForm.freezeProblem(thawed, butter, areas, foods, today))
         assertNull(thawedForm.action(thawed, butter, areas, foods, today))
         // The person removed the two dates in the form: the move was a mistake. The batch can then go into the freezer.
-        val removed = checkNotNull(thawedForm.copy(frozenDate = null, thawedDate = null).action(thawed, butter, areas, foods, today))
+        val removed = checkNotNull(thawedForm.copy(frozenDate = null, thawedDate = null).action(thawed, butter, areas, foods, today)).edit
         assertEquals(today, removed.frozenDate)
         assertNull(removed.thawedDate)
     }
@@ -221,19 +221,19 @@ class EditFormsTest {
         val moved = form.copy(storageAreaId = "fridge")
         assertEquals(FreezerMove.OUT, moved.freezerMove(frozen, areas))
         assertNull(moved.freezeProblem(frozen, butter, areas, foods, today))
-        val thawed = checkNotNull(moved.action(frozen, butter, areas, foods, today))
+        val thawed = checkNotNull(moved.action(frozen, butter, areas, foods, today)).edit
         assertEquals(date("2026-11-02"), thawed.frozenDate)
         assertEquals(today, thawed.thawedDate)
         // A batch that the person added to the freezer has no frozen date. It gets the thawed date also.
         val added = frozen.copy(frozenDate = null)
-        val out = checkNotNull(BatchForm.of(added, '.').copy(storageAreaId = "fridge").action(added, butter, areas, foods, today))
+        val out = checkNotNull(BatchForm.of(added, '.').copy(storageAreaId = "fridge").action(added, butter, areas, foods, today)).edit
         assertNull(out.frozenDate)
         assertEquals(today, out.thawedDate)
         // An edit that does not move the batch keeps the two dates, and the form can remove them.
         val both = frozen.copy(storageAreaId = "fridge", thawedDate = date("2026-11-08"))
-        val kept = checkNotNull(BatchForm.of(both, '.').copy(quantity = "100").action(both, butter, areas, foods, today))
+        val kept = checkNotNull(BatchForm.of(both, '.').copy(quantity = "100").action(both, butter, areas, foods, today)).edit
         assertEquals(date("2026-11-02") to date("2026-11-08"), kept.frozenDate to kept.thawedDate)
-        val cleared = checkNotNull(BatchForm.of(both, '.').copy(frozenDate = null, thawedDate = null).action(both, butter, areas, foods, today))
+        val cleared = checkNotNull(BatchForm.of(both, '.').copy(frozenDate = null, thawedDate = null).action(both, butter, areas, foods, today)).edit
         assertNull(cleared.frozenDate)
         assertNull(cleared.thawedDate)
     }

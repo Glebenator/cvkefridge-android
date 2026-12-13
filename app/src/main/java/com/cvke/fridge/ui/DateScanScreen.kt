@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -55,7 +54,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
-import com.cvke.fridge.core.DateType
 import com.cvke.fridge.inventory.DateCandidate
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.DateOrder
@@ -70,7 +68,6 @@ import com.cvke.fridge.scan.DateScanDebouncer
 import com.cvke.fridge.scan.DateScanDebugFrame
 import com.cvke.fridge.scan.GateState
 import com.cvke.fridge.scan.LiveText
-import com.cvke.fridge.scan.NormalizedRect
 import com.cvke.fridge.scan.ScanCamera
 import com.cvke.fridge.scan.ScanGeometry
 import com.cvke.fridge.scan.ScanRead
@@ -136,8 +133,6 @@ fun DateScanScreen(
 ) {
     var result by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
     var entering by rememberSaveable { mutableStateOf(false) }
-    var editingInitial by rememberSaveable { mutableStateOf<String?>(null) }
-    var editingDateType by rememberSaveable { mutableStateOf<String?>(null) }
     // The dates of the last result. When the camera reads again, it ignores them for a short time.
     var lastResult by rememberSaveable(stateSaver = CandidatesSaver) { mutableStateOf<List<DateCandidate>?>(null) }
     // The photo of the read text, in memory only, while the result shows.
@@ -150,12 +145,6 @@ fun DateScanScreen(
     val locale = LocalConfiguration.current.locales[0]
     val order by rememberUpdatedState(remember(locale) { dateOrder(locale) })
     val debugger = rememberDateScanDebugger()
-
-    fun openPicker(initial: CalendarDate?, dateType: DateType?) {
-        editingInitial = initial?.text
-        editingDateType = dateType?.name
-        entering = true
-    }
 
     val haptics = LocalHapticFeedback.current
     val debouncer = remember { DateScanDebouncer() }
@@ -203,9 +192,8 @@ fun DateScanScreen(
         scope.launch {
             val read = try {
                 captureStill()?.let { still ->
-                    val (cropWidth, cropHeight) = ScanGeometry.uprightSize(still.crop.width, still.crop.height, still.rotationDegrees)
-                    val window = scanWindow.get()?.let { spec -> ScanGeometry.windowInImage(spec, cropWidth, cropHeight) }
-                    stillReader.read(still, window ?: NormalizedRect.BAND, trigger, debug = debugger.capturing)
+                    val window = ScanGeometry.windowInCrop(scanWindow.get(), still.crop, still.rotationDegrees)
+                    stillReader.read(still, window, trigger, debug = debugger.capturing)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -265,10 +253,10 @@ fun DateScanScreen(
 
     if (entering) {
         DateDialog(
-            initial = editingInitial?.let(CalendarDate::parse),
+            initial = result?.firstOrNull()?.date,
             onConfirm = {
                 entering = false
-                onUse(ScannedDate(it, dateType = editingDateType?.let(DateType::valueOf)))
+                onUse(ScannedDate(it, dateType = result?.singleOrNull()?.kind?.dateType))
             },
             onDismiss = { entering = false },
         )
@@ -301,7 +289,7 @@ fun DateScanScreen(
                 candidates = candidates,
                 photo = photo,
                 onUse = onUse,
-                onEdit = ::openPicker,
+                onEdit = { entering = true },
                 onScanAgain = {
                     result = null
                     photo = null
@@ -313,24 +301,21 @@ fun DateScanScreen(
         debugger.Panel(gateState, liveText, state.zoomRatio)
         if (candidates == null) {
             if (state.canCapture) {
-                DateCapture(stillReading) { gate.captureNow(CaptureTrigger.MANUAL)?.let { camera.capture(it) } }
+                if (stillReading) {
+                    ScannerProgress(stringResource(R.string.date_scan_reading), Modifier.heightIn(min = 48.dp).testTag("date_reading"))
+                } else {
+                    Button(
+                        onClick = { gate.captureNow(CaptureTrigger.MANUAL)?.let { camera.capture(it) } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("date_capture"),
+                    ) {
+                        ButtonLabel(R.drawable.ic_camera, stringResource(R.string.action_read_date))
+                    }
+                }
             }
-            DateScanIdle(onEnter = { openPicker(initial = null, dateType = null) })
-        }
-    }
-}
-
-/**
- * The button that takes a photo of the date in the window and reads it now. While the phone reads the photo, a
- * spinner and a text show in its place.
- */
-@Composable
-private fun DateCapture(reading: Boolean, onCapture: () -> Unit) {
-    if (reading) {
-        ScannerProgress(stringResource(R.string.date_scan_reading), Modifier.heightIn(min = 48.dp).testTag("date_reading"))
-    } else {
-        Button(onCapture, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("date_capture")) {
-            ButtonLabel(R.drawable.ic_camera, stringResource(R.string.action_read_date))
+            ScannerPrivacyNote(R.string.date_scan_privacy, "date_scan_privacy")
+            OutlinedButton({ entering = true }, Modifier.testTag("date_enter")) {
+                ButtonLabel(R.drawable.ic_calendar, stringResource(R.string.action_enter_date))
+            }
         }
     }
 }
@@ -348,15 +333,6 @@ private fun ZoomButton(camera: ScanCamera<*>, zoomRatio: Float) {
     }
 }
 
-/** What the scanner does with the picture, and the way to enter the date with no scan. */
-@Composable
-private fun DateScanIdle(onEnter: () -> Unit) {
-    ScannerPrivacyNote(R.string.date_scan_privacy, "date_scan_privacy")
-    OutlinedButton(onEnter, Modifier.testTag("date_enter")) {
-        ButtonLabel(R.drawable.ic_calendar, stringResource(R.string.action_enter_date))
-    }
-}
-
 /**
  * The dates that the camera read, as a question, below the [photo] of the read text. One date has "Use this date".
  * With more than one date, each date is an item of a list, and a tap on an item uses that date. Screen readers hear
@@ -367,7 +343,7 @@ private fun DateResult(
     candidates: List<DateCandidate>,
     photo: Bitmap?,
     onUse: (ScannedDate) -> Unit,
-    onEdit: (CalendarDate?, DateType?) -> Unit,
+    onEdit: () -> Unit,
     onScanAgain: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -403,22 +379,18 @@ private fun DateResult(
     candidates.forEachIndexed { index, candidate ->
         CandidateCard(candidate, index, onUse = if (one) null else ({ onUse(ScannedDate(candidate.date, candidate.kind.dateType)) }))
     }
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    ScannerActionRow {
         TextButton(onScanAgain, Modifier.testTag("date_scan_again")) { Text(stringResource(R.string.action_scan_again)) }
         if (one) {
             val candidate = candidates.single()
-            OutlinedButton({ onEdit(candidate.date, candidate.kind.dateType) }, Modifier.testTag("date_edit")) {
+            OutlinedButton(onEdit, Modifier.testTag("date_edit")) {
                 Text(stringResource(R.string.action_edit))
             }
             Button({ onUse(ScannedDate(candidate.date, candidate.kind.dateType)) }, Modifier.testTag("date_use")) {
                 Text(stringResource(R.string.action_use_date))
             }
         } else {
-            OutlinedButton({ onEdit(candidates.firstOrNull()?.date, null) }, Modifier.testTag("date_enter")) {
+            OutlinedButton(onEdit, Modifier.testTag("date_enter")) {
                 Text(stringResource(R.string.action_enter_date))
             }
         }
@@ -432,7 +404,7 @@ private fun DateResult(
 @Composable
 private fun CandidateCard(candidate: DateCandidate, index: Int, onUse: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
-    val useLabel = stringResource(R.string.date_result_use_description)
+    val useLabel = stringResource(R.string.action_use_date)
     OutlinedCard(Modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = { Text(longDateText(candidate.date), style = MaterialTheme.typography.titleMedium) },

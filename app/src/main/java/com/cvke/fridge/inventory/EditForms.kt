@@ -3,6 +3,7 @@ package com.cvke.fridge.inventory
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.FoodTable
@@ -152,7 +153,7 @@ data class BatchForm(
         if (areas.none { it.id == storageAreaId }) return null
         if (freezeProblem(batch, product, areas, foods, today) != null) return null
         val move = freezerMove(batch, areas)
-        return InventoryAction.EditBatch(
+        val edit = ChangeBody.BatchEdited(
             batchId = batch.id,
             quantity = typed.thousandths,
             storageAreaId = storageAreaId,
@@ -166,6 +167,7 @@ data class BatchForm(
                 null -> thawedDate
             },
         )
+        return InventoryAction.EditBatch(edit)
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package com.cvke.fridge.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -103,10 +104,7 @@ object ChangeCodec {
                     put("storageText", body.product.storageText)
                 }
             }
-            is ChangeBody.ProductDeleted -> {
-                put("type", "productDeleted")
-                put("productId", body.productId)
-            }
+            is ChangeBody.ProductDeleted -> putId("productDeleted", "productId", body.productId)
             is ChangeBody.StorageAreaSaved -> {
                 put("type", "storageAreaSaved")
                 putJsonObject("area") {
@@ -115,10 +113,7 @@ object ChangeCodec {
                     put("kind", body.kind.key)
                 }
             }
-            is ChangeBody.StorageAreaDeleted -> {
-                put("type", "storageAreaDeleted")
-                put("storageAreaId", body.storageAreaId)
-            }
+            is ChangeBody.StorageAreaDeleted -> putId("storageAreaDeleted", "storageAreaId", body.storageAreaId)
             is ChangeBody.BatchAdded -> {
                 put("type", "batchAdded")
                 putJsonObject("batch") {
@@ -144,16 +139,12 @@ object ChangeCodec {
             is ChangeBody.BatchThawed -> putAction("batchThawed", body.batchId, body.date, storageAreaId = body.storageAreaId)
             is ChangeBody.BatchUsed -> putAction("batchUsed", body.batchId, body.date, quantity = body.quantity)
             is ChangeBody.BatchThrownAway -> putAction("batchThrownAway", body.batchId, body.date, quantity = body.quantity)
-            is ChangeBody.BatchDeleted -> {
-                put("type", "batchDeleted")
-                put("batchId", body.batchId)
-            }
-            is ChangeBody.ChangeUndone -> {
-                put("type", "changeUndone")
-                put("changeId", body.changeId)
-            }
+            is ChangeBody.BatchDeleted -> putId("batchDeleted", "batchId", body.batchId)
+            is ChangeBody.ChangeUndone -> putId("changeUndone", "changeId", body.changeId)
         }
     }
+
+    private fun JsonObjectBuilder.putId(type: String, key: String, id: String) { put("type", type); put(key, id) }
 
     private fun JsonObjectBuilder.putBatchFields(
         quantity: Long, storageAreaId: String, dateAdded: CalendarDate, expiry: ExpiryDate?,
@@ -180,8 +171,6 @@ object ChangeCodec {
         put("date", date.text)
     }
 
-    private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
-
     private fun JsonElement.asObject(name: String): JsonObject = this as? JsonObject ?: fail("$name is not an object")
 
     private fun JsonObject.value(key: String): JsonElement = this[key] ?: fail("The key $key is missing")
@@ -190,11 +179,7 @@ object ChangeCodec {
 
     private fun JsonObject.text(key: String): String = textOrNull(key) ?: fail("$key is null")
 
-    private fun JsonObject.textOrNull(key: String): String? = when (val element = value(key)) {
-        JsonNull -> null
-        is JsonPrimitive -> if (element.isString) element.content else fail("$key is not text")
-        else -> fail("$key is not text")
-    }
+    private fun JsonObject.textOrNull(key: String): String? = value(key).takeUnless { it is JsonNull }?.let { jsonText(it, key) }
 
     private fun JsonObject.long(key: String): Long {
         val element = value(key) as? JsonPrimitive
@@ -228,3 +213,13 @@ object ChangeCodec {
     /** The opened date, the frozen date, or the thawed date at the [key]. A missing key is null. */
     private fun JsonObject.optionalDate(key: String): CalendarDate? = if (key in this) dateOrNull(key) else null
 }
+
+internal fun fail(message: String): Nothing = throw IllegalArgumentException(message)
+
+internal fun JsonObject.jsonText(key: String): String = jsonText(this[key], key)
+
+internal fun jsonText(element: JsonElement?, name: String): String =
+    (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("$name is not text")
+
+internal fun jsonTexts(element: JsonElement?, name: String, item: String = "$name has a value that"): List<String> =
+    (element as? JsonArray ?: fail("$name is not an array")).map { jsonText(it, item) }

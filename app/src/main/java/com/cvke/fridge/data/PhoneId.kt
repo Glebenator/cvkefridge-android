@@ -1,6 +1,7 @@
 package com.cvke.fridge.data
 
 import android.util.AtomicFile
+import androidx.core.util.tryWrite
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -37,14 +38,7 @@ class PhoneId(file: File, private val io: CoroutineDispatcher = Dispatchers.IO) 
 
     private fun make(): String {
         val id = UUID.randomUUID().toString()
-        val stream = file.startWrite()
-        try {
-            stream.write(id.encodeToByteArray())
-            file.finishWrite(stream)
-        } catch (failure: IOException) {
-            file.failWrite(stream)
-            throw failure
-        }
+        file.tryWrite { it.write(id.encodeToByteArray()) }
         return id
     }
 

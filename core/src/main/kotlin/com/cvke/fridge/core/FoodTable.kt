@@ -109,33 +109,25 @@ data class FoodTable(val foods: List<Food>) {
             val food = element as? JsonObject ?: fail("A food is not an object")
             val days = food["days"] as? JsonObject ?: fail("A food has no days object")
             fun optional(key: String) = food[key]?.takeUnless { it is JsonNull }
-            fun optionalText(key: String) = optional(key)?.let { text(it, key) }
+            fun optionalText(key: String) = optional(key)?.let { jsonText(it, key) }
 
             return Food(
-                id = text(food["id"], "id"),
-                name = text(food["name"], "name"),
+                id = food.jsonText("id"),
+                name = food.jsonText("name"),
                 subtitle = optionalText("subtitle"),
-                category = Category.fromKey(text(food["category"], "category")) ?: fail("Unknown category"),
-                keywords = when (val keywords = food["keywords"]) {
-                    null -> emptyList()
-                    is JsonArray -> keywords.map { text(it, "keyword") }
-                    else -> fail("keywords is not an array")
-                },
+                category = Category.fromKey(food.jsonText("category")) ?: fail("Unknown category"),
+                keywords = food["keywords"]?.let { jsonTexts(it, "keywords", "keyword") }.orEmpty(),
                 days = daysOf(days, "days"),
                 usualKind = optionalText("usualKind")?.let { StorageKind.fromKey(it) ?: fail("Unknown storage kind: $it") },
                 common = optional("common")?.let {
                     (it as? JsonPrimitive)?.takeUnless { value -> value.isString }?.booleanOrNull
                         ?: fail("common is not true or false")
                 } ?: false,
-                aliases = when (val aliases = optional("aliases")) {
-                    null -> emptyList()
-                    is JsonArray -> aliases.map { text(it, "alias") }
-                    else -> fail("aliases is not an array")
-                },
+                aliases = optional("aliases")?.let { jsonTexts(it, "aliases", "alias") }.orEmpty(),
                 tips = when (val tips = optional("tips")) {
                     null -> emptyMap()
                     is JsonObject -> tips.entries.associate { (key, value) ->
-                        (StorageKind.fromKey(key) ?: fail("Unknown storage kind: $key")) to text(value, "tip")
+                        (StorageKind.fromKey(key) ?: fail("Unknown storage kind: $key")) to jsonText(value, "tip")
                     }
                     else -> fail("tips is not an object")
                 },
@@ -157,10 +149,5 @@ data class FoodTable(val foods: List<Food>) {
                 ?: fail("The $name for $key are not a whole number")
             kind to count
         }
-
-        private fun text(element: JsonElement?, name: String): String =
-            (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("$name is not text")
-
-        private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
     }
 }

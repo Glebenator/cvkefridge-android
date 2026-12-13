@@ -238,7 +238,7 @@ class InventoryActionsTest {
 
         val (all, afterAll) = apply(InventoryAction.DeleteBatches("rice", listOf("r1")))
         assertEquals(listOf(ChangeBody.ProductDeleted("rice")), all.bodies)
-        assertEquals(NoticeMessage.FoodDeleted("Rice"), all.message)
+        assertEquals(NoticeMessage.Deleted("Rice"), all.message)
         assertEquals(listOf("milk"), Inventory.replay(afterAll).products.map { it.id })
     }
 
@@ -251,7 +251,7 @@ class InventoryActionsTest {
         // After the food is used, the delete applies, and the person can undo it.
         val (_, used) = apply(InventoryAction.Take("rice", listOf("r1"), 1_000, Outcome.USED))
         val (deleted, changes) = apply(InventoryAction.DeleteStorageArea("pantry"), used)
-        assertEquals(NoticeMessage.StorageAreaDeleted("Pantry"), deleted.message)
+        assertEquals(NoticeMessage.Deleted("Pantry"), deleted.message)
         assertEquals(listOf("freezer", "fridge"), Inventory.replay(changes).storageAreas.map { it.id })
     }
 

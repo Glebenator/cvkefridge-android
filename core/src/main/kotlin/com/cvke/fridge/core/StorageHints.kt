@@ -1,10 +1,7 @@
 package com.cvke.fridge.core
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Where a storage hint comes from.
@@ -146,21 +143,12 @@ data class StorageHints(val afterOpening: List<String>, val tags: Map<StorageKin
             val root = Json.parseToJsonElement(json) as? JsonObject ?: fail("The table is not an object")
             val tags = root["tags"] as? JsonObject ?: fail("The table has no tags object")
             return StorageHints(
-                afterOpening = texts(root["afterOpening"], "afterOpening"),
+                afterOpening = jsonTexts(root["afterOpening"], "afterOpening"),
                 tags = tags.entries.associate { (key, value) ->
                     val kind = StorageKind.fromKey(key) ?: fail("Unknown storage kind: $key")
-                    kind to texts(value, "tags of $key").toSet()
+                    kind to jsonTexts(value, "tags of $key").toSet()
                 },
             )
         }
-
-        private fun texts(element: JsonElement?, name: String): List<String> {
-            val list = element as? JsonArray ?: fail("$name is not an array")
-            return list.map { item ->
-                (item as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("$name has a value that is not text")
-            }
-        }
-
-        private fun fail(message: String): Nothing = throw IllegalArgumentException(message)
     }
 }

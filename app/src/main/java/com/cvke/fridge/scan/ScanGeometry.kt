@@ -66,6 +66,13 @@ data class ScanWindowSpec(
  * shows when the preview, the reader, and the still capture share one view port.
  */
 object ScanGeometry {
+    /** The scan window in fractions of the upright crop, before or after the viewfinder gets its size. */
+    fun windowInCrop(spec: ScanWindowSpec?, crop: PixelRect, rotationDegrees: Int): NormalizedRect {
+        if (spec == null) return NormalizedRect.BAND
+        val (width, height) = uprightSize(crop.width, crop.height, rotationDegrees)
+        return windowInImage(spec, width, height)
+    }
+
     /** The scan window of [spec] in fractions of an upright picture of [imageWidth] by [imageHeight] pixels. */
     fun windowInImage(spec: ScanWindowSpec, imageWidth: Int, imageHeight: Int): NormalizedRect {
         if (imageWidth <= 0 || imageHeight <= 0 || spec.viewWidth <= 0f || spec.viewHeight <= 0f) return NormalizedRect.BAND

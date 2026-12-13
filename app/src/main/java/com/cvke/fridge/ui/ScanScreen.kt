@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -212,7 +211,9 @@ fun ScanScreen(
 
     ScannerScaffold(camera, BARCODE_SCANNER, idle, onClose, snackbar = snackbar) {
         when (lookup) {
-            is LookupState.Looking -> Looking(lookup.code.barcode, onCancelLookup)
+            is LookupState.Looking -> ScannerProgress(stringResource(R.string.lookup_looking, lookup.code.barcode), textTag = "lookup_looking") {
+                TextButton(onCancelLookup, Modifier.testTag("lookup_cancel")) { Text(stringResource(R.string.action_cancel)) }
+            }
             is LookupState.Failed -> Failed(
                 lookup,
                 onScanAgain = onCancelLookup,
@@ -256,13 +257,28 @@ internal fun ScannerScaffold(
         actions = {
             if (granted) {
                 actions(state)
-                if (state.hasTorch) TorchButton(camera, state.torchOn)
+                if (state.hasTorch) {
+                    val torchOn = state.torchOn
+                    IconButton(onClick = { camera.setTorch(!torchOn) }, Modifier.testTag("torch")) {
+                        Icon(
+                            painterResource(if (torchOn) R.drawable.ic_flashlight_off else R.drawable.ic_flashlight),
+                            contentDescription = stringResource(if (torchOn) R.string.torch_off else R.string.torch_on),
+                        )
+                    }
+                }
             }
         },
     ) { padding ->
-        ScannerLayout(
-            padding = padding,
-            cameraArea = { wide ->
+        BoxWithConstraints(
+            Modifier
+                .padding(top = padding.calculateTopPadding())
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        ) {
+            val width = maxWidth
+            val height = maxHeight
+            val wide = width > height
+            val cameraArea: @Composable BoxScope.() -> Unit = {
                 if (granted) {
                     CameraView(camera, state.status, reading, config, overlay, hint, highlightWindow, onScanWindow)
                 } else {
@@ -278,8 +294,8 @@ internal fun ScannerScaffold(
                             .testTag("scan_snackbar"),
                     )
                 }
-            },
-            panel = { modifier ->
+            }
+            val controls: @Composable (Modifier) -> Unit = { modifier ->
                 Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(
                         Modifier
@@ -292,52 +308,19 @@ internal fun ScannerScaffold(
                         panel(if (granted) state else CameraUiState())
                     }
                 }
-            },
-        )
-    }
-}
-
-/**
- * The layout of a scanner: the camera area, and the panel at the bottom edge, or at the end edge on a wide screen. The
- * panel keeps its content clear of the system bars.
- */
-@Composable
-private fun ScannerLayout(
-    padding: PaddingValues,
-    cameraArea: @Composable BoxScope.(wide: Boolean) -> Unit,
-    panel: @Composable (Modifier) -> Unit,
-) {
-    BoxWithConstraints(
-        Modifier
-            .padding(top = padding.calculateTopPadding())
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-    ) {
-        val width = maxWidth
-        val height = maxHeight
-        val wide = width > height
-        if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight()) { cameraArea(true) }
-                panel(Modifier.width(minOf(width * 0.45f, 420.dp)).fillMaxHeight())
             }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { cameraArea(false) }
-                panel(Modifier.fillMaxWidth().heightIn(max = height * 0.6f))
+            if (wide) {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight(), content = cameraArea)
+                    controls(Modifier.width(minOf(width * 0.45f, 420.dp)).fillMaxHeight())
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), content = cameraArea)
+                    controls(Modifier.fillMaxWidth().heightIn(max = height * 0.6f))
+                }
             }
         }
-    }
-}
-
-/** The button that turns the light of the camera on and off. */
-@Composable
-private fun TorchButton(camera: ScanCamera<*>, torchOn: Boolean) {
-    IconButton(onClick = { camera.setTorch(!torchOn) }, Modifier.testTag("torch")) {
-        Icon(
-            painterResource(if (torchOn) R.drawable.ic_flashlight_off else R.drawable.ic_flashlight),
-            contentDescription = stringResource(if (torchOn) R.string.torch_off else R.string.torch_on),
-        )
     }
 }
 
@@ -443,7 +426,7 @@ private fun CameraView(
     val scheme = MaterialTheme.colorScheme
 
     if (status == CameraStatus.FAILED) {
-        Message(R.drawable.ic_camera_off, stringResource(R.string.camera_failed_title), stringResource(texts.failedBody), "camera_failed")
+        Message(R.drawable.ic_camera_off, R.string.camera_failed_title, texts.failedBody, "camera_failed")
         return
     }
     var slow by remember { mutableStateOf(false) }
@@ -569,28 +552,34 @@ private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
 private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: ScannerConfig) {
     val context = LocalContext.current
     when (access) {
-        CameraAccess.ASK, CameraAccess.DENIED -> {
-            val ask = access == CameraAccess.ASK
-            Message(
-                if (ask) R.drawable.ic_camera else R.drawable.ic_camera_off,
-                stringResource(if (ask) texts.askTitle else R.string.camera_denied_title),
-                stringResource(if (ask) R.string.camera_ask_body else texts.deniedBody),
-                if (ask) "camera_ask" else "camera_denied",
-            ) {
-                Button(onAllow, Modifier.testTag("camera_allow")) { Text(stringResource(R.string.camera_allow)) }
-            }
-        }
-        CameraAccess.BLOCKED -> Message(R.drawable.ic_camera_off, stringResource(R.string.camera_denied_title), stringResource(R.string.camera_blocked_body), "camera_blocked") {
-            Button(onClick = { openAppSettings(context) }, Modifier.testTag("camera_settings")) { Text(stringResource(R.string.camera_open_settings)) }
-        }
-        CameraAccess.NONE -> Message(R.drawable.ic_camera_off, stringResource(R.string.camera_none_title), stringResource(texts.noneBody), "camera_none")
+        CameraAccess.ASK -> Message(
+            R.drawable.ic_camera, texts.askTitle, R.string.camera_ask_body, "camera_ask",
+            "camera_allow", R.string.camera_allow, onAllow,
+        )
+        CameraAccess.DENIED -> Message(
+            R.drawable.ic_camera_off, R.string.camera_denied_title, texts.deniedBody, "camera_denied",
+            "camera_allow", R.string.camera_allow, onAllow,
+        )
+        CameraAccess.BLOCKED -> Message(
+            R.drawable.ic_camera_off, R.string.camera_denied_title, R.string.camera_blocked_body, "camera_blocked",
+            "camera_settings", R.string.camera_open_settings,
+        ) { openAppSettings(context) }
+        CameraAccess.NONE -> Message(R.drawable.ic_camera_off, R.string.camera_none_title, texts.noneBody, "camera_none")
         CameraAccess.GRANTED -> Unit
     }
 }
 
 /** An icon, a title, a text, and an optional action, in the middle of the camera area. */
 @Composable
-private fun Message(@DrawableRes icon: Int, title: String, body: String, tag: String, action: @Composable () -> Unit = {}) {
+private fun Message(
+    @DrawableRes icon: Int,
+    @StringRes title: Int,
+    @StringRes body: Int,
+    tag: String,
+    actionTag: String? = null,
+    @StringRes actionLabel: Int? = null,
+    onAction: (() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxSize().background(scheme.surface).verticalScroll(rememberScrollState()).padding(24.dp).testTag(tag),
@@ -599,14 +588,22 @@ private fun Message(@DrawableRes icon: Int, title: String, body: String, tag: St
     ) {
         Icon(painterResource(icon), contentDescription = null, Modifier.size(48.dp), tint = scheme.primary)
         Text(
-            title,
+            stringResource(title),
             Modifier.semantics { heading() },
             color = scheme.onSurface,
             style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
         )
-        Text(body, Modifier.widthIn(max = 480.dp), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        action()
+        Text(
+            stringResource(body),
+            Modifier.widthIn(max = 480.dp),
+            color = scheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        if (onAction != null) {
+            Button(onAction, Modifier.testTag(checkNotNull(actionTag))) { Text(stringResource(checkNotNull(actionLabel))) }
+        }
     }
 }
 
@@ -658,10 +655,12 @@ internal fun ScannerProgress(
 }
 
 @Composable
-private fun Looking(barcode: String, onCancel: () -> Unit) {
-    ScannerProgress(stringResource(R.string.lookup_looking, barcode), textTag = "lookup_looking") {
-        TextButton(onCancel, Modifier.testTag("lookup_cancel")) { Text(stringResource(R.string.action_cancel)) }
-    }
+internal fun ScannerActionRow(content: @Composable () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
 }
 
 /** A failed lookup: what failed, and three ways to continue. The barcode stays for "Try again" and "Enter by hand". */
@@ -684,11 +683,7 @@ private fun Failed(failed: LookupState.Failed, onScanAgain: () -> Unit, onTryAga
             Text(stringResource(body, failed.code.barcode), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
     }
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    ScannerActionRow {
         TextButton(onScanAgain, Modifier.testTag("scan_again")) { Text(stringResource(R.string.action_scan_again)) }
         OutlinedButton(onEnterByHand, Modifier.testTag("enter_by_hand")) { Text(stringResource(R.string.action_enter_by_hand)) }
         Button(onTryAgain, Modifier.testTag("lookup_try_again")) { Text(stringResource(R.string.action_try_again)) }

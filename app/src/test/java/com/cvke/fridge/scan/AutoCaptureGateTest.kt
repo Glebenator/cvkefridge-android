@@ -77,7 +77,7 @@ class AutoCaptureGateTest {
 
     @Test
     fun otherStableTextGivesOneCaptureAfterSomeSecondsWithNoDateLikeText() {
-        val gate = AutoCaptureGate(fallbackMillis = 2_800)
+        val gate = AutoCaptureGate()
         val logo = seen("CVKE OAT DRINK")
         val (early, now) = feed(gate, logo, frames = 14, start = 0)
         assertEquals(List(14) { null }, early)

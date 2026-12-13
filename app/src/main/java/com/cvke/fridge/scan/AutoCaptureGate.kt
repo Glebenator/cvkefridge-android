@@ -53,33 +53,19 @@ data class LiveObservation(
  * Decides when the date scanner takes a still picture, from the live frames of the camera. Plain Kotlin, so that the
  * rules can be tested with no camera.
  *
- * - Date-like text ([classify]) that stays at the same place for [stableFrames] frames and [stableMillis] milliseconds,
+ * - Date-like text ([classify]) that stays at the same place for [STABLE_FRAMES] frames and [STABLE_MILLIS] milliseconds,
  *   in a sharp frame, gives [CaptureTrigger.AUTO_DATE].
- * - When no date-like text comes for [fallbackMillis], any stable and sharp text gives [CaptureTrigger.AUTO_TEXT] one
+ * - When no date-like text comes for [FALLBACK_MILLIS], any stable and sharp text gives [CaptureTrigger.AUTO_TEXT] one
  *   time. Curved, faint, or dot-matrix dates often look like other text to the live reader. The gate gives this capture
- *   again only after the window was empty for [emptyFramesToRearm] frames (a new package), or after "Scan again".
+ *   again only after the window was empty for [EMPTY_FRAMES_TO_REARM] frames (a new package), or after "Scan again".
  * - After a still read with no date, the gate waits ([GateState.WAITING_FOR_MOVEMENT]) until the text or its position
  *   changes, the window has no text for some frames, or the frame becomes much sharper. So the camera does not take
  *   the same logo or the same table of nutrition values again and again. The capture button always works.
  *
- * A frame is sharp when its sharpness is at least [minSharpness] and at least [sharpnessKeep] times the highest value
+ * A frame is sharp when its sharpness is at least [MIN_SHARPNESS] and at least [SHARPNESS_KEEP] times the highest value
  * of the stable frames before it.
  */
-class AutoCaptureGate(
-    private val stableFrames: Int = 2,
-    private val stableMillis: Long = 400,
-    private val fallbackMillis: Long = 2_800,
-    private val minSharpness: Float = 2f,
-    private val sharpnessKeep: Float = 0.7f,
-    private val maxShift: Float = 0.04f,
-    private val maxResize: Float = 0.35f,
-    private val changeShift: Float = 0.10f,
-    private val changeResize: Float = 0.4f,
-    private val sameText: Float = 0.5f,
-    private val sharperFactor: Float = 1.6f,
-    private val changeFrames: Int = 2,
-    private val emptyFramesToRearm: Int = 3,
-) {
+class AutoCaptureGate {
     var state: GateState = GateState.IDLE
         private set
 
@@ -112,7 +98,7 @@ class AutoCaptureGate(
             // The time with no date-like text starts again. After some empty frames, a new package can come.
             armedAt = now
             emptyCount++
-            if (emptyCount >= emptyFramesToRearm) fallbackUsed = false
+            if (emptyCount >= EMPTY_FRAMES_TO_REARM) fallbackUsed = false
         } else {
             emptyCount = 0
         }
@@ -131,7 +117,7 @@ class AutoCaptureGate(
             return null
         }
         val before = previous?.textBox
-        if (before != null && stableCount > 0 && near(before, box, maxShift, maxResize)) {
+        if (before != null && stableCount > 0 && near(before, box, MAX_SHIFT, MAX_RESIZE)) {
             stableCount++
         } else {
             stableCount = 1
@@ -141,12 +127,12 @@ class AutoCaptureGate(
         peakSharpness = max(peakSharpness, observation.sharpness)
         previous = observation
         state = GateState.STABILIZING
-        val steady = stableCount >= stableFrames && now - stableSince >= stableMillis
-        val sharp = observation.sharpness >= minSharpness && observation.sharpness >= peakSharpness * sharpnessKeep
+        val steady = stableCount >= STABLE_FRAMES && now - stableSince >= STABLE_MILLIS
+        val sharp = observation.sharpness >= MIN_SHARPNESS && observation.sharpness >= peakSharpness * SHARPNESS_KEEP
         if (!steady || !sharp) return null
         if (kind == LiveText.DATE_LIKE) return capture(CaptureTrigger.AUTO_DATE)
         val quietSince = max(checkNotNull(armedAt), lastDateLikeAt ?: Long.MIN_VALUE)
-        if (!fallbackUsed && now - quietSince >= fallbackMillis) {
+        if (!fallbackUsed && now - quietSince >= FALLBACK_MILLIS) {
             fallbackUsed = true
             return capture(CaptureTrigger.AUTO_TEXT)
         }
@@ -210,26 +196,40 @@ class AutoCaptureGate(
         peakSharpness = 0f
     }
 
-    /** True when the window changed from the blocked frame for [changeFrames] frames, or was empty for some frames. */
+    /** True when the window changed from the blocked frame for [CHANGE_FRAMES] frames, or was empty for some frames. */
     private fun changedFromBlocked(observation: LiveObservation, kind: LiveText): Boolean {
         val box = observation.textBox
         if (kind == LiveText.NONE || box == null) {
             changedCount = 0
-            return emptyCount >= emptyFramesToRearm
+            return emptyCount >= EMPTY_FRAMES_TO_REARM
         }
         val old = blocked
         val oldBox = old?.textBox
         val changed = when {
             old == null || oldBox == null -> true
-            !near(oldBox, box, changeShift, changeResize) -> true
-            textSimilarity(old.lines, observation.lines) < sameText -> true
-            else -> observation.sharpness >= minSharpness && observation.sharpness > old.sharpness * sharperFactor
+            !near(oldBox, box, CHANGE_SHIFT, CHANGE_RESIZE) -> true
+            textSimilarity(old.lines, observation.lines) < SAME_TEXT -> true
+            else -> observation.sharpness >= MIN_SHARPNESS && observation.sharpness > old.sharpness * SHARPER_FACTOR
         }
         changedCount = if (changed) changedCount + 1 else 0
-        return changedCount >= changeFrames
+        return changedCount >= CHANGE_FRAMES
     }
 
     companion object {
+        private const val STABLE_FRAMES = 2
+        private const val STABLE_MILLIS = 400L
+        private const val FALLBACK_MILLIS = 2_800L
+        private const val MIN_SHARPNESS = 2f
+        private const val SHARPNESS_KEEP = 0.7f
+        private const val MAX_SHIFT = 0.04f
+        private const val MAX_RESIZE = 0.35f
+        private const val CHANGE_SHIFT = 0.10f
+        private const val CHANGE_RESIZE = 0.4f
+        private const val SAME_TEXT = 0.5f
+        private const val SHARPER_FACTOR = 1.6f
+        private const val CHANGE_FRAMES = 2
+        private const val EMPTY_FRAMES_TO_REARM = 3
+
         /** True when the centres of [a] and [b] are at most [shift] apart, and their sizes differ by at most [resize]. */
         private fun near(a: NormalizedRect, b: NormalizedRect, shift: Float, resize: Float): Boolean {
             if (abs(a.centerX - b.centerX) > shift || abs(a.centerY - b.centerY) > shift) return false
