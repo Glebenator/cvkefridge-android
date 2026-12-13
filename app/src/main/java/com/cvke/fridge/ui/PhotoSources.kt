@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.MediaStore
-import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
@@ -16,10 +15,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -118,39 +113,27 @@ fun rememberPhotoSources(
 
     when (dialog) {
         CameraDialog.NONE -> Unit
-        CameraDialog.EXPLAIN -> AlertDialog(
-            onDismissRequest = { dialog = CameraDialog.NONE },
-            modifier = Modifier.testTag("photo_camera_explain"),
-            icon = { Icon(painterResource(R.drawable.ic_camera), contentDescription = null) },
-            title = { Text(stringResource(R.string.photo_camera_title)) },
-            text = { Text(stringResource(R.string.photo_camera_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        dialog = CameraDialog.NONE
-                        permission.launch(Manifest.permission.CAMERA)
-                    },
-                    Modifier.testTag("photo_camera_continue"),
-                ) { Text(stringResource(R.string.action_continue)) }
-            },
-            dismissButton = { TextButton(onClick = { dialog = CameraDialog.NONE }) { Text(stringResource(R.string.action_not_now)) } },
+        CameraDialog.EXPLAIN -> PermissionDialog(
+            tag = "photo_camera_explain",
+            icon = R.drawable.ic_camera,
+            title = R.string.photo_camera_title,
+            body = R.string.photo_camera_body,
+            confirmTag = "photo_camera_continue",
+            confirmLabel = R.string.action_continue,
+            dismissLabel = R.string.action_not_now,
+            onDismiss = { dialog = CameraDialog.NONE },
+            onConfirm = { permission.launch(Manifest.permission.CAMERA) },
         )
-        CameraDialog.BLOCKED -> AlertDialog(
-            onDismissRequest = { dialog = CameraDialog.NONE },
-            modifier = Modifier.testTag("photo_camera_blocked"),
-            icon = { Icon(painterResource(R.drawable.ic_camera_off), contentDescription = null) },
-            title = { Text(stringResource(R.string.camera_denied_title)) },
-            text = { Text(stringResource(R.string.photo_camera_blocked_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        dialog = CameraDialog.NONE
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                    },
-                    Modifier.testTag("photo_camera_settings"),
-                ) { Text(stringResource(R.string.camera_open_settings)) }
-            },
-            dismissButton = { TextButton(onClick = { dialog = CameraDialog.NONE }) { Text(stringResource(R.string.action_cancel)) } },
+        CameraDialog.BLOCKED -> PermissionDialog(
+            tag = "photo_camera_blocked",
+            icon = R.drawable.ic_camera_off,
+            title = R.string.camera_denied_title,
+            body = R.string.photo_camera_blocked_body,
+            confirmTag = "photo_camera_settings",
+            confirmLabel = R.string.camera_open_settings,
+            dismissLabel = R.string.action_cancel,
+            onDismiss = { dialog = CameraDialog.NONE },
+            onConfirm = { openAppSettings(context) },
         )
     }
 
@@ -207,8 +190,6 @@ fun ChangePhotoButton(sources: PhotoSources) {
 @Composable
 fun PhotoButton(@DrawableRes icon: Int, @StringRes label: Int, tag: String, onClick: () -> Unit) {
     TextButton(onClick, Modifier.testTag(tag), contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
-        Icon(painterResource(icon), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(stringResource(label))
+        ButtonLabel(icon, stringResource(label))
     }
 }

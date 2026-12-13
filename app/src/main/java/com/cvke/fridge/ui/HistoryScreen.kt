@@ -7,15 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,9 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,8 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -82,7 +72,6 @@ import com.cvke.fridge.history.HistoryPeriod
 import com.cvke.fridge.history.HistorySummary
 import com.cvke.fridge.history.OutcomeTotal
 import com.cvke.fridge.history.QuantityTotal
-import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.Size
 
 /**
@@ -112,9 +101,8 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val direction = LocalLayoutDirection.current
-    val edges = PaddingValues(start = insets.calculateStartPadding(direction), end = insets.calculateEndPadding(direction))
-    val side = PaddingValues(start = insets.calculateStartPadding(direction) + 16.dp, end = insets.calculateEndPadding(direction) + 16.dp)
+    val edges = insets.horizontalPadding()
+    val side = insets.horizontalPadding(16.dp)
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.ALL) }
     var period by rememberSaveable { mutableStateOf(HistoryPeriod.THIS_MONTH) }
     val ready = state as? FridgeUiState.Ready
@@ -129,7 +117,7 @@ fun HistoryScreen(
             ) {
                 when {
                     state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(onTryAgain, Modifier.padding(side)) }
-                    history == null -> item(key = "loading") { HistoryLoading(Modifier.padding(side)) }
+                    history == null -> item(key = "loading") { LoadingRow(Modifier.padding(side).padding(top = 32.dp).testTag("loading")) }
                     history.lines.isEmpty() -> item(key = "empty") {
                         Column(Modifier.padding(side)) {
                             if (ready?.content?.sample == true) SampleNote()
@@ -205,11 +193,8 @@ fun dayText(date: CalendarDate, name: DayName): String = when (name) {
 fun totalsText(totals: List<QuantityTotal>): String {
     val separator = stringResource(R.string.meta_separator)
     return totals.map { total ->
-        val text = if (total.unit == null) {
-            stringResource(R.string.history_total_no_unit, quantityText(total.quantity, null))
-        } else {
-            quantityText(total.quantity, total.unit)
-        }
+        val quantity = quantityText(total.quantity, total.unit)
+        val text = if (total.unit == null) stringResource(R.string.history_total_no_unit, quantity) else quantity
         text.replace(' ', NO_BREAK_SPACE)
     }.joinToString(" $separator ")
 }
@@ -228,18 +213,6 @@ fun Outcome.icon(): Int = when (this) {
 fun outcomeColor(outcome: Outcome): Color = when (outcome) {
     Outcome.USED -> MaterialTheme.colorScheme.primary
     Outcome.THROWN_AWAY -> MaterialTheme.colorScheme.tertiary
-}
-
-@Composable
-private fun HistoryLoading(modifier: Modifier = Modifier) {
-    Row(
-        modifier.padding(top = 32.dp).testTag("loading"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BrandSpinner()
-        Text(stringResource(R.string.loading), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-    }
 }
 
 /**
@@ -281,26 +254,16 @@ private fun SummaryCard(
                 )
                 return@Column
             }
-            BoxWithConstraints(Modifier.padding(end = 8.dp)) {
-                val sideBySide = maxWidth / LocalDensity.current.fontScale >= 264.dp
-                val used = @Composable { item: Modifier ->
+            ResponsivePair(
+                spacing = 16.dp,
+                modifier = Modifier.padding(end = 8.dp),
+                first = { item ->
                     OutcomeNumber(Outcome.USED, summary.used, R.plurals.history_batches_used, item.testTag("summary_used"))
-                }
-                val thrownAway = @Composable { item: Modifier ->
+                },
+                second = { item ->
                     OutcomeNumber(Outcome.THROWN_AWAY, summary.thrownAway, R.plurals.history_batches_thrown_away, item.testTag("summary_thrown_away"))
-                }
-                if (sideBySide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        used(Modifier.weight(1f))
-                        thrownAway(Modifier.weight(1f))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        used(Modifier.fillMaxWidth())
-                        thrownAway(Modifier.fillMaxWidth())
-                    }
-                }
-            }
+                },
+            )
             if (summary.mostThrownAway.isNotEmpty()) {
                 HorizontalDivider(Modifier.padding(end = 8.dp, top = 16.dp, bottom = 12.dp), color = scheme.outlineVariant)
                 Text(
@@ -413,20 +376,15 @@ private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Uni
 @Composable
 private fun FilterButtons(filter: HistoryFilter, onSelect: (HistoryFilter) -> Unit, modifier: Modifier = Modifier) {
     Surface(color = MaterialTheme.colorScheme.surface) {
-        SingleChoiceSegmentedButtonRow(
-            modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).height(IntrinsicSize.Min).testTag("history_filter"),
-        ) {
-            HistoryFilter.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == filter,
-                    onClick = { onSelect(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index, HistoryFilter.entries.size),
-                    // With large text, a label can have two lines. The three buttons then have the same height.
-                    modifier = Modifier.fillMaxHeight().testTag("history_filter_${option.name.lowercase()}"),
-                    label = { Text(stringResource(option.label()), textAlign = TextAlign.Center) },
-                )
-            }
-        }
+        SegmentedChoices(
+            options = HistoryFilter.entries,
+            selected = filter,
+            optionLabel = { stringResource(it.label()) },
+            optionTag = { option -> "history_filter_${option.name.lowercase()}" },
+            onSelect = onSelect,
+            tag = "history_filter",
+            modifier = modifier.padding(top = 12.dp, bottom = 4.dp),
+        )
     }
 }
 

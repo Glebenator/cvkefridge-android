@@ -2,6 +2,7 @@ package com.cvke.fridge.ui.theme
 
 import android.graphics.Bitmap
 import android.provider.Settings
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.LinearEasing
@@ -11,7 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.progressSemantics
@@ -27,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import kotlin.random.Random
@@ -220,23 +219,10 @@ fun BrandSpinner(modifier: Modifier = Modifier, size: Dp = 20.dp) {
     }
 }
 
-/**
- * A fade to [color] over the last 40 dp of a row that scrolls sideways, at each edge where the row continues. Put it
- * before `horizontalScroll` in the modifier chain.
- */
-fun Modifier.fadingEdges(state: ScrollState, color: Color, width: Dp = 40.dp): Modifier = drawWithContent {
-    drawContent()
-    val fade = width.toPx()
-    val clear = color.copy(alpha = 0f)
-    val rtl = layoutDirection == LayoutDirection.Rtl
-    fun edge(left: Boolean) {
-        val x = if (left) 0f else size.width - fade
-        drawRect(
-            Brush.horizontalGradient(if (left) listOf(color, clear) else listOf(clear, color), startX = x, endX = x + fade),
-            topLeft = Offset(x, 0f),
-            size = Size(fade, size.height),
-        )
+/** A decorative icon on a rounded square: the [container] colour with the icon in the [content] colour. */
+@Composable
+fun IconTile(@DrawableRes icon: Int, container: Color, content: Color, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    Box(modifier.size(size).background(container, RoundedCornerShape(size * 0.3f)), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, Modifier.size(size * 0.5f), tint = content)
     }
-    if (state.canScrollForward) edge(left = rtl)
-    if (state.canScrollBackward) edge(left = !rtl)
 }

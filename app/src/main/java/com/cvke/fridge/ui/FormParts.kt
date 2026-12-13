@@ -12,25 +12,25 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -67,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -83,25 +85,29 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
+import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.ExpiryInput
-import com.cvke.fridge.inventory.TypedQuantity
-import com.cvke.fridge.ui.theme.BrandSpinner
+import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.ui.theme.Size
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A screen above the tabs: a top app bar with the [title] and a button that goes back, the [content], and the
@@ -119,7 +125,6 @@ fun SubScreen(
     close: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
-    floatingActionButton: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
@@ -140,7 +145,6 @@ fun SubScreen(
         },
         bottomBar = bottomBar,
         snackbarHost = { snackbar?.let { NoticeHost(it) } },
-        floatingActionButton = floatingActionButton,
         contentWindowInsets = WindowInsets.safeDrawing,
         content = content,
     )
@@ -178,14 +182,7 @@ fun NotReady(state: FridgeUiState, onTryAgain: () -> Unit, padding: PaddingValue
         if (state is FridgeUiState.LoadFailed) {
             LoadFailed(onTryAgain)
         } else {
-            Row(
-                Modifier.padding(top = 32.dp).testTag("loading"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BrandSpinner()
-                Text(stringResource(R.string.loading), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-            }
+            LoadingRow(Modifier.padding(top = 32.dp).testTag("loading"))
         }
     }
 }
@@ -243,6 +240,124 @@ fun <T> SelectField(
     }
 }
 
+@Composable
+internal fun CategorySelectField(category: Category, onSelect: (Category) -> Unit) {
+    SelectField(
+        label = stringResource(R.string.field_category),
+        value = stringResource(category.label()),
+        options = Category.entries,
+        optionLabel = { stringResource(it.label()) },
+        optionTag = { "category_option_${it.key}" },
+        onSelect = onSelect,
+        tag = "field_category",
+    )
+}
+
+@Composable
+internal fun UnitSelectField(unit: MeasureUnit?, modifier: Modifier = Modifier, onSelect: (MeasureUnit?) -> Unit) {
+    SelectField(
+        label = stringResource(R.string.field_unit),
+        value = stringResource(unitName(unit)),
+        options = listOf<MeasureUnit?>(null) + MeasureUnit.entries,
+        optionLabel = { stringResource(unitName(it)) },
+        optionTag = { "unit_option_${it?.key ?: "none"}" },
+        onSelect = onSelect,
+        tag = "field_unit",
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun NoteField(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    tag: String = "field_note",
+    minLines: Int = 3,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier.fillMaxWidth().testTag(tag),
+        label = { Text(stringResource(R.string.field_note)) },
+        placeholder = { Text(stringResource(R.string.field_note_placeholder)) },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        minLines = minLines,
+    )
+}
+
+/** Apply the date accepted in the scanner to its form before consuming the result. */
+@Composable
+internal fun ScannedDateEffect(scanned: ScannedDate?, token: String, onRead: (String) -> Unit, onDate: (ScannedDate) -> Unit) {
+    LaunchedEffect(token, scanned) {
+        if (scanned != null) {
+            onDate(scanned)
+            onRead(token)
+        }
+    }
+}
+
+@Composable
+internal fun SavedEffect(formWrite: FormWrite, token: String, onFormWriteRead: (String) -> Unit, onSaved: () -> Unit) {
+    LaunchedEffect(token, formWrite) {
+        if (formWrite == FormWrite.Saved(token)) {
+            onFormWriteRead(token)
+            onSaved()
+        }
+    }
+}
+
+@Composable
+internal fun <T> RadioOptionList(
+    options: Iterable<T>,
+    selected: T,
+    optionLabel: @Composable (T) -> String,
+    optionTag: (T) -> String,
+    onSelect: (T) -> Unit,
+    labelColor: Color = Color.Unspecified,
+) {
+    Column(Modifier.selectableGroup()) {
+        options.forEach { option ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }
+                    .testTag(optionTag(option)),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = option == selected, onClick = null)
+                Text(optionLabel(option), color = labelColor, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun <T> SegmentedChoices(
+    options: List<T>,
+    selected: T,
+    optionLabel: @Composable (T) -> String,
+    optionTag: (T) -> String,
+    onSelect: (T) -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag(tag)) {
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                // Keep all buttons the same height when a label wraps at large font sizes.
+                modifier = Modifier.fillMaxHeight().testTag(optionTag(option)),
+                label = { Text(optionLabel(option), textAlign = TextAlign.Center) },
+            )
+        }
+    }
+}
+
 /** A field that shows a value and opens a dialog when the person selects it. It has the look of the text fields. */
 @Composable
 fun PickerField(
@@ -284,22 +399,19 @@ fun PickerField(
 fun QuantityField(
     value: String,
     onChange: (String) -> Unit,
-    error: TypedQuantity.Error?,
+    errorText: String?,
     modifier: Modifier = Modifier,
-    label: String = stringResource(R.string.field_quantity),
     unit: String? = null,
-    errorText: String? = error?.let { stringResource(it.message()) },
-    imeAction: ImeAction = ImeAction.Done,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         modifier = modifier.fillMaxWidth().semantics { if (errorText != null) error(errorText) }.testTag("field_quantity"),
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = { Text(stringResource(R.string.field_quantity), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         suffix = unit?.let { { Text(it) } },
         supportingText = errorText?.let { { Text(it, Modifier.testTag("error_quantity")) } },
         isError = errorText != null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         singleLine = true,
     )
 }
@@ -369,9 +481,7 @@ fun ExpiryField(
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onScanDate, Modifier.testTag("expiry_scan")) {
-                Icon(painterResource(R.drawable.ic_camera), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.action_scan_date))
+                ButtonLabel(R.drawable.ic_camera, stringResource(R.string.action_scan_date))
             }
             if (expiry != null) {
                 TextButton(onClick = { onChange(ExpiryInput.None) }, Modifier.testTag("expiry_none")) {
@@ -402,18 +512,14 @@ private fun DateTypeField(dateType: DateType?, onChange: (DateType?) -> Unit, mo
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge,
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("field_date_type")) {
-            options.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == dateType,
-                    onClick = { onChange(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                    // With large text, a label can have two lines. The three buttons then have the same height.
-                    modifier = Modifier.fillMaxHeight().testTag("date_type_${option?.key ?: "unknown"}"),
-                    label = { Text(stringResource(dateTypeLabel(option)), textAlign = TextAlign.Center) },
-                )
-            }
-        }
+        SegmentedChoices(
+            options = options,
+            selected = dateType,
+            optionLabel = { stringResource(dateTypeLabel(it)) },
+            optionTag = { option -> "date_type_${option?.key ?: "unknown"}" },
+            onSelect = onChange,
+            tag = "field_date_type",
+        )
     }
 }
 
@@ -508,50 +614,37 @@ private val firstDay = checkNotNull(CalendarDate.of(1970, 1, 1))
 /** The instant of the start of the date in UTC. The Material date picker uses this value for a date. */
 private fun utcMillis(date: CalendarDate): Long = firstDay.daysUntil(date) * 86_400_000L
 
-private val mediumDateFormatters = java.util.concurrent.ConcurrentHashMap<java.util.Locale, DateTimeFormatter>()
-private val fullDateFormatters = java.util.concurrent.ConcurrentHashMap<java.util.Locale, DateTimeFormatter>()
+private val dateFormatters = ConcurrentHashMap<Pair<Locale, FormatStyle>, DateTimeFormatter>()
 
 /** A date in the medium format of the locale, for example "18 Nov 2026". */
 @Composable
-fun dateText(date: CalendarDate): String {
+fun dateText(date: CalendarDate): String = dateText(date.toLocalDate())
+
+/** A date in the full format of the locale, with the day of the week. */
+@Composable
+fun longDateText(date: CalendarDate): String = dateText(date.toLocalDate(), FormatStyle.FULL)
+
+private fun CalendarDate.toLocalDate(): LocalDate = LocalDate.of(year, month, day)
+
+@Composable
+internal fun dateText(date: LocalDate, style: FormatStyle = FormatStyle.MEDIUM): String {
     val locale = LocalConfiguration.current.locales[0]
-    return remember(date, locale) {
-        val formatter = mediumDateFormatters.computeIfAbsent(locale) {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(it)
+    return remember(date, locale, style) {
+        val formatter = dateFormatters.computeIfAbsent(locale to style) { (language, format) ->
+            DateTimeFormatter.ofLocalizedDate(format).withLocale(language)
         }
-        formatter.format(LocalDate.of(date.year, date.month, date.day))
+        formatter.format(date)
     }
 }
 
-/** A date in the full format of the locale, with the day of the week, for example "Thursday, 12 November 2026". */
+/** Where the estimate comes from, or null when the food has no estimate for the storage kind. */
 @Composable
-fun longDateText(date: CalendarDate): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return remember(date, locale) {
-        val formatter = fullDateFormatters.computeIfAbsent(locale) {
-            DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(it)
-        }
-        formatter.format(LocalDate.of(date.year, date.month, date.day))
-    }
-}
-
-/** Where an estimate comes from: "Estimate for Milk (Fridge): 7 days". It is null when the food has no days for the kind. */
-@Composable
-fun estimateHint(food: Food?, kind: StorageKind?): String? {
-    val days = food?.days?.get(kind) ?: return null
+fun estimateHint(food: Food?, kind: StorageKind?, opened: Boolean = false): String? {
+    if (food == null || kind == null) return null
+    val days = (if (opened) food.openedDays else food.days)[kind] ?: return null
+    val label = if (opened) R.plurals.opened_estimate_hint else R.plurals.expiry_estimate_hint
     val name = food.subtitle?.let { stringResource(R.string.food_with_subtitle, food.name, it) } ?: food.name
-    return pluralStringResource(R.plurals.expiry_estimate_hint, days, name, stringResource(checkNotNull(kind).label()), days)
-}
-
-/**
- * Where the estimate after opening comes from: "Estimate for Orange juice (Fridge) after opening: 7 days." It is null
- * when the food has no opened days for the kind.
- */
-@Composable
-fun openedEstimateHint(food: Food?, kind: StorageKind?): String? {
-    val days = food?.openedDays?.get(kind) ?: return null
-    val name = food.subtitle?.let { stringResource(R.string.food_with_subtitle, food.name, it) } ?: food.name
-    return pluralStringResource(R.plurals.opened_estimate_hint, days, name, stringResource(checkNotNull(kind).label()), days)
+    return pluralStringResource(label, days, name, stringResource(kind.label()), days)
 }
 
 /** A write of a form failed: what failed and what to do, above the buttons. Screen readers hear it when it comes. */

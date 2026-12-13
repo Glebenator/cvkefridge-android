@@ -4,16 +4,11 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,11 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.cvke.fridge.R
 import com.cvke.fridge.reminder.NotificationAccess
@@ -116,46 +107,30 @@ fun NotificationAccessHost(
     }
 
     when (step) {
-        TurnOnStep.EXPLAIN -> AlertDialog(
-            onDismissRequest = { step = TurnOnStep.NONE },
-            modifier = Modifier.testTag("notifications_explain"),
-            icon = { Icon(painterResource(R.drawable.ic_bell), contentDescription = null) },
-            title = { Text(stringResource(R.string.notifications_ask_title)) },
-            text = { Text(stringResource(R.string.notifications_ask_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        step = TurnOnStep.NONE
-                        ask()
-                    },
-                    Modifier.testTag("notifications_continue"),
-                ) { Text(stringResource(R.string.action_continue)) }
-            },
-            dismissButton = { TextButton(onClick = { step = TurnOnStep.NONE }) { Text(stringResource(R.string.action_not_now)) } },
+        TurnOnStep.EXPLAIN -> PermissionDialog(
+            tag = "notifications_explain",
+            icon = R.drawable.ic_bell,
+            title = R.string.notifications_ask_title,
+            body = R.string.notifications_ask_body,
+            confirmTag = "notifications_continue",
+            confirmLabel = R.string.action_continue,
+            dismissLabel = R.string.action_not_now,
+            onDismiss = { step = TurnOnStep.NONE },
+            onConfirm = { ask() },
         )
-        TurnOnStep.OPEN_SETTINGS -> AlertDialog(
-            onDismissRequest = { step = TurnOnStep.NONE },
-            modifier = Modifier.testTag("notifications_off"),
-            icon = { Icon(painterResource(R.drawable.ic_bell_off), contentDescription = null) },
-            title = { Text(stringResource(R.string.notifications_off_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        if (access == NotificationAccess.CHANNEL_OFF) R.string.notifications_channel_off_body else R.string.notifications_blocked_body,
-                    ),
-                )
+        TurnOnStep.OPEN_SETTINGS -> PermissionDialog(
+            tag = "notifications_off",
+            icon = R.drawable.ic_bell_off,
+            title = R.string.notifications_off_title,
+            body = if (access == NotificationAccess.CHANNEL_OFF) R.string.notifications_channel_off_body else R.string.notifications_blocked_body,
+            confirmTag = "notifications_open_settings",
+            confirmLabel = R.string.camera_open_settings,
+            dismissLabel = R.string.action_cancel,
+            onDismiss = { step = TurnOnStep.NONE },
+            onConfirm = {
+                inSettings = true
+                openNotificationSettings(context, access)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        step = TurnOnStep.NONE
-                        inSettings = true
-                        openNotificationSettings(context, access)
-                    },
-                    Modifier.testTag("notifications_open_settings"),
-                ) { Text(stringResource(R.string.camera_open_settings)) }
-            },
-            dismissButton = { TextButton(onClick = { step = TurnOnStep.NONE }) { Text(stringResource(R.string.action_cancel)) } },
         )
         TurnOnStep.NONE -> Unit
     }
@@ -175,6 +150,6 @@ private fun openNotificationSettings(context: Context, access: NotificationAcces
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        openAppSettings(context)
     }
 }

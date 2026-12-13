@@ -330,7 +330,7 @@ private fun DateCapture(reading: Boolean, onCapture: () -> Unit) {
         ScannerProgress(stringResource(R.string.date_scan_reading), Modifier.heightIn(min = 48.dp).testTag("date_reading"))
     } else {
         Button(onCapture, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("date_capture")) {
-            ScannerButtonLabel(R.drawable.ic_camera, R.string.action_read_date)
+            ButtonLabel(R.drawable.ic_camera, stringResource(R.string.action_read_date))
         }
     }
 }
@@ -353,7 +353,7 @@ private fun ZoomButton(camera: ScanCamera<*>, zoomRatio: Float) {
 private fun DateScanIdle(onEnter: () -> Unit) {
     ScannerPrivacyNote(R.string.date_scan_privacy, "date_scan_privacy")
     OutlinedButton(onEnter, Modifier.testTag("date_enter")) {
-        ScannerButtonLabel(R.drawable.ic_calendar, R.string.action_enter_date)
+        ButtonLabel(R.drawable.ic_calendar, stringResource(R.string.action_enter_date))
     }
 }
 

@@ -37,7 +37,21 @@ import com.cvke.fridge.inventory.TakeCheck
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.inventory.TakeSource
 import com.cvke.fridge.inventory.leavesUnopenedRest
+import com.cvke.fridge.inventory.withoutDialog
 import java.text.DecimalFormatSymbols
+
+/** With one item left there is no quantity to choose. Otherwise keep the request until the dialog closes. */
+@Composable
+internal fun rememberTakeHandler(ready: FridgeUiState.Ready?, onPerform: (InventoryAction) -> Unit): (TakeRequest) -> Unit {
+    var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
+    if (ready != null) {
+        taking?.let { TakeDialog(it, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
+    }
+    return { request ->
+        val action = ready?.let { request.withoutDialog(it.inventory, it.foods) }
+        if (action != null) onPerform(action) else taking = request
+    }
+}
 
 /**
  * The dialog that records a quantity of a food as used or as thrown away. The field starts with all of the oldest
@@ -83,7 +97,6 @@ fun TakeDialog(
                 QuantityField(
                     value = text,
                     onChange = { text = it },
-                    error = (check as? TakeCheck.Problem)?.error?.takeIf { checked },
                     unit = source.unit?.let { stringResource(unitName(it)) },
                     errorText = when {
                         !checked -> null
@@ -128,7 +141,7 @@ fun TakeDialog(
 }
 
 /** Keeps the request of an open [TakeDialog] when Android stops the app in the background. */
-val TakeRequestSaver: Saver<TakeRequest?, Any> = listSaver(
+private val TakeRequestSaver: Saver<TakeRequest?, Any> = listSaver(
     save = { request -> if (request == null) emptyList() else listOf(request.productId, request.outcome.key) + request.batchIds },
     restore = { saved ->
         val outcome = saved.getOrNull(1)?.let(Outcome::fromKey)

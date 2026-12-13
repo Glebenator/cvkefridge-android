@@ -2,6 +2,7 @@ package com.cvke.fridge.ui
 
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.annotation.PluralsRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,21 +11,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -68,11 +66,11 @@ import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.history.DayName
 import com.cvke.fridge.history.HistoryContent
 import com.cvke.fridge.history.HistoryLine
+import com.cvke.fridge.history.OutcomeTotal
 import com.cvke.fridge.inventory.InventoryAction
-import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.LaterExpiry
+import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.TakeRequest
-import com.cvke.fridge.inventory.withoutDialog
 import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.IconTile
@@ -154,13 +152,7 @@ fun FoodDetailScreen(
     // The picker and the camera app give their result also after Android stopped the app while they were open.
     val sources = rememberPhotoSources(pickPhoto, takePhoto, newCapture, onPhotoPicked)
 
-    var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
-    taking?.let { request -> if (ready != null) TakeDialog(request, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
-    // With one item left, there is no quantity to choose, so the dialog does not open.
-    fun take(request: TakeRequest) {
-        val action = ready?.let { request.withoutDialog(it.inventory, it.foods) }
-        if (action != null) onPerform(action) else taking = request
-    }
+    val take = rememberTakeHandler(ready, onPerform)
 
     SubScreen(
         title = stringResource(R.string.food_title),
@@ -209,9 +201,7 @@ fun FoodDetailScreen(
                     item(key = "none") {
                         EmptyState(stringResource(R.string.food_no_batches), "no_batches") {
                             Button(onAddBatch, Modifier.padding(top = 16.dp).testTag("add_again")) {
-                                Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                Text(stringResource(R.string.action_add_again))
+                                ButtonLabel(R.drawable.ic_add, stringResource(R.string.action_add_again))
                             }
                         }
                     }
@@ -249,9 +239,7 @@ fun FoodDetailScreen(
                     }
                     item(key = "add") {
                         OutlinedButton(onAddBatch, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_batch")) {
-                            Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.food_add_batch))
+                            ButtonLabel(R.drawable.ic_add, stringResource(R.string.food_add_batch))
                         }
                     }
                 }
@@ -375,14 +363,10 @@ private fun ProductNames(detail: FoodDetail) {
 private fun TakeButtons(onUsed: () -> Unit, onThrownAway: () -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(onUsed, Modifier.testTag("food_used")) {
-            Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.action_used))
+            ButtonLabel(R.drawable.ic_check, stringResource(R.string.action_used))
         }
         OutlinedButton(onThrownAway, Modifier.testTag("food_thrown_away")) {
-            Icon(painterResource(R.drawable.ic_trash), contentDescription = null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.action_thrown_away))
+            ButtonLabel(R.drawable.ic_trash, stringResource(R.string.action_thrown_away))
         }
     }
 }
@@ -406,26 +390,19 @@ private fun FoodHistoryHeader(lines: List<HistoryLine>, modifier: Modifier = Mod
             color = scheme.onSurface,
             style = MaterialTheme.typography.titleMedium,
         )
-        if (used.batchCount > 0) {
-            Text(
-                pluralStringResource(R.plurals.food_history_used, used.batchCount, totalsText(used.quantities), used.batchCount),
-                color = scheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        if (thrownAway.batchCount > 0) {
-            Text(
-                pluralStringResource(
-                    R.plurals.food_history_thrown_away,
-                    thrownAway.batchCount,
-                    totalsText(thrownAway.quantities),
-                    thrownAway.batchCount,
-                ),
-                color = scheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        FoodHistoryTotal(used, R.plurals.food_history_used)
+        FoodHistoryTotal(thrownAway, R.plurals.food_history_thrown_away)
     }
+}
+
+@Composable
+private fun FoodHistoryTotal(total: OutcomeTotal, @PluralsRes label: Int) {
+    if (total.batchCount == 0) return
+    Text(
+        pluralStringResource(label, total.batchCount, totalsText(total.quantities), total.batchCount),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 /** One entry of the history of the food: the outcome in words with its icon, the quantity, and the day. */
@@ -462,22 +439,26 @@ private fun FoodHistoryLine(line: HistoryLine, today: CalendarDate?, modifier: M
 /** The menu of the top app bar. It has the delete of the food, which is for a mistake. */
 @Composable
 private fun FoodMenu(onDelete: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("food_menu")) {
-            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.more_actions))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.food_delete)) },
-                onClick = {
-                    open = false
-                    onDelete()
-                },
-                modifier = Modifier.testTag("menu_delete_food"),
-            )
-        }
+    OverflowMenu("food_menu", stringResource(R.string.more_actions)) { dismiss ->
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.food_delete)) },
+            onClick = {
+                dismiss()
+                onDelete()
+            },
+            modifier = Modifier.testTag("menu_delete_food"),
+        )
     }
+}
+
+@Composable
+private fun BatchDetailText(text: String, tag: String? = null) {
+    Text(
+        text,
+        if (tag == null) Modifier else Modifier.testTag(tag),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 /**
@@ -530,7 +511,6 @@ private fun BatchCard(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
     var pickingFrozenDate by rememberSaveable { mutableStateOf(false) }
     if (pickingFrozenDate) {
         DateDialog(
@@ -561,7 +541,7 @@ private fun BatchCard(
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (goodUntil != null) {
-                    Text(
+                    BatchDetailText(
                         // The good-until date is the expiry date, or a date from the opened date, the frozen date, or
                         // the thawed date (rule 5.2).
                         if (expiry != null && goodUntil.source == GoodUntilSource.of(expiry.source)) {
@@ -569,104 +549,61 @@ private fun BatchCard(
                         } else {
                             goodUntilDateLine(goodUntil)
                         },
-                        Modifier.testTag("batch_good_until_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
+                        "batch_good_until_${batch.id}",
                     )
                 }
                 batch.expiryBelowGoodUntil?.let { below ->
-                    Text(
-                        expiryDateLine(below),
-                        Modifier.testTag("batch_expiry_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    BatchDetailText(expiryDateLine(below), "batch_expiry_${batch.id}")
                 }
-                Text(
+                BatchDetailText(
                     "${batch.areaName} ${stringResource(R.string.meta_separator)} " +
                         stringResource(R.string.batch_date_added, dateText(batch.dateAdded)),
-                    color = scheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
                 )
                 batch.openedDate?.let { opened ->
-                    Text(
-                        stringResource(R.string.batch_opened_date, dateText(opened)),
-                        Modifier.testTag("batch_opened_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    BatchDetailText(stringResource(R.string.batch_opened_date, dateText(opened)), "batch_opened_${batch.id}")
                 }
                 if (batch.openedWithNoEstimate) {
-                    Text(
-                        stringResource(R.string.batch_opened_no_estimate),
-                        Modifier.testTag("batch_opened_no_estimate_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    BatchDetailText(stringResource(R.string.batch_opened_no_estimate), "batch_opened_no_estimate_${batch.id}")
                 }
                 batch.frozenDate?.let { frozen ->
-                    Text(
-                        stringResource(R.string.batch_frozen_date, dateText(frozen)),
-                        Modifier.testTag("batch_frozen_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    BatchDetailText(stringResource(R.string.batch_frozen_date, dateText(frozen)), "batch_frozen_${batch.id}")
                 }
                 batch.thawedDate?.let { thawed ->
-                    Text(
-                        stringResource(R.string.batch_thawed_date, dateText(thawed)),
-                        Modifier.testTag("batch_thawed_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    BatchDetailText(stringResource(R.string.batch_thawed_date, dateText(thawed)), "batch_thawed_${batch.id}")
                 }
                 if (batch.frozenWithDefaultDays) {
-                    Text(
-                        stringResource(R.string.batch_frozen_default_estimate),
-                        Modifier.testTag("batch_frozen_default_estimate_${batch.id}"),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    BatchDetailText(stringResource(R.string.batch_frozen_default_estimate), "batch_frozen_default_estimate_${batch.id}")
                 }
             }
-            Box {
-                IconButton(onClick = { open = true }, Modifier.testTag("batch_menu_${batch.id}")) {
-                    Icon(
-                        painterResource(R.drawable.ic_more),
-                        contentDescription = stringResource(R.string.batch_more_actions),
-                        tint = scheme.onSurfaceVariant,
-                    )
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit_batch)) },
-                        onClick = {
-                            open = false
-                            onEdit()
-                        },
-                        modifier = Modifier.testTag("menu_edit_batch"),
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
-                    )
-                    TakeMenuItems(
-                        onUsed = {
-                            open = false
-                            onTake(Outcome.USED)
-                        },
-                        onThrownAway = {
-                            open = false
-                            onTake(Outcome.THROWN_AWAY)
-                        },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.batch_delete)) },
-                        onClick = {
-                            open = false
-                            onDelete()
-                        },
-                        modifier = Modifier.testTag("menu_delete_batch"),
-                    )
-                }
+            OverflowMenu("batch_menu_${batch.id}", stringResource(R.string.batch_more_actions), tint = scheme.onSurfaceVariant) { dismiss ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.edit_batch)) },
+                    onClick = {
+                        dismiss()
+                        onEdit()
+                    },
+                    modifier = Modifier.testTag("menu_edit_batch"),
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                )
+                TakeMenuItems(
+                    onUsed = {
+                        dismiss()
+                        onTake(Outcome.USED)
+                    },
+                    onThrownAway = {
+                        dismiss()
+                        onTake(Outcome.THROWN_AWAY)
+                    },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.batch_delete)) },
+                    onClick = {
+                        dismiss()
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag("menu_delete_batch"),
+                )
             }
         }
         val below = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)

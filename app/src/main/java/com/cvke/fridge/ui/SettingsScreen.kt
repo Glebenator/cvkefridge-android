@@ -7,17 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -31,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +36,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,9 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,8 +63,6 @@ import com.cvke.fridge.settings.AppearanceSettings
 import com.cvke.fridge.ui.theme.Size
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /**
  * The settings, a tab of the navigation bar (ADR 0008 in the cvkefridge repository): the reminders, and on Android 12
@@ -118,11 +107,8 @@ fun SettingsScreen(
         if (leadDialog) {
             LeadDialog(settings.leadDays, onSelect = { onSetLeadDays(it); leadDialog = false }, onDismiss = { leadDialog = false })
         }
-        val direction = LocalLayoutDirection.current
         Box(
-            Modifier
-                .fillMaxSize()
-                .padding(start = insets.calculateStartPadding(direction), end = insets.calculateEndPadding(direction)),
+            Modifier.fillMaxSize().padding(insets.horizontalPadding()),
             contentAlignment = Alignment.TopCenter,
         ) {
             // The space at the bottom keeps the last setting clear of the add button.
@@ -140,14 +126,12 @@ fun SettingsScreen(
                     onTurnOn = { onSetRemindersOn(true) },
                     onNotAllowed = {},
                 ) { access, turnOn, fix ->
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.reminders_switch)) },
-                        supportingContent = { Text(stringResource(R.string.reminders_switch_body)) },
-                        trailingContent = { Switch(checked = settings.enabled, onCheckedChange = null) },
-                        modifier = Modifier
-                            .toggleable(settings.enabled, role = Role.Switch) { on -> if (on) turnOn() else onSetRemindersOn(false) }
-                            .testTag("reminders_switch"),
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    SwitchItem(
+                        title = stringResource(R.string.reminders_switch),
+                        body = stringResource(R.string.reminders_switch_body),
+                        checked = settings.enabled,
+                        onChange = { on -> if (on) turnOn() else onSetRemindersOn(false) },
+                        tag = "reminders_switch",
                     )
                     if (settings.enabled) {
                         if (access != NotificationAccess.ALLOWED) AccessProblem(access, fix, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -253,11 +237,10 @@ private fun NextReminder(settings: ReminderSettings, modifier: Modifier = Modifi
     val today = ReminderSchedule.dateOf(now, zone)
     val date = ReminderSchedule.restoredDate(settings.next, now, zone, settings.time, settings.last)
     val time = timeText(settings.time)
-    val locale = LocalConfiguration.current.locales[0]
     val text = when (date) {
         today -> stringResource(R.string.reminders_next_today, time)
         today.plusDays(1) -> stringResource(R.string.reminders_next_tomorrow, time)
-        else -> stringResource(R.string.reminders_next_date, DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date), time)
+        else -> stringResource(R.string.reminders_next_date, dateText(date), time)
     }
     Column(modifier.semantics(mergeDescendants = true) {}.testTag("reminders_next"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
@@ -302,31 +285,18 @@ private fun TimeDialog(minuteOfDay: Int, onConfirm: (Int) -> Unit, onDismiss: ()
 /** The lead times as a list with one selection. A tap selects a lead time and closes the dialog. */
 @Composable
 private fun LeadDialog(selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
-    var choice by rememberSaveable { mutableIntStateOf(selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("lead_dialog"),
         title = { Text(stringResource(R.string.reminders_lead)) },
         text = {
-            Column(Modifier.selectableGroup()) {
-                ReminderRules.leadDayChoices.forEach { days ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(selected = days == choice, role = Role.RadioButton) {
-                                choice = days
-                                onSelect(days)
-                            }
-                            .testTag("lead_$days"),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = days == choice, onClick = null)
-                        Text(leadText(days), style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
+            RadioOptionList(
+                options = ReminderRules.leadDayChoices,
+                selected = selected,
+                optionLabel = { leadText(it) },
+                optionTag = { days -> "lead_$days" },
+                onSelect = onSelect,
+            )
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },

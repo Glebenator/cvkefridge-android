@@ -99,38 +99,14 @@ fun EditProductScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 singleLine = true,
             )
-            SelectField(
-                label = stringResource(R.string.field_category),
-                value = stringResource(form.category.label()),
-                options = Category.entries,
-                optionLabel = { stringResource(it.label()) },
-                optionTag = { "category_option_${it.key}" },
-                onSelect = { form = form.copy(category = it) },
-                tag = "field_category",
-            )
-            SelectField(
-                label = stringResource(R.string.field_unit),
-                value = stringResource(unitName(form.unit)),
-                options = listOf<MeasureUnit?>(null) + MeasureUnit.entries,
-                optionLabel = { stringResource(unitName(it)) },
-                optionTag = { "unit_option_${it?.key ?: "none"}" },
-                onSelect = { form = form.copy(unit = it) },
-                tag = "field_unit",
-            )
+            CategorySelectField(form.category) { form = form.copy(category = it) }
+            UnitSelectField(form.unit) { form = form.copy(unit = it) }
             Text(
                 stringResource(R.string.edit_food_unit_note),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            OutlinedTextField(
-                value = form.note,
-                onValueChange = { form = form.copy(note = it) },
-                modifier = Modifier.fillMaxWidth().testTag("field_note"),
-                label = { Text(stringResource(R.string.field_note)) },
-                placeholder = { Text(stringResource(R.string.field_note_placeholder)) },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                minLines = 3,
-            )
+            NoteField(form.note, onChange = { form = form.copy(note = it) })
             if (failed != null) SaveFailedNote(failed.reason)
         }
     }
@@ -177,12 +153,7 @@ fun EditBatchScreen(
     val saving = formWrite == FormWrite.Saving(token)
     val failed = (formWrite as? FormWrite.Failed)?.takeIf { it.token == token }
     SavedEffect(formWrite, token, onFormWriteRead, onClose)
-    // The date that the person accepted on the date scanner is the printed date of the batch, as a typed date.
-    LaunchedEffect(scannedDates[token]) {
-        val scanned = scannedDates[token] ?: return@LaunchedEffect
-        form = form.withScannedDate(scanned)
-        onScannedDateRead(token)
-    }
+    ScannedDateEffect(scannedDates[token], token, onScannedDateRead) { form = form.withScannedDate(it) }
 
     if (pickingDateAdded) {
         DateDialog(
@@ -218,7 +189,7 @@ fun EditBatchScreen(
             QuantityField(
                 value = form.quantity,
                 onChange = { form = form.copy(quantity = it) },
-                error = form.quantityError()?.takeIf { form.checked },
+                errorText = form.quantityError()?.takeIf { form.checked }?.let { stringResource(it.message()) },
                 unit = product.unit?.let { stringResource(unitName(it)) },
             )
             StorageAreaField(
@@ -252,7 +223,7 @@ fun EditBatchScreen(
             )
             OpenedDateField(
                 openedDate = form.openedDate,
-                estimateHint = openedEstimateHint(food, area?.kind),
+                estimateHint = estimateHint(food, area?.kind, opened = true),
                 today = ready.today,
                 onChange = { form = form.copy(openedDate = it) },
             )
@@ -313,17 +284,6 @@ private fun FrozenDatesNote(frozenDate: CalendarDate?, thawedDate: CalendarDate?
         )
         TextButton(onClick = onRemove, Modifier.testTag("frozen_dates_remove")) {
             Text(stringResource(if (thawedDate != null) R.string.edit_thawed_remove else R.string.edit_frozen_remove))
-        }
-    }
-}
-
-/** Closes the form when its changes are in the change log. */
-@Composable
-private fun SavedEffect(formWrite: FormWrite, token: String, onFormWriteRead: (String) -> Unit, onClose: () -> Unit) {
-    LaunchedEffect(formWrite) {
-        if (formWrite == FormWrite.Saved(token)) {
-            onFormWriteRead(token)
-            onClose()
         }
     }
 }

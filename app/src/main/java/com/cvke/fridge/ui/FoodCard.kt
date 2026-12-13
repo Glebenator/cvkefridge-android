@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +23,8 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -194,32 +189,26 @@ private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Co
  */
 @Composable
 private fun CardMenu(row: FoodRow, onAction: (CardAction) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("food_menu_${row.key}")) {
-            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.food_more_actions, row.name))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            TakeMenuItems(
-                onUsed = {
-                    open = false
-                    onAction(CardAction.USE)
-                },
-                onThrownAway = {
-                    open = false
-                    onAction(CardAction.THROW_AWAY)
-                },
-            )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_delete)) },
-                onClick = {
-                    open = false
-                    onAction(CardAction.DELETE)
-                },
-                modifier = Modifier.testTag("menu_delete"),
-            )
-        }
+    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name)) { dismiss ->
+        TakeMenuItems(
+            onUsed = {
+                dismiss()
+                onAction(CardAction.USE)
+            },
+            onThrownAway = {
+                dismiss()
+                onAction(CardAction.THROW_AWAY)
+            },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.action_delete)) },
+            onClick = {
+                dismiss()
+                onAction(CardAction.DELETE)
+            },
+            modifier = Modifier.testTag("menu_delete"),
+        )
     }
 }
 

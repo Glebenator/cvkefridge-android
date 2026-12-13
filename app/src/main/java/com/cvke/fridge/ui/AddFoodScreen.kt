@@ -188,12 +188,7 @@ fun AddFoodScreen(
         photo = made.photo.path
         onFormPhotoRead(token)
     }
-    // The date that the person accepted on the date scanner is the printed date of the form, as a typed date.
-    LaunchedEffect(scannedDates[token]) {
-        val scanned = scannedDates[token] ?: return@LaunchedEffect
-        form = form.withScannedDate(scanned)
-        onScannedDateRead(token)
-    }
+    ScannedDateEffect(scannedDates[token], token, onScannedDateRead) { form = form.withScannedDate(it) }
     val sources = rememberPhotoSources(pickPhoto, takePhoto, newCapture) { onMakePhoto(token, it) }
     val nameFocus = remember { FocusRequester() }
     var nameFocused by remember { mutableStateOf(false) }
@@ -206,19 +201,16 @@ fun AddFoodScreen(
 
     val saving = formWrite == FormWrite.Saving(token)
     val failed = (formWrite as? FormWrite.Failed)?.takeIf { it.token == token }
-    LaunchedEffect(formWrite) {
-        if (formWrite == FormWrite.Saved(token)) {
-            onFormWriteRead(token)
-            when {
-                scan != null -> onSaved(another)
-                another -> {
-                    form = form.next()
-                    // The saved food got the photo.
-                    photo = null
-                    nameFocus.requestFocus()
-                }
-                else -> onSaved(false)
+    SavedEffect(formWrite, token, onFormWriteRead) {
+        when {
+            scan != null -> onSaved(another)
+            another -> {
+                form = form.next()
+                // The saved food got the photo.
+                photo = null
+                nameFocus.requestFocus()
             }
+            else -> onSaved(false)
         }
     }
     val existing = form.product(products)
@@ -248,14 +240,12 @@ fun AddFoodScreen(
         close = true,
         bottomBar = {
             FormButtons {
-                if (scan != null) {
-                    OutlinedButton(onClick = { save(addAnother = true) }, Modifier.testTag("save_scan_next"), enabled = !saving) {
-                        Text(stringResource(R.string.action_save_and_scan_next))
-                    }
-                } else {
-                    OutlinedButton(onClick = { save(addAnother = true) }, Modifier.testTag("save_another"), enabled = !saving) {
-                        Text(stringResource(R.string.action_save_and_add_another))
-                    }
+                OutlinedButton(
+                    onClick = { save(addAnother = true) },
+                    modifier = Modifier.testTag(if (scan != null) "save_scan_next" else "save_another"),
+                    enabled = !saving,
+                ) {
+                    Text(stringResource(if (scan != null) R.string.action_save_and_scan_next else R.string.action_save_and_add_another))
                 }
                 Button(onClick = { save(addAnother = false) }, Modifier.testTag("save"), enabled = !saving) {
                     Text(stringResource(R.string.action_save))
@@ -325,36 +315,19 @@ fun AddFoodScreen(
             }
 
             if (existing == null) {
-                SelectField(
-                    label = stringResource(R.string.field_category),
-                    value = stringResource(form.category.label()),
-                    options = Category.entries,
-                    optionLabel = { stringResource(it.label()) },
-                    optionTag = { "category_option_${it.key}" },
-                    onSelect = { form = form.copy(category = it, categoryChosen = true) },
-                    tag = "field_category",
-                )
+                CategorySelectField(form.category) { form = form.copy(category = it, categoryChosen = true) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuantityField(
                     value = form.quantity,
                     onChange = { form = form.copy(quantity = it) },
-                    error = form.quantityError()?.takeIf { form.checked },
+                    errorText = form.quantityError()?.takeIf { form.checked }?.let { stringResource(it.message()) },
                     modifier = Modifier.weight(1f),
                     // The unit of a product in the inventory is the unit of all its batches.
                     unit = existing?.unit?.let { stringResource(unitName(it)) },
                 )
                 if (existing == null) {
-                    SelectField(
-                        label = stringResource(R.string.field_unit),
-                        value = stringResource(unitName(form.unit)),
-                        options = listOf<MeasureUnit?>(null) + MeasureUnit.entries,
-                        optionLabel = { stringResource(unitName(it)) },
-                        optionTag = { "unit_option_${it?.key ?: "none"}" },
-                        onSelect = { form = form.copy(unit = it) },
-                        tag = "field_unit",
-                        modifier = Modifier.weight(1f),
-                    )
+                    UnitSelectField(form.unit, Modifier.weight(1f)) { form = form.copy(unit = it) }
                 }
             }
             StorageAreaField(
@@ -376,15 +349,7 @@ fun AddFoodScreen(
                 onDateTypeChange = { form = form.copy(dateType = it) },
                 printedNote = barcodeDateNote(scan, form.expiry),
             )
-            OutlinedTextField(
-                value = form.note,
-                onValueChange = { form = form.withNote(it) },
-                modifier = Modifier.fillMaxWidth().testTag("field_note"),
-                label = { Text(stringResource(R.string.field_note)) },
-                placeholder = { Text(stringResource(R.string.field_note_placeholder)) },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                minLines = 2,
-            )
+            NoteField(form.note, onChange = { form = form.withNote(it) }, minLines = 2)
             if (photoField) {
                 FormPhotoField(
                     photo = photo,

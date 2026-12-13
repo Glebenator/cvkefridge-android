@@ -108,7 +108,7 @@ private fun General(general: GeneralAdvice) {
 @Composable
 private fun KindLine(line: KindAdvice) {
     val name = stringResource(line.kind.label())
-    val details = listOfNotNull(line.time?.let { keepTimeText(it) }, line.openedTime?.let { openedTimeText(it) }, line.tip).joinToString(" ")
+    val details = listOfNotNull(line.time?.let { keepTimeText(it) }, line.openedTime?.let { keepTimeText(it, opened = true) }, line.tip).joinToString(" ")
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
@@ -121,27 +121,14 @@ private fun KindLine(line: KindAdvice) {
     )
 }
 
-/** "About 3 days." for a time that a food keeps. The time is an estimate, and the text says so. */
+/** The estimated time that a food keeps, before or after opening. */
 @Composable
-private fun keepTimeText(time: KeepTime): String = pluralStringResource(
+private fun keepTimeText(time: KeepTime, opened: Boolean = false): String = pluralStringResource(
     when (time.unit) {
-        KeepTime.Unit.DAYS -> R.plurals.keep_time_days
-        KeepTime.Unit.WEEKS -> R.plurals.keep_time_weeks
-        KeepTime.Unit.MONTHS -> R.plurals.keep_time_months
-        KeepTime.Unit.YEARS -> R.plurals.keep_time_years
-    },
-    time.count,
-    time.count,
-)
-
-/** "After opening: about 1 week." for the opened days of a food. The time is an estimate, and the text says so. */
-@Composable
-private fun openedTimeText(time: KeepTime): String = pluralStringResource(
-    when (time.unit) {
-        KeepTime.Unit.DAYS -> R.plurals.keep_time_opened_days
-        KeepTime.Unit.WEEKS -> R.plurals.keep_time_opened_weeks
-        KeepTime.Unit.MONTHS -> R.plurals.keep_time_opened_months
-        KeepTime.Unit.YEARS -> R.plurals.keep_time_opened_years
+        KeepTime.Unit.DAYS -> if (opened) R.plurals.keep_time_opened_days else R.plurals.keep_time_days
+        KeepTime.Unit.WEEKS -> if (opened) R.plurals.keep_time_opened_weeks else R.plurals.keep_time_weeks
+        KeepTime.Unit.MONTHS -> if (opened) R.plurals.keep_time_opened_months else R.plurals.keep_time_months
+        KeepTime.Unit.YEARS -> if (opened) R.plurals.keep_time_opened_years else R.plurals.keep_time_years
     },
     time.count,
     time.count,

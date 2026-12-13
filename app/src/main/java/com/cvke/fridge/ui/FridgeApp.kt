@@ -150,7 +150,7 @@ fun FridgeApp(
                     onMakePhoto = viewModel::makeFormPhoto,
                     onFormPhotoRead = viewModel::formPhotoRead,
                     onDiscardPhoto = viewModel::discardFormPhoto,
-                    onPerform = { action, token, photo -> viewModel.perform(action, token, photo) },
+                    onPerform = viewModel::perform,
                     onFormWriteRead = viewModel::formWriteRead,
                     recentHidden = recentHidden,
                     onHideRecent = viewModel::hideRecent,

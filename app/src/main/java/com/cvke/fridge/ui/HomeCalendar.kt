@@ -18,9 +18,6 @@ data class CalendarMonth(val year: Int, val month: Int) {
     /** The first day of this month. */
     fun firstDay(): CalendarDate = checkNotNull(CalendarDate.of(year, month, 1))
 
-    /** The number of days in this month. */
-    fun lengthOfMonth(): Int = LocalDate.of(year, month, 1).lengthOfMonth()
-
     companion object {
         fun of(date: CalendarDate): CalendarMonth = CalendarMonth(date.year, date.month)
     }
@@ -82,16 +79,7 @@ object HomeCalendar {
         val daysInMonth = first.lengthOfMonth()
         val totalCells = ((leadingDays + daysInMonth + 6) / 7) * 7
         val start = first.minusDays(leadingDays.toLong())
-        return List(totalCells) { index ->
-            val local = start.plusDays(index.toLong())
-            val date = checkNotNull(CalendarDate.of(local.year, local.monthValue, local.dayOfMonth))
-            CalendarDayCell(
-                date = date,
-                inMonth = local.year == month.year && local.monthValue == month.month,
-                isToday = date == today,
-                batches = scheduled[date].orEmpty(),
-            )
-        }
+        return cells(start, totalCells, today, scheduled, month)
     }
 
     /** The seven day cells of the week containing [anchor], aligned to [firstDayOfWeek]. */
@@ -104,25 +92,27 @@ object HomeCalendar {
         val localAnchor = LocalDate.of(anchor.year, anchor.month, anchor.day)
         val offset = Math.floorMod(localAnchor.dayOfWeek.value - firstDayOfWeek.value, 7)
         val start = localAnchor.minusDays(offset.toLong())
-        return List(7) { index ->
-            val local = start.plusDays(index.toLong())
-            val date = checkNotNull(CalendarDate.of(local.year, local.monthValue, local.dayOfMonth))
-            CalendarDayCell(
-                date = date,
-                inMonth = true,
-                isToday = date == today,
-                batches = scheduled[date].orEmpty(),
-            )
-        }
+        return cells(start, 7, today, scheduled)
+    }
+
+    private fun cells(
+        start: LocalDate,
+        count: Int,
+        today: CalendarDate,
+        scheduled: Map<CalendarDate, List<CalendarBatch>>,
+        month: CalendarMonth? = null,
+    ): List<CalendarDayCell> = List(count) { index ->
+        val local = start.plusDays(index.toLong())
+        val date = checkNotNull(CalendarDate.of(local.year, local.monthValue, local.dayOfMonth))
+        CalendarDayCell(
+            date = date,
+            inMonth = month == null || (local.year == month.year && local.monthValue == month.month),
+            isToday = date == today,
+            batches = scheduled[date].orEmpty(),
+        )
     }
 
     /** The earliest date strictly after [after] that has at least one scheduled batch, or null if none. */
-    fun nextScheduledDate(after: CalendarDate, scheduled: Map<CalendarDate, List<CalendarBatch>>): CalendarDate? {
-        var earliest: CalendarDate? = null
-        for ((date, batches) in scheduled) {
-            if (batches.isEmpty() || date <= after) continue
-            if (earliest == null || date < earliest) earliest = date
-        }
-        return earliest
-    }
+    fun nextScheduledDate(after: CalendarDate, scheduled: Map<CalendarDate, List<CalendarBatch>>): CalendarDate? =
+        scheduled.asSequence().filter { (date, batches) -> date > after && batches.isNotEmpty() }.minOfOrNull { it.key }
 }

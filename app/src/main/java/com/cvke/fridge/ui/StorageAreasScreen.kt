@@ -5,44 +5,32 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,7 +42,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -153,9 +140,7 @@ fun StorageAreasScreen(
                 }
                 item(key = "add") {
                     FilledTonalButton(onClick = { form = StorageAreaForm.of(null) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_area")) {
-                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.storage_area_add))
+                        ButtonLabel(R.drawable.ic_add, stringResource(R.string.storage_area_add))
                     }
                 }
             }
@@ -196,31 +181,25 @@ private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDe
 
 @Composable
 private fun AreaMenu(area: StorageArea, onEdit: () -> Unit, onDelete: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("area_menu_${area.id}")) {
-            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.food_more_actions, area.name))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_edit)) },
-                onClick = {
-                    open = false
-                    onEdit()
-                },
-                modifier = Modifier.testTag("menu_edit_area"),
-                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
-            )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_delete)) },
-                onClick = {
-                    open = false
-                    onDelete()
-                },
-                modifier = Modifier.testTag("menu_delete_area"),
-            )
-        }
+    OverflowMenu("area_menu_${area.id}", stringResource(R.string.food_more_actions, area.name)) { dismiss ->
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.action_edit)) },
+            onClick = {
+                dismiss()
+                onEdit()
+            },
+            modifier = Modifier.testTag("menu_edit_area"),
+            leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+        )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.action_delete)) },
+            onClick = {
+                dismiss()
+                onDelete()
+            },
+            modifier = Modifier.testTag("menu_delete_area"),
+        )
     }
 }
 
@@ -241,12 +220,7 @@ private fun StorageAreaDialog(
     val token = rememberSaveable { UUID.randomUUID().toString() }
     val saving = formWrite == FormWrite.Saving(token)
     val failed = (formWrite as? FormWrite.Failed)?.takeIf { it.token == token }
-    LaunchedEffect(formWrite) {
-        if (formWrite == FormWrite.Saved(token)) {
-            onFormWriteRead(token)
-            onDismiss()
-        }
-    }
+    SavedEffect(formWrite, token, onFormWriteRead, onDismiss)
     val nameError = form.nameError(areas)?.takeIf { form.checked }?.let {
         stringResource(
             when (it) {
@@ -279,22 +253,14 @@ private fun StorageAreaDialog(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(stringResource(R.string.storage_kind_help), style = MaterialTheme.typography.bodyMedium)
-                Column(Modifier.selectableGroup()) {
-                    StorageKind.entries.forEach { kind ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .selectable(selected = form.kind == kind, role = Role.RadioButton, onClick = { onChange(form.copy(kind = kind)) })
-                                .testTag("kind_${kind.key}"),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = form.kind == kind, onClick = null)
-                            Text(stringResource(kind.label()), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
+                RadioOptionList(
+                    options = StorageKind.entries,
+                    selected = form.kind,
+                    optionLabel = { stringResource(it.label()) },
+                    optionTag = { kind -> "kind_${kind.key}" },
+                    onSelect = { onChange(form.copy(kind = it)) },
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                )
                 if (failed != null) SaveFailedNote(failed.reason)
             }
         },

@@ -4,21 +4,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +33,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.inventory.cleanNote
@@ -72,15 +66,7 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                 modifier.fillMaxWidth().bringIntoViewRequester(editor),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("food_note_field"),
-                    label = { Text(stringResource(R.string.field_note)) },
-                    placeholder = { Text(stringResource(R.string.field_note_placeholder)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    minLines = 3,
-                )
+                NoteField(draft, onChange = { draft = it }, modifier = Modifier.focusRequester(focus), tag = "food_note_field")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClick = { editing = false }, Modifier.testTag("food_note_cancel")) {
                         Text(stringResource(R.string.action_cancel))
@@ -130,9 +116,7 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
             },
             modifier.testTag("food_add_note"),
         ) {
-            Icon(painterResource(R.drawable.ic_pencil_plus), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.food_add_note))
+            ButtonLabel(R.drawable.ic_pencil_plus, stringResource(R.string.food_add_note))
         }
     }
 }

@@ -1,12 +1,9 @@
 package com.cvke.fridge.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
-import android.net.Uri
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +23,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,7 +42,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -586,12 +581,7 @@ private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: Scan
             }
         }
         CameraAccess.BLOCKED -> Message(R.drawable.ic_camera_off, stringResource(R.string.camera_denied_title), stringResource(R.string.camera_blocked_body), "camera_blocked") {
-            Button(
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                },
-                Modifier.testTag("camera_settings"),
-            ) { Text(stringResource(R.string.camera_open_settings)) }
+            Button(onClick = { openAppSettings(context) }, Modifier.testTag("camera_settings")) { Text(stringResource(R.string.camera_open_settings)) }
         }
         CameraAccess.NONE -> Message(R.drawable.ic_camera_off, stringResource(R.string.camera_none_title), stringResource(texts.noneBody), "camera_none")
         CameraAccess.GRANTED -> Unit
@@ -621,13 +611,6 @@ private fun Message(@DrawableRes icon: Int, title: String, body: String, tag: St
 }
 
 @Composable
-internal fun ScannerButtonLabel(@DrawableRes icon: Int, @StringRes label: Int) {
-    Icon(painterResource(icon), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
-    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-    Text(stringResource(label))
-}
-
-@Composable
 internal fun ScannerPrivacyNote(@StringRes text: Int, tag: String) {
     val scheme = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -646,10 +629,10 @@ private fun Idle(onTypeBarcode: () -> Unit, onAddByHand: () -> Unit) {
     ScannerPrivacyNote(R.string.scan_privacy, "scan_privacy")
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onTypeBarcode, Modifier.testTag("type_barcode")) {
-            ScannerButtonLabel(R.drawable.ic_keyboard, R.string.action_type_barcode)
+            ButtonLabel(R.drawable.ic_keyboard, stringResource(R.string.action_type_barcode))
         }
         OutlinedButton(onAddByHand, Modifier.testTag("scan_add_by_hand")) {
-            ScannerButtonLabel(R.drawable.ic_pencil_plus, R.string.action_add_by_hand)
+            ButtonLabel(R.drawable.ic_pencil_plus, stringResource(R.string.action_add_by_hand))
         }
     }
 }

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -54,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -78,7 +75,6 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.TakeRequest
-import com.cvke.fridge.inventory.withoutDialog
 import com.cvke.fridge.ui.theme.Size
 
 /**
@@ -109,33 +105,24 @@ fun MyFridgeScreen(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val direction = LocalLayoutDirection.current
-    val startInset = insets.calculateStartPadding(direction)
-    val endInset = insets.calculateEndPadding(direction)
-    val side = PaddingValues(start = startInset + 16.dp, end = endInset + 16.dp)
+    val side = insets.horizontalPadding(16.dp)
     var sortKey by rememberSaveable { mutableStateOf(SortKey.EXPIRY) }
     var ascending by rememberSaveable { mutableStateOf(SortKey.EXPIRY.ascendingFirst) }
 
-    val content = (state as? FridgeUiState.Ready)?.content
+    val ready = state as? FridgeUiState.Ready
+    val content = ready?.content
     val view = remember(content, filter) { content?.filtered(filter) }
     val rows = remember(view, sortKey, ascending) { view?.let { InventoryContent.sort(it.rows, sortKey, ascending) }.orEmpty() }
 
     // The dialog for a quantity that is used or thrown away. A swipe needs no dialog: it takes all of the oldest batch.
-    var taking by rememberSaveable(stateSaver = TakeRequestSaver) { mutableStateOf(null) }
-    val ready = state as? FridgeUiState.Ready
-    taking?.let { request -> if (ready != null) TakeDialog(request, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
+    val take = rememberTakeHandler(ready, onPerform)
     fun act(row: FoodRow, action: CardAction) {
         val outcome = action.outcome()
         when {
             outcome == null -> onPerform(InventoryAction.DeleteBatches(row.productId, row.batchIds))
             action == CardAction.USE_OLDEST || action == CardAction.THROW_AWAY_OLDEST ->
                 onPerform(InventoryAction.Take(row.productId, row.batchIds, row.firstQuantity, outcome))
-            else -> {
-                // With one item left, there is no quantity to choose.
-                val request = TakeRequest(row.productId, row.batchIds, outcome)
-                val take = ready?.let { request.withoutDialog(it.inventory, it.foods) }
-                if (take != null) onPerform(take) else taking = request
-            }
+            else -> take(TakeRequest(row.productId, row.batchIds, outcome))
         }
     }
 
@@ -164,7 +151,7 @@ fun MyFridgeScreen(
             content?.areas.orEmpty(),
             view?.areaId,
             onSelect = { onFilterChange(filter.copy(areaId = it)) },
-            Modifier.padding(start = startInset, end = endInset),
+            Modifier.padding(insets.horizontalPadding()),
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
@@ -450,21 +437,15 @@ private fun SortActions(sortKey: SortKey, ascending: Boolean, onChange: (SortKey
 /** The menu of the top app bar. It opens the screen of the storage areas. */
 @Composable
 private fun MoreMenu(onManageAreas: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("my_fridge_menu")) {
-            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.more_actions))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.storage_areas)) },
-                onClick = {
-                    open = false
-                    onManageAreas()
-                },
-                modifier = Modifier.testTag("menu_storage_areas"),
-            )
-        }
+    OverflowMenu("my_fridge_menu", stringResource(R.string.more_actions)) { dismiss ->
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.storage_areas)) },
+            onClick = {
+                dismiss()
+                onManageAreas()
+            },
+            modifier = Modifier.testTag("menu_storage_areas"),
+        )
     }
 }
 

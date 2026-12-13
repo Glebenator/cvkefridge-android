@@ -12,6 +12,20 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.UseFirst
 
+/** The data for one Home agenda card. Only the calendar agenda shows the storage area. */
+internal interface AgendaBatch {
+    val id: String
+    val productId: String
+    val name: String
+    val category: Category
+    val quantity: Long
+    val unit: MeasureUnit?
+    val goodUntil: GoodUntil
+    val daysLeft: Int
+    val freshness: Freshness
+    val areaName: String? get() = null
+}
+
 /**
  * One expired or expiring batch on Home.
  *
@@ -19,16 +33,16 @@ import com.cvke.fridge.core.UseFirst
  * @property goodUntil The good-until date of the batch and its source (rule 5.2 of the shared specification).
  */
 data class AttentionBatch(
-    val id: String,
-    val productId: String,
-    val name: String,
-    val category: Category,
-    val quantity: Long,
-    val unit: MeasureUnit?,
-    val goodUntil: GoodUntil,
-    val daysLeft: Int,
-    val freshness: Freshness,
-)
+    override val id: String,
+    override val productId: String,
+    override val name: String,
+    override val category: Category,
+    override val quantity: Long,
+    override val unit: MeasureUnit?,
+    override val goodUntil: GoodUntil,
+    override val daysLeft: Int,
+    override val freshness: Freshness,
+) : AgendaBatch
 
 /**
  * One active batch placed on a day of the Home expiry calendar.
@@ -38,17 +52,17 @@ data class AttentionBatch(
  * @property goodUntil The good-until date of the batch and its source (rule 5.2 of the shared specification).
  */
 data class CalendarBatch(
-    val id: String,
-    val productId: String,
-    val name: String,
-    val category: Category,
-    val quantity: Long,
-    val unit: MeasureUnit?,
-    val areaName: String,
-    val goodUntil: GoodUntil,
-    val daysLeft: Int,
-    val freshness: Freshness,
-)
+    override val id: String,
+    override val productId: String,
+    override val name: String,
+    override val category: Category,
+    override val quantity: Long,
+    override val unit: MeasureUnit?,
+    override val areaName: String,
+    override val goodUntil: GoodUntil,
+    override val daysLeft: Int,
+    override val freshness: Freshness,
+) : AgendaBatch
 
 /** A storage area, with the number of foods in it. The number is 0 for a storage area with no food. */
 data class AreaSummary(val id: String, val name: String, val foodCount: Int)
