@@ -195,17 +195,4 @@ class HistoryContentTest {
         // A period with no entry is empty also when the history has entries.
         assertTrue(HistoryContent.summary(content.lines, HistoryPeriod.THIS_MONTH, date("2027-03-01")).isEmpty)
     }
-
-    @Test
-    fun incrementalAppendEntriesMatchesFullHistory() {
-        val base = inventory(*log)
-        val baseHistory = HistoryContent.of(base, today)
-        val added = listOf(Change("c99", 99L, "test", used("s2", 10_000, "2026-11-12")))
-        val next = Inventory.replay(changes(log) + added)
-        val incremental = checkNotNull(baseHistory.appendEntries(next.history.subList(base.history.size, next.history.size), next, today))
-        val full = HistoryContent.of(next, today)
-        assertEquals(full, incremental)
-        HistoryFilter.entries.forEach { assertEquals(full.items(it), incremental.items(it)) }
-        HistoryPeriod.entries.forEach { assertEquals(full.summary(it), incremental.summary(it)) }
-    }
 }

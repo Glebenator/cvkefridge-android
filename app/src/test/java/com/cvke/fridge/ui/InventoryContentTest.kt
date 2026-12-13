@@ -80,6 +80,23 @@ class InventoryContentTest {
     }
 
     @Test
+    fun calendarShowsDatedBatchesByNameThenIdEvenAfterTheAttentionWindow() {
+        val content = content(
+            product("milk", "Milk"),
+            product("apple", "apple"),
+            batch("b1", "milk", "fridge", "2026-11-01", "2026-11-20"),
+            batch("b2", "apple", "freezer", "2026-11-05", "2026-11-20"),
+            batch("b3", "apple", "fridge", "2026-11-02", "2026-11-20"),
+            batch("b4", "milk", "fridge", "2026-11-01", null),
+        )
+        assertTrue(content.attention.isEmpty())
+        assertEquals(setOf(date("2026-11-20")), content.scheduled.keys)
+        val day = content.scheduled.getValue(date("2026-11-20"))
+        assertEquals(listOf("b2", "b3", "b1"), day.map { it.id })
+        assertEquals(listOf("Freezer", "Fridge", "Fridge"), day.map { it.areaName })
+    }
+
+    @Test
     fun foodsHaveOneRowForEachProductInEachStorageArea() {
         assertEquals(
             listOf("eggs/fridge", "ham/fridge", "milk/fridge", "milk/freezer", "jam/pantry", "rice/pantry", "tea/pantry"),
@@ -286,32 +303,5 @@ class InventoryContentTest {
         assertEquals(listOf("milk/fridge", "ham/fridge"), keys(SortKey.DATE_ADDED, false).take(2))
         assertEquals("rice/pantry", keys(SortKey.DATE_ADDED, true).first())
         assertEquals(listOf("milk/fridge", "milk/freezer"), keys(SortKey.CATEGORY, true).take(2))
-    }
-
-    @Test
-    fun incrementalProductUpdateMatchesFullContent() {
-        val baseChanges = listOf(
-            ChangeBody.StorageAreaSaved("pantry", "Pantry", StorageKind.PANTRY),
-            product("milk", "Milk", Category.DAIRY),
-            product("eggs", "Eggs"),
-            batch("b1", "milk", "fridge", "2026-11-05", "2026-11-12", quantity = 1_000),
-            batch("b2", "eggs", "fridge", "2026-11-01", "2026-11-10", quantity = 2_000),
-        ).mapIndexed { index, body -> Change("c$index", index.toLong(), "test", body) }
-        val emptyFoods = FoodTable(emptyList())
-        val changes = baseChanges.toMutableList()
-        var current = InventoryContent.of(Inventory.replay(changes), today, emptyFoods)
-
-        val steps = listOf(
-            "milk" to listOf(Change("c10", 10L, "test", batch("b3", "milk", "pantry", "2026-11-11", "2026-11-11", quantity = 500))),
-            "milk" to listOf(Change("c11", 11L, "test", ChangeBody.BatchUsed("b1", 1_000, today))),
-            "eggs" to listOf(Change("c12", 12L, "test", ChangeBody.BatchUsed("b2", 2_000, today))),
-            "milk" to listOf(Change("c13", 13L, "test", product("milk", "Whole Milk", Category.BEVERAGE))),
-        )
-        for ((productId, added) in steps) {
-            changes += added
-            val inv = Inventory.replay(changes)
-            current = InventoryContent.updateProduct(current, productId, inv, today, emptyFoods, sample = false)
-            assertEquals(InventoryContent.of(inv, today, emptyFoods, sample = false), current)
-        }
     }
 }

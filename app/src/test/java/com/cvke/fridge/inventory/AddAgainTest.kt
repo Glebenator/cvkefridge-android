@@ -143,14 +143,4 @@ class AddAgainTest {
         assertEquals(Triple("Milk", "freezer", "1"), Triple(form.name, form.storageAreaId, form.quantity))
         assertEquals(ExpiryInput.Suggested, form.expiry)
     }
-
-    @Test
-    fun incrementalUpdateRecentMatchesFullRecent() {
-        val baseRecent = AddAgain.recent(inventoryLog, inventory)
-        val added = listOf(
-            Change("c100", 100L, "test", batch("j2", "jam", 1_000, "fridge", "2026-11-12")),
-        )
-        val nextInventory = Inventory.replay(inventoryLog + added)
-        assertEquals(AddAgain.recent(inventoryLog + added, nextInventory), AddAgain.updateRecent(baseRecent, added, nextInventory))
-    }
 }

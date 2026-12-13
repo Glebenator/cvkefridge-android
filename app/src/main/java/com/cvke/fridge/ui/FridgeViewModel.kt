@@ -262,53 +262,7 @@ class FridgeViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** What the last read or write gave. One read or write runs at a time. */
-    private class Loaded(
-        val changes: ArrayList<Change>,
-        val changeIds: HashSet<String>,
-        var maxAt: Long?,
-        var hasSample: Boolean,
-        var lastAdded: Change?,
-        var inventory: Inventory,
-        var foods: FoodTable,
-        val origin: String,
-        var ready: FridgeUiState.Ready?,
-    ) {
-        fun recordAppended(added: List<Change>, nextInventory: Inventory, nextReady: FridgeUiState.Ready) {
-            for (i in added.indices) {
-                val c = added[i]
-                changes.add(c)
-                changeIds.add(c.id)
-                if (maxAt == null || c.at > maxAt!!) maxAt = c.at
-                if (c.origin == SAMPLE_ORIGIN) hasSample = true
-                if (c.origin == origin && c.body is ChangeBody.BatchAdded) {
-                    val prev = lastAdded
-                    if (prev == null || c.at > prev.at || (c.at == prev.at && c.id > prev.id)) lastAdded = c
-                }
-            }
-            inventory = nextInventory
-            ready = nextReady
-        }
-    }
-
-    private fun buildLoaded(changes: List<Change>, inventory: Inventory, foods: FoodTable, origin: String): Loaded {
-        val list = ArrayList<Change>(changes)
-        val ids = HashSet<String>(list.size * 4 / 3 + 16)
-        var maxAt: Long? = null
-        var hasSample = false
-        var lastAdded: Change? = null
-        for (i in list.indices) {
-            val c = list[i]
-            ids.add(c.id)
-            if (maxAt == null || c.at > maxAt) maxAt = c.at
-            if (c.origin == SAMPLE_ORIGIN) hasSample = true
-            if (c.origin == origin && c.body is ChangeBody.BatchAdded) {
-                if (lastAdded == null || c.at > lastAdded.at || (c.at == lastAdded.at && c.id > lastAdded.id)) {
-                    lastAdded = c
-                }
-            }
-        }
-        return Loaded(list, ids, maxAt, hasSample, lastAdded, inventory, foods, origin, ready = null)
-    }
+    private class Loaded(val changes: List<Change>, val inventory: Inventory, val foods: FoodTable, val origin: String)
 
     private val mutex = Mutex()
     private var loaded: Loaded? = null
@@ -322,7 +276,6 @@ class FridgeViewModel(
     /** The table for the storage hint, after the first lookup that found a product. */
     private var storageHints: StorageHints? = null
     private var noticeCount = 0L
-    private var historyWarmJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -351,43 +304,25 @@ class FridgeViewModel(
         if (_state.value is FridgeUiState.LoadFailed) _state.value = FridgeUiState.Loading
         viewModelScope.launch {
             mutex.withLock {
-                _state.value = try {
+                try {
                     val origin = phoneId.get()
                     val changes = changeLog.read()
+                    val inventory = withContext(work) { Inventory.replay(changes) }
                     val known = foods
-                    val hadTips = tips != null
-                    val (current, firstReady) = withContext(work) {
-                        val inventory = Inventory.replay(changes)
-                        val loadedState = buildLoaded(changes, inventory, known ?: FoodTable(emptyList()), origin)
-                        val readyState = buildReady(loadedState)
-                        loadedState.ready = readyState
-                        loadedState to readyState
+                    if (known == null || tips == null) {
+                        // Show the inventory while the tables of foods and tips load.
+                        show(Loaded(changes, inventory, known ?: FoodTable(emptyList()), origin))
                     }
-                    loaded = current
-                    if (known == null || !hadTips) {
-                        // The inventory does not wait for the table of foods. The screens show it first, with an empty
-                        // table, and get the table when it is read.
-                        _state.value = firstReady
-                    }
-                    warmHistoryAsync(firstReady.history)
                     val table = known ?: readFoods().also { foods = it }
-                    if (tips == null) tips = readTips()
-                    inventoryChanged(current.inventory)
+                    if (tips == null) tips = readOptional(readBeforeDateTips, NO_TIPS)
+                    inventoryChanged(inventory)
                     // No message with "Undo" can bring back a product of an earlier log.
-                    cleanPhotos(current.inventory)
-                    if (known == null || !hadTips) {
-                        current.foods = table
-                        ready(current).also {
-                            current.ready = it
-                            warmHistoryAsync(it.history)
-                        }
-                    } else {
-                        firstReady
-                    }
+                    cleanPhotos(inventory)
+                    show(Loaded(changes, inventory, table, origin))
                 } catch (_: IOException) {
-                    FridgeUiState.LoadFailed
+                    _state.value = FridgeUiState.LoadFailed
                 } catch (_: IllegalArgumentException) {
-                    FridgeUiState.LoadFailed
+                    _state.value = FridgeUiState.LoadFailed
                 }
             }
         }
@@ -397,16 +332,7 @@ class FridgeViewModel(
     fun refreshToday() {
         val shown = _state.value as? FridgeUiState.Ready ?: return
         if (shown.today == today()) return
-        viewModelScope.launch {
-            mutex.withLock {
-                loaded?.let { current ->
-                    val next = ready(current)
-                    current.ready = next
-                    _state.value = next
-                    warmHistoryAsync(next.history)
-                }
-            }
-        }
+        viewModelScope.launch { mutex.withLock { loaded?.let { _state.value = buildReady(it) } } }
     }
 
     /**
@@ -468,20 +394,10 @@ class FridgeViewModel(
     fun setPhoto(productId: String, uri: Uri) {
         _photoImports.update { it + productId }
         viewModelScope.launch {
-            val failed = try {
+            val photo = importPhoto(uri, productId) {
                 photoStore.save(productId) { out -> photoEncoder.encode(uri, out) }
-                false
-            } catch (_: IOException) {
-                true
-            } catch (_: SecurityException) {
-                true
-            } catch (_: IllegalArgumentException) {
-                true
-            } finally {
-                _photoImports.update { it - productId }
-                discardCapture(uri)
             }
-            if (failed) _notice.value = Notice(++noticeCount, NoticeMessage.PhotoFailed)
+            if (photo == null) _notice.value = Notice(++noticeCount, NoticeMessage.PhotoFailed)
         }
     }
 
@@ -493,20 +409,23 @@ class FridgeViewModel(
     fun makeFormPhoto(token: String, uri: Uri) {
         _formPhotos.update { it + (token to FormPhoto.Making) }
         viewModelScope.launch {
-            val photo = try {
-                photoStore.prepare { out -> photoEncoder.encode(uri, out) }
-            } catch (_: IOException) {
-                null
-            } catch (_: SecurityException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
-            } finally {
-                discardCapture(uri)
-            }
+            val photo = importPhoto(uri) { photoStore.prepare { out -> photoEncoder.encode(uri, out) } }
             _formPhotos.update { if (photo == null) it - token else it + (token to FormPhoto.Ready(photo)) }
             if (photo == null) _notice.value = Notice(++noticeCount, NoticeMessage.PhotoFailed)
         }
+    }
+
+    private suspend fun <T : Any> importPhoto(uri: Uri, productId: String? = null, save: suspend () -> T): T? = try {
+        save()
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } finally {
+        if (productId != null) _photoImports.update { it - productId }
+        discardCapture(uri)
     }
 
     /** The form with the [token] took its photo. */
@@ -602,7 +521,8 @@ class FridgeViewModel(
                     is LookupResult.Found -> {
                         // The table of foods of the newest state, for the expiry estimate.
                         val foods = (_state.value as? FridgeUiState.Ready)?.foods ?: FoodTable(emptyList())
-                        val hints = storageHints ?: readHints().also { storageHints = it }
+                        val hints = storageHints ?: readOptional(readStorageHints, StorageHints(emptyList(), emptyMap()))
+                            .also { storageHints = it }
                         val scanned = withContext(work) { ScannedFoods.found(barcode, result.product, foods, hints) }
                         LookupState.Done(++lookupCount, scanned.withDate(code), null)
                     }
@@ -620,28 +540,13 @@ class FridgeViewModel(
     /** The form with the [token] put the scanned date in its expiry date. */
     fun scannedDateRead(token: String) = _scannedDates.update { it - token }
 
-    /**
-     * The table of the before-date tips. A tip is not necessary for the screen of a food: when the table cannot be
-     * read, the screens show no tip.
-     */
-    private suspend fun readTips(): BeforeDateTips = try {
-        readBeforeDateTips()
+    /** The screens work without before-date tips or storage hints if their tables cannot be read. */
+    private suspend fun <T> readOptional(read: suspend () -> T, fallback: T): T = try {
+        read()
     } catch (_: IOException) {
-        NO_TIPS
+        fallback
     } catch (_: IllegalArgumentException) {
-        NO_TIPS
-    }
-
-    /**
-     * The table for the storage hint. The storage hint is not necessary for the add form: when the table cannot be
-     * read, the scan has no storage hint.
-     */
-    private suspend fun readHints(): StorageHints = try {
-        readStorageHints()
-    } catch (_: IOException) {
-        StorageHints(emptyList(), emptyMap())
-    } catch (_: IllegalArgumentException) {
-        StorageHints(emptyList(), emptyMap())
+        fallback
     }
 
     /** Stops the lookup that runs, and forgets its result. */
@@ -738,11 +643,13 @@ class FridgeViewModel(
             Planned.FreezeRefused -> return WriteResult.FreezeRefused
             is Planned.Changes -> plan
         }
-        val added = NewChanges.stampAfter(planned.bodies, current.maxAt, now(), current.origin, newId)
-
-        // The replay runs before the write. A change that the core rejects does not go into the change log.
-        val inventory = withContext(work) { Inventory.replay(current.changes + added) }
-        NewChanges.rejection(current.inventory, inventory)?.let { return WriteResult.Refused(it) }
+        // Replay before writing so that a rejected change never enters the log.
+        val (added, next) = withContext(work) {
+            val added = NewChanges.stamp(planned.bodies, current.changes, now(), current.origin, newId)
+            val changes = current.changes + added
+            added to Loaded(changes, Inventory.replay(changes), current.foods, current.origin)
+        }
+        NewChanges.rejection(current.inventory, next.inventory)?.let { return WriteResult.Refused(it) }
         try {
             changeLog.append(added)
         } catch (_: IOException) {
@@ -750,154 +657,40 @@ class FridgeViewModel(
         } catch (_: IllegalArgumentException) {
             return WriteResult.Failed
         }
-
-        val previousInventory = current.inventory
-        val previousReady = current.ready
-        val nextReady = withContext(work) {
-            val nextDate = today()
-            val sample = current.hasSample || added.any { it.origin == SAMPLE_ORIGIN }
-            var lastAdded = current.lastAdded
-            for (i in added.indices) {
-                val c = added[i]
-                if (c.origin == current.origin && c.body is ChangeBody.BatchAdded) {
-                    if (lastAdded == null || c.at > lastAdded.at || (c.at == lastAdded.at && c.id > lastAdded.id)) {
-                        lastAdded = c
-                    }
-                }
-            }
-            val lastAreaId = (lastAdded?.body as? ChangeBody.BatchAdded)?.batch?.storageAreaId?.takeIf { areaId ->
-                inventory.storageAreas.any { it.id == areaId }
-            }
-
-            // Rebuild the screens if replay could have changed an earlier entry.
-            val canAppend = added.isNotEmpty() && previousInventory.rejected.none { it.reason == RejectionReason.UNKNOWN_CHANGE } &&
-                added.none { it.body is ChangeBody.ChangeUndone || it.id in current.changeIds } &&
-                added.distinctBy { it.id }.size == added.size &&
-                (current.maxAt?.let { added.first().at > it } ?: true) && added.last().at >= added.first().at
-            val productDisplayChanged = added.any { change ->
-                val body = change.body as? ChangeBody.ProductSaved ?: return@any false
-                val prev = previousInventory.product(body.product.id) ?: return@any false
-                prev.name != body.product.name || prev.category != body.product.category || prev.unit != body.product.unit
-            }
-            val historyInvalidated = !canAppend || productDisplayChanged ||
-                added.any { it.body is ChangeBody.ProductDeleted || it.body is ChangeBody.BatchDeleted }
-
-            val nextHistory = if (previousReady != null && !historyInvalidated) {
-                val prevSize = previousInventory.history.size
-                val newEntries = if (inventory.history.size > prevSize) {
-                    inventory.history.subList(prevSize, inventory.history.size)
-                } else {
-                    emptyList()
-                }
-                previousReady.history.appendEntries(newEntries, inventory, nextDate) ?: HistoryContent.of(inventory, nextDate)
-            } else {
-                HistoryContent.of(inventory, nextDate)
-            }
-
-            val nextRecent = if (previousReady != null && canAppend) {
-                AddAgain.updateRecent(previousReady.recent, added, inventory)
-            } else {
-                null
-            }
-
-            val singleProductId = if (previousReady != null && canAppend && previousReady.today == nextDate) {
-                singleAffectedProductId(added, previousInventory, inventory)
-            } else {
-                null
-            }
-            val content = if (singleProductId != null) {
-                InventoryContent.updateProduct(previousReady!!.content, singleProductId, inventory, nextDate, current.foods, sample)
-            } else {
-                InventoryContent.of(inventory, nextDate, current.foods, sample)
-            }
-            val currentTips = tips ?: NO_TIPS
-            current.recordAppended(added, inventory, previousReady ?: FridgeUiState.Ready(
-                content = content,
-                history = nextHistory,
-                today = nextDate,
-                inventory = inventory,
-                foods = current.foods,
-                lastAreaId = lastAreaId,
-                recent = emptyList(),
-                tips = currentTips,
-            ))
-            val recent = nextRecent ?: AddAgain.recent(current.changes, inventory)
-            FridgeUiState.Ready(
-                content = content,
-                history = nextHistory,
-                today = nextDate,
-                inventory = inventory,
-                foods = current.foods,
-                lastAreaId = lastAreaId,
-                recent = recent,
-                tips = currentTips,
-            ).also { current.ready = it }
-        }
-        _state.value = nextReady
-        if (previousReady == null || nextReady.history !== previousReady.history) {
-            warmHistoryAsync(nextReady.history)
-        }
-        inventoryChanged(inventory)
+        show(next)
+        inventoryChanged(next.inventory)
         val productId = (action as? InventoryAction.AddFood)?.let { add ->
             add.productId ?: planned.bodies.firstNotNullOfOrNull { (it as? ChangeBody.ProductSaved)?.product?.id }
         }
         return WriteResult.Done(added.map(Change::id), planned.message, planned.undoable, productId)
     }
 
-    private suspend fun ready(loaded: Loaded): FridgeUiState.Ready = withContext(work) { buildReady(loaded) }
+    private suspend fun show(next: Loaded) {
+        val ready = buildReady(next)
+        loaded = next
+        _state.value = ready
+    }
 
-    private fun buildReady(loaded: Loaded): FridgeUiState.Ready {
+    private suspend fun buildReady(loaded: Loaded): FridgeUiState.Ready = withContext(work) {
         val date = today()
-        val lastAreaId = (loaded.lastAdded?.body as? ChangeBody.BatchAdded)?.batch?.storageAreaId?.takeIf { areaId ->
-            loaded.inventory.storageAreas.any { it.id == areaId }
-        }
-        return FridgeUiState.Ready(
-            content = InventoryContent.of(loaded.inventory, date, loaded.foods, loaded.hasSample),
+        val sample = loaded.changes.any { it.origin == SAMPLE_ORIGIN }
+        val lastAdded = loaded.changes.asSequence()
+            .filter { it.origin == loaded.origin && it.body is ChangeBody.BatchAdded }
+            .maxWithOrNull(compareBy<Change> { it.at }.thenBy { it.id })
+        FridgeUiState.Ready(
+            content = InventoryContent.of(loaded.inventory, date, loaded.foods, sample),
             // The list and the summaries are ready before the person opens History, so a long history does not make
             // the screen wait. The calculation is off the main thread.
             history = HistoryContent.of(loaded.inventory, date),
             today = date,
             inventory = loaded.inventory,
             foods = loaded.foods,
-            lastAreaId = lastAreaId,
+            lastAreaId = (lastAdded?.body as? ChangeBody.BatchAdded)?.batch?.storageAreaId?.takeIf { areaId ->
+                loaded.inventory.storageAreas.any { it.id == areaId }
+            },
             recent = AddAgain.recent(loaded.changes, loaded.inventory),
             tips = tips ?: NO_TIPS,
         )
-    }
-
-    /** Precomputes History filters and summaries off the main thread without blocking write latency. */
-    private fun warmHistoryAsync(history: HistoryContent) {
-        historyWarmJob?.cancel()
-        historyWarmJob = viewModelScope.launch(work) { history.warmUp() }
-    }
-
-    /**
-     * Returns the single product identifier affected by [added], or null if multiple products or storage areas were
-     * affected.
-     */
-    private fun singleAffectedProductId(added: List<Change>, previous: Inventory, next: Inventory): String? {
-        var productId: String? = null
-        for (i in added.indices) {
-            val pid = when (val body = added[i].body) {
-                is ChangeBody.ProductSaved -> body.product.id
-                is ChangeBody.ProductDeleted -> body.productId
-                is ChangeBody.BatchAdded -> body.batch.productId
-                is ChangeBody.BatchEdited -> next.batch(body.batchId)?.productId ?: previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.BatchOpened -> next.batch(body.batchId)?.productId ?: previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.BatchFrozen -> next.batch(body.batchId)?.productId ?: previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.BatchThawed -> next.batch(body.batchId)?.productId ?: previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.BatchUsed -> next.batch(body.batchId)?.productId ?: previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.BatchThrownAway -> next.batch(body.batchId)?.productId ?: previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.BatchDeleted -> previous.batch(body.batchId)?.productId ?: return null
-                is ChangeBody.StorageAreaSaved, is ChangeBody.StorageAreaDeleted, is ChangeBody.ChangeUndone -> return null
-            }
-            if (productId == null) {
-                productId = pid
-            } else if (productId != pid) {
-                return null
-            }
-        }
-        return productId
     }
 
     companion object {
