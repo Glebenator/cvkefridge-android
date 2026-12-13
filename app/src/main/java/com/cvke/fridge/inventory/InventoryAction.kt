@@ -3,6 +3,7 @@ package com.cvke.fridge.inventory
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
@@ -228,8 +229,8 @@ object InventoryActions {
         is InventoryAction.OpenBatch -> openBatch(action, inventory, today)
         is InventoryAction.FreezeBatch -> freezeBatch(action, inventory, today, foods)
         is InventoryAction.ThawBatch -> thawBatch(action, inventory, today)
-        is InventoryAction.ChangeFrozenDate -> changeFrozenDate(action, inventory)
-        is InventoryAction.MoveExpiry -> moveExpiry(action, inventory)
+        is InventoryAction.ChangeFrozenDate -> editExpiry(inventory, action.batchId, action.date, clearFrozenDate = true)
+        is InventoryAction.MoveExpiry -> editExpiry(inventory, action.batchId, action.date, clearFrozenDate = false)
         is InventoryAction.DeleteBatches -> deleteBatches(action, inventory)
         is InventoryAction.DeleteProduct -> {
             val name = inventory.product(action.productId)?.name.orEmpty()
@@ -289,13 +290,7 @@ object InventoryActions {
         val product = inventory.product(action.productId)
             ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         val first = action.batchIds.firstOrNull() ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val batches = ArrayList<Batch>(action.batchIds.size)
-        val seen = if (action.batchIds.size > 1) HashSet<String>(action.batchIds.size * 2) else null
-        for (i in action.batchIds.indices) {
-            val id = action.batchIds[i]
-            if (seen != null && !seen.add(id)) continue
-            inventory.batch(id)?.let(batches::add)
-        }
+        val batches = action.batchIds.distinct().mapNotNull(inventory::batch)
         val plan = UseFirst.plan(batches, action.productId, action.quantity, inventory.goodUntilDates(foods)::of)
         // With an empty plan, the replay gives the reason: the batch is not there, it has ended, or the quantity is 0.
         val takes = plan.takes.map { it.batchId to it.quantity }.ifEmpty { listOf(first to action.quantity) }
@@ -317,8 +312,8 @@ object InventoryActions {
 
     /** The change `batchOpened` for today. The replay gives the reason when the batch is not there or has ended. */
     private fun openBatch(action: InventoryAction.OpenBatch, inventory: Inventory, today: CalendarDate): Planned {
-        val batch = inventory.batches.firstOrNull { it.id == action.batchId }
-        val name = inventory.products.firstOrNull { it.id == batch?.productId }?.name.orEmpty()
+        val batch = inventory.batch(action.batchId)
+        val name = batch?.productId?.let(inventory::product)?.name.orEmpty()
         return Planned.Changes(listOf(ChangeBody.BatchOpened(action.batchId, today)), NoticeMessage.Opened(name), undoable = true)
     }
 
@@ -327,8 +322,8 @@ object InventoryActions {
      * the replay does not do it. The replay gives the reason when the batch or the storage area is not there.
      */
     private fun freezeBatch(action: InventoryAction.FreezeBatch, inventory: Inventory, today: CalendarDate, foods: FoodTable): Planned {
-        val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val product = inventory.products.firstOrNull { it.id == batch.productId } ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
+        val batch = inventory.batch(action.batchId) ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+        val product = inventory.product(batch.productId) ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         val kind = inventory.storageAreas.firstOrNull { it.id == batch.storageAreaId }?.kind
             ?: return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)
         val target = inventory.storageAreas.firstOrNull { it.id == action.storageAreaId }
@@ -345,8 +340,8 @@ object InventoryActions {
 
     /** The change `batchThawed` for today. The replay gives the reason when the batch or the storage area is not there. */
     private fun thawBatch(action: InventoryAction.ThawBatch, inventory: Inventory, today: CalendarDate): Planned {
-        val batch = inventory.batches.firstOrNull { it.id == action.batchId }
-        val name = inventory.products.firstOrNull { it.id == batch?.productId }?.name.orEmpty()
+        val batch = inventory.batch(action.batchId)
+        val name = batch?.productId?.let(inventory::product)?.name.orEmpty()
         val areaName = inventory.storageAreas.firstOrNull { it.id == action.storageAreaId }?.name.orEmpty()
         return Planned.Changes(
             listOf(ChangeBody.BatchThawed(action.batchId, action.storageAreaId, today)),
@@ -355,61 +350,77 @@ object InventoryActions {
         )
     }
 
-    /**
-     * An edit with the chosen date as the expiry date, and with no frozen date. The batch keeps its other values, also
-     * its storage area. "Move to fridge" gives it a thawed date later, as for each batch in a freezer.
-     */
-    private fun changeFrozenDate(action: InventoryAction.ChangeFrozenDate, inventory: Inventory): Planned {
-        val batch = inventory.batches.firstOrNull { it.id == action.batchId } ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val name = inventory.products.firstOrNull { it.id == batch.productId }?.name.orEmpty()
-        val edited = ChangeBody.BatchEdited(
-            batchId = batch.id,
-            quantity = batch.quantity,
-            storageAreaId = batch.storageAreaId,
-            dateAdded = batch.dateAdded,
-            expiry = ExpiryDate(action.date, ExpirySource.CHOSEN),
-            openedDate = batch.openedDate,
-            frozenDate = null,
-            thawedDate = batch.thawedDate,
-        )
-        return Planned.Changes(listOf(edited), NoticeMessage.ExpiryMoved(name, action.date), undoable = true)
-    }
-
-    private fun moveExpiry(action: InventoryAction.MoveExpiry, inventory: Inventory): Planned {
-        val batch = inventory.batch(action.batchId) ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+    /** Only a change to a freezer date clears the frozen date. Other edits keep it. */
+    private fun editExpiry(inventory: Inventory, batchId: String, date: CalendarDate, clearFrozenDate: Boolean): Planned {
+        val batch = inventory.batch(batchId) ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val name = inventory.product(batch.productId)?.name.orEmpty()
-        // The date is not from the package and not from the table of foods (rule 5 of the shared specification), so it
-        // has no date type. The change replaces all values of the batch, so it has the opened date, the frozen date,
-        // and the thawed date that the batch has.
-        val expiry = ExpiryDate(action.date, ExpirySource.CHOSEN)
         val edited = ChangeBody.BatchEdited(
             batchId = batch.id,
             quantity = batch.quantity,
             storageAreaId = batch.storageAreaId,
             dateAdded = batch.dateAdded,
-            expiry = expiry,
+            expiry = ExpiryDate(date, ExpirySource.CHOSEN),
             openedDate = batch.openedDate,
-            frozenDate = batch.frozenDate,
+            frozenDate = if (clearFrozenDate) null else batch.frozenDate,
             thawedDate = batch.thawedDate,
         )
-        return Planned.Changes(
-            listOf(edited),
-            NoticeMessage.ExpiryMoved(name, action.date),
-            undoable = true,
-        )
+        return Planned.Changes(listOf(edited), NoticeMessage.ExpiryMoved(name, date), undoable = true)
     }
 
     private fun deleteBatches(action: InventoryAction.DeleteBatches, inventory: Inventory): Planned {
         if (action.batchIds.isEmpty()) return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val name = inventory.product(action.productId)?.name.orEmpty()
-        val idSet = if (action.batchIds.size > 4) action.batchIds.toHashSet() else null
-        val others = inventory.batches.any {
-            it.productId == action.productId && (if (idSet != null) it.id !in idSet else it.id !in action.batchIds)
-        }
+        val ids = action.batchIds.toSet()
+        val others = inventory.batches.any { it.productId == action.productId && it.id !in ids }
         return if (others) {
             Planned.Changes(action.batchIds.map(ChangeBody::BatchDeleted), NoticeMessage.BatchDeleted(name, action.batchIds.size), undoable = true)
         } else {
             Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.FoodDeleted(name), undoable = true)
         }
+    }
+}
+
+/** Makes the changes that the phone adds to the change log, and checks them before the write. */
+object NewChanges {
+    /**
+     * The changes for the [bodies], in their order. The replay sorts by the instant, so each change gets an instant
+     * that is after all changes in the [log] and after the change before it. The instant is [now], or later when the
+     * clock of the phone went back.
+     */
+    fun stamp(bodies: List<ChangeBody>, log: List<Change>, now: Long, origin: String, newId: () -> String): List<Change> {
+        val last = log.maxOfOrNull { it.at }
+        return stampAfter(bodies, last, now, origin, newId)
+    }
+
+    /** O(bodies.size) version of [stamp] when the largest instant in the log is already known. */
+    fun stampAfter(bodies: List<ChangeBody>, lastAt: Long?, now: Long, origin: String, newId: () -> String): List<Change> {
+        val first = if (lastAt == null || lastAt < now) now else lastAt + 1
+        return bodies.mapIndexed { index, body -> Change(newId(), first + index, origin, body) }
+    }
+
+    /**
+     * Why the new changes cannot apply: the reason of the first change that the replay rejects in [next] and did not
+     * reject in [previous]. It is null when the replay rejects no more changes than before.
+     */
+    fun rejection(previous: Inventory, next: Inventory): RejectionReason? {
+        val before = previous.rejected.mapTo(HashSet()) { it.changeId }
+        return next.rejected.firstOrNull { it.changeId !in before }?.reason
+    }
+}
+
+/**
+ * The later expiry date of a batch that is expiring or expired, when the person says that the food is still good.
+ *
+ * The quick choices add days to the expiry date. An expired batch starts from today, not from its expiry date: one more
+ * day for food that expired three days ago means good until tomorrow, not still expired.
+ */
+object LaterExpiry {
+    /** The quick choices, in days: one day and one week. */
+    val quickDays = listOf(1, 7)
+
+    /** The expiry date [days] after the expiry date, or after [today] when the expiry date is before today. */
+    fun date(expiry: CalendarDate, today: CalendarDate, days: Int): CalendarDate {
+        require(days > 0) { "The days must be more than 0" }
+        return checkNotNull(maxOf(expiry, today).plusDays(days)) { "The date is out of range" }
     }
 }

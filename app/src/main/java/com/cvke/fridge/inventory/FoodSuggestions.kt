@@ -3,6 +3,7 @@ package com.cvke.fridge.inventory
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.inventory.Names.words
 
 /** A name that the add form suggests while the person types. */
 sealed interface Suggestion {
@@ -28,10 +29,6 @@ object FoodSuggestions {
 
     /** The shortest text that can agree with a word that has one wrong letter. */
     private const val MIN_TYPO_LENGTH = 4
-
-    private val notWord = Regex("[^\\p{L}\\p{N}]+")
-
-    private fun words(text: String): List<String> = text.lowercase().split(notWord).filter { it.isNotEmpty() }
 
     /**
      * How well a text agrees with a food or a product.
@@ -124,10 +121,12 @@ object FoodSuggestions {
         return foundProducts + foundFoods
     }
 
-    /**
-     * The food with this name, when exactly one food of the table has it as its name or as an alias. Case has no
-     * effect. "Yoghurt" gets the food "Yogurt".
-     */
+    /** Keep the selected food if its name still fits. Otherwise use a unique name or alias. */
+    internal fun foodForName(name: String, foods: FoodTable, foodId: String?, previousName: String? = null): Food? =
+        foodId?.let(foods::food)?.takeIf { (previousName != null && Names.same(previousName, name)) || fits(it, name) }
+            ?: onlyFoodNamed(name, foods)
+
+    /** A unique name or alias, ignoring case and extra spaces. */
     fun onlyFoodNamed(name: String, foods: FoodTable): Food? {
         val cleaned = Names.clean(name)
         if (cleaned.isEmpty()) return null

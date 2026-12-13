@@ -12,9 +12,6 @@ import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.Scanned
 
-/** Why a name in a form is not good. */
-enum class NameError { EMPTY, TOO_LONG, IN_USE }
-
 /**
  * What the person typed and selected in the form that adds food. The form is one value, and each change of a field
  * gives a new value.
@@ -63,7 +60,7 @@ data class AddFoodForm(
     }
 
     /** The food that gives the expiry estimate: the food of the product in the inventory, or the food of the form. */
-    fun food(products: List<Product>, foods: FoodTable): Food? = (product(products)?.let { it.foodId } ?: foodId)?.let(foods::food)
+    fun food(products: List<Product>, foods: FoodTable): Food? = (product(products)?.foodId ?: foodId)?.let(foods::food)
 
     /**
      * The form after the person typed in the name field. The food of the form stays while the name fits it. A name
@@ -71,8 +68,7 @@ data class AddFoodForm(
      * A change of the food gives the storage area of the food ([withUsualArea]).
      */
     fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
-        val kept = foodId?.let(foods::food)?.takeIf { FoodSuggestions.fits(it, text) }
-        val food = kept ?: FoodSuggestions.onlyFoodNamed(text, foods)
+        val food = FoodSuggestions.foodForName(text, foods, foodId)
         // A note that came from a selected product goes away with its name.
         return copy(
             name = text,
@@ -154,17 +150,13 @@ data class AddFoodForm(
         return foods.estimate(food.id, area.kind, today)
     }
 
-    fun nameError(): NameError? = when {
-        Names.clean(name).isEmpty() -> NameError.EMPTY
-        Names.clean(name).length > Names.MAX_FOOD_LENGTH -> NameError.TOO_LONG
-        else -> null
-    }
+    fun nameError(): NameError? = Names.error(name, Names.MAX_FOOD_LENGTH)
 
     fun quantityError(): TypedQuantity.Error? = QuantityText.parse(quantity) as? TypedQuantity.Error
 
     /**
      * The action that saves the form, or null when a field has a problem. The note of a new product is the cleaned
-     * text of the note field ([Notes.clean]). For a product in the inventory, a note replaces its note, and an empty
+     * text of the note field ([cleanNote]). For a product in the inventory, a note replaces its note, and an empty
      * note field keeps its note: the add form does not remove a note.
      */
     fun action(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
@@ -181,7 +173,7 @@ data class AddFoodForm(
             storageAreaId = storageAreaId,
             expiry = ExpiryChoice.expiry(expiry, estimate(products, areas, foods, today), dateType),
             barcode = barcode,
-            note = Notes.clean(note),
+            note = cleanNote(note),
             storageText = storageText,
         )
     }

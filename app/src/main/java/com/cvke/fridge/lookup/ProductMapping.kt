@@ -7,35 +7,25 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.inventory.Names
 import java.math.BigDecimal
 
-// The rules that change a product of Open Food Facts into the values of the add form. The shared specification has
-// no rules for this yet. They are in the app as the smallest rules that work, and they must go into the
-// specification, so that the iOS app fills in the same values. Each rule compares whole words or whole tags, never a
-// part of a word (section 2 of the plan in the cvkefridge repository).
-
-/** The name of a looked-up product for the inventory. */
+/** Turn Open Food Facts fields into editable values for the add form. */
 object ProductNames {
-    /**
-     * The brand and the product name, for example "Ferrero Nutella". The brand is not added when the name already
-     * has the first word of one of the brands ("Coca-Cola Original" from "COCA-COLA SERVICES SA/NV"). A text in
-     * capital letters only gets a capital letter at the start of each word. The result has not more than
-     * [Names.MAX_FOOD_LENGTH] characters: a longer name loses the brand, and then the words at the end.
-     */
+    /** Add the first brand if it fits and the name does not already include a brand. */
     fun of(product: LookedUpProduct): String {
         val name = clean(product.name)
         val brands = product.brands.orEmpty().split(',').map(::clean).filter { it.isNotEmpty() }
         val nameWords = FoodMatch.words(name).toSet()
         val brandInName = brands.any { brand -> FoodMatch.words(brand).firstOrNull()?.let { it in nameWords } == true }
         val withBrand = brands.firstOrNull()?.takeUnless { brandInName }?.let { "$it $name" }
-        return shorten(withBrand?.takeIf { it.length <= Names.MAX_FOOD_LENGTH } ?: name)
+        return withBrand?.takeIf { it.length <= Names.MAX_FOOD_LENGTH } ?: Names.truncate(name, Names.MAX_FOOD_LENGTH)
     }
 
     private val entities = mapOf("&amp;" to "&", "&quot;" to "\"", "&#39;" to "'", "&apos;" to "'", "&lt;" to "<", "&gt;" to ">")
 
+    private val controls = Regex("""\p{Cc}""")
+
     private fun clean(text: String): String {
-        // A tab or a line break between two words is a space.
-        var plain = text.map { if (it.isISOControl()) ' ' else it }.joinToString("")
-        entities.forEach { (entity, char) -> plain = plain.replace(entity, char) }
-        plain = Names.clean(plain)
+        val decoded = entities.entries.fold(text.replace(controls, " ")) { value, (entity, char) -> value.replace(entity, char) }
+        val plain = Names.clean(decoded)
         val letters = plain.filter(Char::isLetter)
         return if (letters.length > 3 && letters.none(Char::isLowerCase)) capitalizeWords(plain) else plain
     }
@@ -47,32 +37,9 @@ object ProductNames {
             append(if (startsWord) char.titlecaseChar() else char.lowercaseChar())
         }
     }
-
-    /** The text cut after the last whole word that fits, or after [Names.MAX_FOOD_LENGTH] characters. */
-    private fun shorten(text: String): String {
-        if (text.length <= Names.MAX_FOOD_LENGTH) return text
-        val cut = text.take(Names.MAX_FOOD_LENGTH + 1).lastIndexOf(' ').takeIf { it > 0 } ?: Names.MAX_FOOD_LENGTH
-        return text.take(cut).trimEnd()
-    }
 }
 
-/**
- * The category of a looked-up product from its category tags. A rule matches a whole tag of the taxonomy of Open Food
- * Facts. The tags of a product include the parent categories, so a few general tags are sufficient. The rules apply
- * in this order, and the first category that matches is the result. ADR 0017 in the cvkefridge repository has the
- * reasons for the order and for each tag. The main ones:
- *
- * - canned comes first: canned tuna is canned, not meat, and canned soup is canned, not a meal.
- * - meals comes before dairy and meat: a pizza with cheese is a meal.
- * - bakery comes before snacks: the taxonomy puts biscuits, cakes, and pastries under the sweet snacks.
- * - snacks comes before baking: chocolate for cooking is a snack, as the food "Chocolate".
- * - baking comes before condiment: salt and spices are under the condiments. It uses the oils and the animal fats,
- *   not all fats, because some spreads have the tag of the fats.
- * - condiment comes before grains: peanut butter is a spread and also a legume product.
- *
- * The category of each food of the table agrees with these rules, because [FoodMatch] looks only at the foods of the
- * category of the product.
- */
+/** The first matching tag wins, so canned tuna is canned and pizza with cheese is a meal (ADR 0017). */
 object ProductCategories {
     private val rules: List<Pair<Category, Set<String>>> = listOf(
         Category.CANNED to setOf("en:canned-foods"),
@@ -111,167 +78,29 @@ object ProductCategories {
  *    keywords is the result. With equal numbers, the first food in the table, which is the usual form of the food.
  */
 object FoodMatch {
-    private class CachedMatchIndex(val table: FoodTable, val index: MatchIndex)
+    fun words(text: String): List<String> = Names.words(text)
 
-    @Volatile
-    private var cachedMatchIndex: CachedMatchIndex? = null
+    private fun stem(word: String): String =
+        if (word.length > 3 && word.endsWith('s') && !word.endsWith("ss")) word.dropLast(1) else word
 
-    private val indexCache = java.util.WeakHashMap<FoodTable, MatchIndex>()
-
-    private fun isWordChar(c: Char): Boolean {
-        if (c <= 'z') {
-            return (c in 'a'..'z') || (c in '0'..'9') || (c in 'A'..'Z')
-        }
-        if (Character.isLetter(c) || Character.isDigit(c)) return true
-        val type = Character.getType(c)
-        return type == Character.LETTER_NUMBER.toInt() || type == Character.OTHER_NUMBER.toInt()
-    }
-
-    /** The words of a text in lower case. */
-    fun words(text: String): List<String> {
-        val lower = text.lowercase()
-        val len = lower.length
-        var start = -1
-        var list: ArrayList<String>? = null
-        for (i in 0 until len) {
-            if (isWordChar(lower[i])) {
-                if (start < 0) start = i
-            } else if (start >= 0) {
-                if (list == null) list = ArrayList(4)
-                list.add(lower.substring(start, i))
-                start = -1
-            }
-        }
-        if (start >= 0) {
-            if (list == null) return listOf(if (start == 0) lower else lower.substring(start, len))
-            list.add(lower.substring(start, len))
-        }
-        return list ?: emptyList()
-    }
-
-    private fun stem(word: String): String = if (word.length > 3 && word.endsWith('s') && !word.endsWith("ss")) word.dropLast(1) else word
-
-    private fun stems(text: String): Set<String> {
-        val w = words(text)
-        if (w.isEmpty()) return emptySet()
-        val set = LinkedHashSet<String>(w.size * 2)
-        for (i in w.indices) set.add(stem(w[i]))
-        return set
-    }
-
-    private class IndexedMatchFood(
-        val tableIndex: Int,
-        val food: Food,
-        val cleanLowName: String,
-        val nameStems: Array<String>,
-        val otherStems: Array<String>,
-    )
-
-    private class MatchIndex(foods: FoodTable) {
-        val entries: Array<IndexedMatchFood>
-        val byFirstStem: HashMap<String, IntArray>
-
-        init {
-            val list = foods.foods
-            val n = list.size
-            val buckets = HashMap<String, ArrayList<Int>>(n)
-            entries = Array(n) { i ->
-                val food = list[i]
-                val nameSet = stems(food.name)
-                val nameArr = nameSet.toTypedArray()
-                val otherSet = LinkedHashSet<String>()
-                for (kw in food.keywords) {
-                    for (s in stems(kw)) if (s !in nameSet) otherSet.add(s)
-                }
-                food.subtitle?.let { sub ->
-                    for (s in stems(sub)) if (s !in nameSet) otherSet.add(s)
-                }
-                if (nameArr.isNotEmpty()) {
-                    buckets.getOrPut(nameArr[0]) { ArrayList(4) }.add(i)
-                }
-                IndexedMatchFood(i, food, Names.clean(food.name).lowercase(), nameArr, otherSet.toTypedArray())
-            }
-            byFirstStem = HashMap<String, IntArray>(buckets.size * 4 / 3 + 1).apply {
-                for ((k, v) in buckets) put(k, v.toIntArray())
-            }
-        }
-    }
-
-    private fun indexOf(foods: FoodTable): MatchIndex {
-        val cached = cachedMatchIndex
-        if (cached != null && cached.table === foods) return cached.index
-        return synchronized(indexCache) {
-            indexCache.getOrPut(foods) { MatchIndex(foods) }.also {
-                cachedMatchIndex = CachedMatchIndex(foods, it)
-            }
-        }
-    }
+    private fun stems(text: String): Set<String> = words(text).mapTo(HashSet(), ::stem)
 
     fun find(productName: String, category: Category?, foods: FoodTable): Food? {
         val words = stems(productName)
-        if (words.isEmpty() || foods.foods.isEmpty()) return null
-        val index = indexOf(foods)
-        val entries = index.entries
-
-        var bestSize = 0
-        var best: ArrayList<IndexedMatchFood>? = null
-
-        for (stem in words) {
-            val bucket = index.byFirstStem[stem] ?: continue
-            for (k in bucket.indices) {
-                val entry = entries[bucket[k]]
-                if (category != null && entry.food.category != category) continue
-                val nameStems = entry.nameStems
-                val size = nameStems.size
-                if (size < bestSize) continue
-                var allMatch = true
-                for (j in 1 until size) {
-                    if (nameStems[j] !in words) {
-                        allMatch = false
-                        break
-                    }
-                }
-                if (!allMatch) continue
-                if (size > bestSize) {
-                    bestSize = size
-                    if (best == null) best = ArrayList(4) else best.clear()
-                    best.add(entry)
-                } else {
-                    if (best == null) best = ArrayList(4)
-                    best.add(entry)
-                }
-            }
+        if (words.isEmpty()) return null
+        val candidates = foods.foods.mapNotNull { food ->
+            if (category != null && food.category != category) return@mapNotNull null
+            val name = stems(food.name)
+            if (name.isNotEmpty() && words.containsAll(name)) food to name else null
         }
-
-        val candidates = best ?: return null
-        if (candidates.size == 1) return candidates[0].food
-
-        val firstName = candidates[0].cleanLowName
-        for (i in 1 until candidates.size) {
-            if (candidates[i].cleanLowName != firstName) return null
-        }
-
-        // Preserve table order tie-breaking (first food in table with highest other-stem count wins).
-        candidates.sortBy { it.tableIndex }
-        var winner = candidates[0]
-        var winnerScore = countMatches(winner.otherStems, words)
-        for (i in 1 until candidates.size) {
-            val c = candidates[i]
-            val score = countMatches(c.otherStems, words)
-            if (score > winnerScore) {
-                winnerScore = score
-                winner = c
-            }
-        }
-        return winner.food
-    }
-
-    private fun countMatches(stems: Array<String>, words: Set<String>): Int {
-        var count = 0
-        for (i in stems.indices) {
-            if (stems[i] in words) count++
-        }
-        return count
+        val most = candidates.maxOfOrNull { it.second.size } ?: return null
+        val best = candidates.filter { it.second.size == most }
+        if (best.distinctBy { (food, _) -> Names.clean(food.name).lowercase() }.size > 1) return null
+        // maxBy keeps the first food in table order on a tie.
+        return best.maxBy { (food, name) ->
+            val other = (food.keywords + listOfNotNull(food.subtitle)).flatMap(::stems).toSet() - name
+            other.count { it in words }
+        }.first
     }
 }
 

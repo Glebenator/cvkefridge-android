@@ -58,7 +58,7 @@ class ReminderNotifier(private val context: Context) {
      * notification.
      */
     fun show(foods: List<ReminderFood>, alert: Boolean): Boolean {
-        val message = ReminderText.message(foods, ResourceText(context)) ?: return false
+        val message = ReminderText.message(foods, textSource) ?: return false
         createChannel()
         if (!canPost()) return false
         val open = PendingIntent.getActivity(
@@ -101,7 +101,7 @@ class ReminderNotifier(private val context: Context) {
         .setAutoCancel(true)
 
     /** The text of the string resources of the device. */
-    private class ResourceText(private val context: Context) : TextSource {
+    private val textSource = object : TextSource {
         override fun string(id: Int, vararg args: Any): String = context.getString(id, *args)
 
         override fun plural(id: Int, count: Int, vararg args: Any): String = context.resources.getQuantityString(id, count, *args)

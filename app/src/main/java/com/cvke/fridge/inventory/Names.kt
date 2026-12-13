@@ -11,51 +11,35 @@ object Names {
     /** The largest number of characters in the name of a storage area. The name must fit on a tab. */
     const val MAX_AREA_LENGTH = 30
 
-    private fun isSpace(c: Char): Boolean = c.isWhitespace() || c == '\u0085'
+    // Include Unicode separators and control spaces on both Android and the JVM.
+    private val spaces = Regex("""[\s\p{Z}\u001C-\u001F\u0085]+""")
+    private val notWord = Regex("""[^\p{L}\p{N}]+""")
 
-    /** The name as the app keeps it: no space at the start or the end, and one space between words. */
-    fun clean(text: String): String {
-        val len = text.length
-        var start = 0
-        while (start < len && isSpace(text[start])) start++
-        var end = len
-        while (end > start && isSpace(text[end - 1])) end--
-        if (start >= end) return ""
+    fun clean(text: String): String = text.replace(spaces, " ").trim()
 
-        // Fast path: check if no internal whitespace needs collapsing or normalizing to ' '.
-        var prevSpace = false
-        var needsBuild = false
-        for (i in start until end) {
-            val c = text[i]
-            if (isSpace(c)) {
-                if (c != ' ' || prevSpace) {
-                    needsBuild = true
-                    break
-                }
-                prevSpace = true
-            } else {
-                prevSpace = false
-            }
+    internal fun words(text: String): List<String> = text.lowercase().split(notWord).filter { it.isNotEmpty() }
+
+    fun error(name: String, maxLength: Int, inUse: (String) -> Boolean = { false }): NameError? {
+        val cleaned = clean(name)
+        return when {
+            cleaned.isEmpty() -> NameError.EMPTY
+            cleaned.length > maxLength -> NameError.TOO_LONG
+            inUse(cleaned) -> NameError.IN_USE
+            else -> null
         }
-        if (!needsBuild) return if (start == 0 && end == len) text else text.substring(start, end)
+    }
 
-        val sb = StringBuilder(end - start)
-        var inSpace = false
-        for (i in start until end) {
-            val c = text[i]
-            if (isSpace(c)) {
-                if (!inSpace) {
-                    sb.append(' ')
-                    inSpace = true
-                }
-            } else {
-                sb.append(c)
-                inSpace = false
-            }
-        }
-        return sb.toString()
+    /** Keep whole words when possible, or cut the first word if it alone is too long. */
+    fun truncate(text: String, maxLength: Int): String {
+        if (text.length <= maxLength) return text
+        val cut = text.lastIndexOf(' ', maxLength).takeIf { it > 0 } ?: maxLength
+        return text.take(cut).trimEnd()
     }
 
     /** True when the two texts are the same name. Case and extra spaces have no effect. */
     fun same(first: String, second: String): Boolean = clean(first).equals(clean(second), ignoreCase = true)
 }
+
+enum class NameError { EMPTY, TOO_LONG, IN_USE }
+
+fun cleanNote(text: String): String? = text.trim().ifEmpty { null }

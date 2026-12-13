@@ -1,14 +1,10 @@
 package com.cvke.fridge.reminder
 
-import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.Serializer
-import java.io.InputStream
-import java.io.OutputStream
+import com.cvke.fridge.settings.JsonSerializer
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeParseException
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * The reminder settings of the person, and the state of the schedule. The app keeps them in one small file with
@@ -58,41 +54,9 @@ data class ReminderSettings(
         const val DEFAULT_MINUTE_OF_DAY = 9 * 60
         const val MINUTES_IN_DAY = 24 * 60
 
-        private fun String?.toDate(): LocalDate? = this?.let {
-            try {
-                LocalDate.parse(it)
-            } catch (_: DateTimeParseException) {
-                null
-            }
-        }
+        private fun String?.toDate(): LocalDate? = this?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     }
 }
 
-/**
- * Reads and writes [ReminderSettings] as JSON for a typed DataStore. A file that is not JSON is damaged: DataStore then
- * replaces it with the default settings. A missing value gets its default, and an unknown key is ignored, so a newer or
- * older version of the app can read the file.
- */
-object ReminderSettingsSerializer : Serializer<ReminderSettings> {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
-
-    override val defaultValue: ReminderSettings = ReminderSettings()
-
-    override suspend fun readFrom(input: InputStream): ReminderSettings {
-        val text = input.readBytes().decodeToString()
-        if (text.isBlank()) return defaultValue
-        return try {
-            json.decodeFromString(ReminderSettings.serializer(), text).normalized()
-        } catch (failure: IllegalArgumentException) {
-            // A SerializationException is an IllegalArgumentException.
-            throw CorruptionException("The reminder settings are not valid", failure)
-        }
-    }
-
-    override suspend fun writeTo(t: ReminderSettings, output: OutputStream) {
-        output.write(json.encodeToString(ReminderSettings.serializer(), t).encodeToByteArray())
-    }
-}
+object ReminderSettingsSerializer : Serializer<ReminderSettings> by
+    JsonSerializer(ReminderSettings(), ReminderSettings.serializer(), "reminder", ReminderSettings::normalized)

@@ -44,8 +44,7 @@ object Gs1 {
     fun parse(raw: String, today: CalendarDate): Data? {
         val values = if (WEB_URI.containsMatchIn(raw)) digitalLink(raw.trim()) else elementStrings(raw)
         values ?: return null
-        val gtin = values["01"]?.takeIf { it.length == 14 && it.all(::isDigit) && Barcodes.hasValidCheckDigit(it) } ?: return null
-        val barcode = Barcodes.fromGtin14(gtin) ?: return null
+        val barcode = values["01"]?.let(Barcodes::fromGtin14) ?: return null
         val expiration = values["17"]?.let { date(it, today) }
         val bestBefore = values["15"]?.let { date(it, today) }
         return when {
@@ -155,25 +154,13 @@ object Gs1 {
         return positions.all { it >= 0 } && positions.zipWithNext().all { (a, b) -> a < b }
     }
 
-    private fun percentDecoded(text: String): String? {
-        if ('%' !in text) return text
-        val bytes = java.io.ByteArrayOutputStream()
-        var index = 0
-        while (index < text.length) {
-            val char = text[index]
-            if (char == '%') {
-                val hex = text.substring(index + 1).take(2)
-                if (hex.length != 2 || !hex.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return null
-                val byte = hex.toInt(16)
-                bytes.write(byte)
-                index += 3
-            } else {
-                bytes.write(char.toString().toByteArray(Charsets.UTF_8))
-                index++
-            }
-        }
-        return bytes.toString(Charsets.UTF_8.name())
-    }
+    // URLDecoder also accepts signed and non-ASCII digits. A URI escape needs two ASCII hex digits.
+    private val INVALID_ESCAPE = Regex("%(?![0-9A-Fa-f]{2})")
+
+    private fun percentDecoded(text: String): String? = runCatching {
+        if (INVALID_ESCAPE.containsMatchIn(text)) return null
+        java.net.URLDecoder.decode(text.replace("+", "%2B"), "UTF-8")
+    }.getOrNull()
 
     private fun lastDayOfMonth(year: Int, month: Int): CalendarDate? =
         (31 downTo 28).firstNotNullOfOrNull { CalendarDate.of(year, month, it) }

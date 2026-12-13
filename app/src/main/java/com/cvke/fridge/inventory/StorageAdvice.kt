@@ -17,12 +17,8 @@ object StorageTexts {
      * The text with one space between words and no spaces at the ends, or null for no text. A tab or a line break is a
      * space. A longer text than [MAX_LENGTH] is cut after the last whole word that fits.
      */
-    fun clean(text: String?): String? {
-        val plain = text.orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
-        if (plain.length <= MAX_LENGTH) return plain.ifEmpty { null }
-        val cut = plain.take(MAX_LENGTH + 1).lastIndexOf(' ').takeIf { it > 0 } ?: MAX_LENGTH
-        return plain.take(cut)
-    }
+    fun clean(text: String?): String? =
+        Names.truncate(Names.clean(text.orEmpty()), MAX_LENGTH).ifEmpty { null }
 }
 
 /**

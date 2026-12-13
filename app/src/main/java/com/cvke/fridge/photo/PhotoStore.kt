@@ -1,7 +1,6 @@
 package com.cvke.fridge.photo
 
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
@@ -57,13 +56,7 @@ class PhotoStore(
             val target = File(directory, name)
             val temporary = File(directory, name + PhotoFiles.TEMPORARY)
             try {
-                FileOutputStream(temporary).use { stream ->
-                    stream.buffered().let { buffered ->
-                        encode(buffered)
-                        buffered.flush()
-                    }
-                    stream.fd.sync()
-                }
+                temporary.writePhoto(encode, sync = true)
                 if (!temporary.renameTo(target)) throw IOException("The photo could not get its name")
             } finally {
                 temporary.delete()
@@ -132,12 +125,7 @@ class PhotoStore(
         preparedDirectory.mkdirs()
         val target = File(preparedDirectory, newToken() + PhotoFiles.EXTENSION)
         try {
-            target.outputStream().use { stream ->
-                stream.buffered().let { buffered ->
-                    encode(buffered)
-                    buffered.flush()
-                }
-            }
+            target.writePhoto(encode, sync = false)
         } catch (failure: Exception) {
             target.delete()
             throw failure
@@ -164,8 +152,16 @@ class PhotoStore(
 
     /** Deletes the prepared photos that are older than one day: the photos of forms that closed with no save. */
     suspend fun cleanPrepared() = withContext(io) {
-        val limit = now() - PREPARED_MAX_AGE_MILLIS
-        preparedDirectory.listFiles()?.filter { it.lastModified() < limit }?.forEach { it.delete() }
+        preparedDirectory.deleteOlderThan(now() - PHOTO_MAX_AGE_MILLIS)
+    }
+
+    private fun File.writePhoto(encode: (OutputStream) -> Unit, sync: Boolean) {
+        outputStream().use { stream ->
+            val buffered = stream.buffered()
+            encode(buffered)
+            buffered.flush()
+            if (sync) stream.fd.sync()
+        }
     }
 
     /** The file of a prepared photo, only when it is in the folder of the prepared photos. */
@@ -180,8 +176,8 @@ class PhotoStore(
         _photos.value = found
         read = true
     }
-
-    private companion object {
-        const val PREPARED_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000
-    }
 }
+
+internal const val PHOTO_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000
+
+internal fun File.deleteOlderThan(limit: Long) = listFiles()?.forEach { if (it.lastModified() < limit) it.delete() }

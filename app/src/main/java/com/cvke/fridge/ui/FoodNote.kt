@@ -41,7 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
-import com.cvke.fridge.inventory.Notes
+import com.cvke.fridge.inventory.cleanNote
 import kotlinx.coroutines.delay
 
 /**
@@ -88,7 +88,7 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                     Button(
                         onClick = {
                             editing = false
-                            val cleaned = Notes.clean(draft)
+                            val cleaned = cleanNote(draft)
                             if (cleaned != note) onSave(cleaned)
                         },
                         Modifier.testTag("food_note_save"),

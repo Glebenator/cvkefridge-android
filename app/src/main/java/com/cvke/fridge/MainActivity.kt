@@ -12,29 +12,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.reminder.ReminderNotifier
+import com.cvke.fridge.scan.deviceToday
 import com.cvke.fridge.ui.FridgeApp
 import com.cvke.fridge.ui.FridgeViewModel
 import com.cvke.fridge.ui.LocalPhotoLoader
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
-import java.util.TimeZone
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as FridgeApplication
-    private val changeLog get() = app.changeLog
 
     private val viewModel: FridgeViewModel by viewModels {
         viewModelFactory {
             initializer {
                 FridgeViewModel(
-                    changeLog,
+                    app.changeLog,
                     app.phoneId,
                     app::readFoodTable,
                     app::readStorageHints,
                     app::readBeforeDateTips,
-                    ::today,
+                    ::deviceToday,
                     app.productLookup,
                     app.reminders,
                     app.photos,
@@ -86,12 +84,6 @@ class MainActivity : ComponentActivity() {
 
     /** The debug build can change the change log from an intent. The release build does nothing here. */
     private fun applyDebugRequest(intent: Intent) {
-        lifecycleScope.launch { if (DebugRequests.apply(intent, changeLog, today())) viewModel.load() }
+        lifecycleScope.launch { if (DebugRequests.apply(intent, app.changeLog, deviceToday())) viewModel.load() }
     }
-}
-
-/** The date of now in the time zone of the device. */
-private fun today(): CalendarDate {
-    val now = System.currentTimeMillis()
-    return checkNotNull(CalendarDate.ofInstant(now, TimeZone.getDefault().getOffset(now) / 1000)) { "The clock is out of range" }
 }

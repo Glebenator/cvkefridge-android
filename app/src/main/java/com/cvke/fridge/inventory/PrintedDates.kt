@@ -100,37 +100,31 @@ object PrintedDates {
      * `03/04/26` in the order of the locale.
      */
     fun read(lines: List<String>, today: CalendarDate, order: DateOrder): List<DateCandidate> {
-        val normalizedLines = lines.map(::normalizeOcrDigits)
-        val found = normalizedLines.map { findDates(it, today, order) }
         val limit = checkNotNull(today.plusDays(-LONG_AGO_DAYS))
+        val found = lines.map { findDates(normalizeOcrDigits(it), today, order, limit) }
+
+        fun adjacentLine(indices: IntProgression): String? = indices.firstOrNull { lines[it].any(Char::isLetterOrDigit) }
+            ?.takeIf { found[it].isEmpty() }
+            ?.let(lines::get)
+
         val candidates = mutableListOf<DateCandidate>()
         found.forEachIndexed { index, dates ->
             val line = lines[index]
-            val folded = fold(line)
             dates.forEachIndexed { position, date ->
                 val beforeStart = dates.getOrNull(position - 1)?.range?.last?.plus(1) ?: 0
                 val afterEnd = dates.getOrNull(position + 1)?.range?.first ?: line.length
-                val before = folded.substring(beforeStart, date.range.first)
-                val after = folded.substring(date.range.last + 1, afterEnd)
-                val above = ((index - 1) downTo 0)
-                    .firstOrNull { lines[it].any(Char::isLetterOrDigit) }
-                    ?.takeIf { found[it].isEmpty() }
-                    ?.let(lines::get)
-                val below = ((index + 1) until lines.size)
-                    .firstOrNull { lines[it].any(Char::isLetterOrDigit) }
-                    ?.takeIf { found[it].isEmpty() }
-                    ?.let(lines::get)
-                // The label words as they were read: the folded text has one character for each read character.
-                val label = nearestLabel(before, fromEnd = true, lots = true)?.let { it.first to line.substring(beforeStart, date.range.first).substring(it.second) }
-                    ?: nearestLabel(after, fromEnd = false)?.let { it.first to line.substring(date.range.last + 1, afterEnd).substring(it.second) }
-                    ?: above?.let { text -> nearestLabel(fold(text), fromEnd = true)?.let { it.first to text.substring(it.second) } }
-                    ?: below?.let { text -> nearestLabel(fold(text), fromEnd = false)?.let { it.first to text.substring(it.second) } }
+                val before = line.substring(beforeStart, date.range.first)
+                val after = line.substring(date.range.last + 1, afterEnd)
+                val label = labelIn(before, fromEnd = true, lots = true)
+                    ?: labelIn(after, fromEnd = false)
+                    ?: adjacentLine(index - 1 downTo 0)?.let { labelIn(it, fromEnd = true) }
+                    ?: adjacentLine(index + 1 until lines.size)?.let { labelIn(it, fromEnd = false) }
                 val kind = when (val meaning = label?.first) {
                     is Meaning.Expiry -> meaning.kind
                     Meaning.NotExpiry, Meaning.Lot -> return@forEachIndexed
                     null -> DateKind.UNKNOWN
                 }
-                if (date.needsLabel && label == null && !END_WORD.containsMatchIn(before)) return@forEachIndexed
+                if (date.needsLabel && label == null && !END_WORD.containsMatchIn(fold(before))) return@forEachIndexed
                 for (value in date.values) {
                     candidates += DateCandidate(
                         date = value.date,
@@ -154,7 +148,7 @@ object PrintedDates {
     private class FoundDate(val range: IntRange, val values: List<Value>, val needsLabel: Boolean = false)
 
     /** The dates in one line, in their order. Each part of the line belongs to one date at most. */
-    private fun findDates(line: String, today: CalendarDate, order: DateOrder): List<FoundDate> {
+    private fun findDates(line: String, today: CalendarDate, order: DateOrder, limit: CalendarDate): List<FoundDate> {
         val folded = fold(line)
         val found = mutableListOf<FoundDate>()
         // The text of a date that does not exist ("31.02.2027") is also used: no shorter form reads a part of it.
@@ -165,7 +159,7 @@ object PrintedDates {
             if (date.values.isNotEmpty()) found += date
         }
 
-        for (match in NUMBERS.findAll(folded)) add(numbers(match, today, order))
+        for (match in NUMBERS.findAll(folded)) add(numbers(match, today, order, limit))
         for (match in DAY_MONTH_NAME.findAll(folded)) {
             val (day, name, year) = match.destructured
             add(dayDate(match.range, year.ifEmpty { null }, MONTHS.getValue(name), day.toInt(), today))
@@ -223,7 +217,7 @@ object PrintedDates {
     }
 
     /** The dates of three numbers, for example "03/04/26". */
-    private fun numbers(match: MatchResult, today: CalendarDate, order: DateOrder): FoundDate? {
+    private fun numbers(match: MatchResult, today: CalendarDate, order: DateOrder, limit: CalendarDate): FoundDate? {
         val a = match.groupValues[1]
         val b = match.groupValues[3]
         val c = match.groupValues[5]
@@ -238,7 +232,6 @@ object PrintedDates {
         val localeDates = (if (order == DateOrder.DAY_FIRST) listOf(dayFirst, monthFirst) else listOf(monthFirst, dayFirst)).filterNotNull().distinct()
         // "27-03-15": a year of two digits can also come first.
         val yearFirst = if (a.length == 2 && c.length == 2) valid(fullYear(a), b.toInt(), c.toInt(), today) else null
-        val limit = checkNotNull(today.plusDays(-LONG_AGO_DAYS))
         val dates = when {
             yearFirst == null -> localeDates
             localeDates.isEmpty() -> listOf(yearFirst)
@@ -282,15 +275,14 @@ object PrintedDates {
         data object Lot : Meaning
     }
 
-    /**
-     * The label word nearest to the date in the folded [text], with its place: the last one when the text is before the
-     * date, else the first one. The word of a lot number counts only with [lots], and only right before the date.
-     */
-    private fun nearestLabel(text: String, fromEnd: Boolean, lots: Boolean = false): Pair<Meaning, IntRange>? {
-        val labels = findLabels(text).filter { (meaning, range) ->
-            meaning != Meaning.Lot || lots && LOT_GAP.matches(text.substring(range.last + 1))
+    /** Search folded text, but keep the original spelling. Only a lot directly before a date counts. */
+    private fun labelIn(text: String, fromEnd: Boolean, lots: Boolean = false): Pair<Meaning, String>? {
+        val folded = fold(text)
+        val labels = findLabels(folded).filter { (meaning, range) ->
+            meaning != Meaning.Lot || lots && LOT_GAP.matches(folded.substring(range.last + 1))
         }
-        return if (fromEnd) labels.maxByOrNull { it.second.last } else labels.minByOrNull { it.second.first }
+        val nearest = if (fromEnd) labels.maxByOrNull { it.second.last } else labels.minByOrNull { it.second.first }
+        return nearest?.let { (meaning, range) -> meaning to text.substring(range) }
     }
 
     /** All label words in the folded [text]. A longer phrase comes before a shorter phrase in the same place. */
@@ -330,16 +322,12 @@ object PrintedDates {
             val ch = text[i]
             val prev = text.getOrNull(i - 1)
             val next = text.getOrNull(i + 1)
-            val touchesLetter = (prev != null && prev.isLetter()) || (next != null && next.isLetter())
-            val replacement = if (touchesLetter) {
-                ch
-            } else {
-                when (ch) {
-                    'O' -> if (prev?.isDigit() == true || next?.isDigit() == true) '0' else ch
-                    'I' -> if (prev?.isDigit() == true || next?.isDigit() == true) '1' else ch
-                    'l' -> if (next?.isDigit() == true) '1' else ch
-                    else -> ch
-                }
+            val touchesDigit = prev?.isDigit() == true || next?.isDigit() == true
+            val replacement = when {
+                prev?.isLetter() == true || next?.isLetter() == true -> ch
+                touchesDigit && (ch == 'O' || ch == 'I') -> if (ch == 'O') '0' else '1'
+                ch == 'l' && next?.isDigit() == true -> '1'
+                else -> ch
             }
             append(replacement)
         }

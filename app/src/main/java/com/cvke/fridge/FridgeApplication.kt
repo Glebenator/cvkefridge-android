@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import com.cvke.fridge.core.BeforeDateTips
 import com.cvke.fridge.core.FoodTable
@@ -70,12 +71,7 @@ open class FridgeApplication : Application() {
      */
     val reminders: Reminders by lazy {
         Reminders(
-            store = DataStoreFactory.create(
-                serializer = ReminderSettingsSerializer,
-                corruptionHandler = ReplaceFileCorruptionHandler { ReminderSettingsSerializer.defaultValue },
-                scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-                produceFile = { File(filesDir, "reminders.json") },
-            ),
+            store = dataStore("reminders.json", ReminderSettingsSerializer),
             changeLog = changeLog,
             notifier = ReminderNotifier(this),
             alarm = ReminderAlarm(this),
@@ -105,23 +101,21 @@ open class FridgeApplication : Application() {
      * stay on the phone.
      */
     val appearance: DataStore<AppearanceSettings> by lazy {
-        DataStoreFactory.create(
-            serializer = AppearanceSettingsSerializer,
-            corruptionHandler = ReplaceFileCorruptionHandler { AppearanceSettingsSerializer.defaultValue },
-            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-            produceFile = { File(filesDir, "appearance.json") },
-        )
+        dataStore("appearance.json", AppearanceSettingsSerializer)
     }
 
-    /** The products that the person removed from the recent foods of the add form. They stay on the phone. */
-    val recent: DataStore<RecentSettings> by lazy {
+    /** The products that the person removed from the recent foods of the add form. */
+    val recent: DataStore<RecentSettings> by lazy { dataStore("recent.json", RecentSettingsSerializer) }
+
+    private val dataStoreScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private fun <T> dataStore(fileName: String, serializer: Serializer<T>): DataStore<T> =
         DataStoreFactory.create(
-            serializer = RecentSettingsSerializer,
-            corruptionHandler = ReplaceFileCorruptionHandler { RecentSettingsSerializer.defaultValue },
-            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-            produceFile = { File(filesDir, "recent.json") },
+            serializer = serializer,
+            corruptionHandler = ReplaceFileCorruptionHandler { serializer.defaultValue },
+            scope = dataStoreScope,
+            produceFile = { File(filesDir, fileName) },
         )
-    }
 
     /** Makes a product photo from a picture that the person selected. */
     val photoEncoder: PhotoEncoder by lazy { PhotoEncoder(contentResolver) }
@@ -147,36 +141,13 @@ open class FridgeApplication : Application() {
      */
     open fun scanReadsWithoutCamera(): Flow<ScanRead> = emptyFlow()
 
-    /**
-     * Reads the table of foods. It is the file `spec/foods.json` of the shared specification, which the build puts in
-     * the assets.
-     *
-     * @throws java.io.IOException when the asset cannot be read.
-     * @throws IllegalArgumentException when the asset is not a table of foods.
-     */
-    suspend fun readFoodTable(): FoodTable = withContext(Dispatchers.IO) {
-        FoodTable.decode(assets.open("foods.json").use { it.readBytes().decodeToString() })
-    }
+    suspend fun readFoodTable(): FoodTable = readAsset("foods.json", FoodTable::decode)
 
-    /**
-     * Reads the table for the storage hint of a looked-up product. It is the file `spec/storage-hints.json` of the
-     * shared specification, which the build puts in the assets.
-     *
-     * @throws java.io.IOException when the asset cannot be read.
-     * @throws IllegalArgumentException when the asset is not a table of storage hints.
-     */
-    suspend fun readStorageHints(): StorageHints = withContext(Dispatchers.IO) {
-        StorageHints.decode(assets.open("storage-hints.json").use { it.readBytes().decodeToString() })
-    }
+    suspend fun readStorageHints(): StorageHints = readAsset("storage-hints.json", StorageHints::decode)
 
-    /**
-     * Reads the table of the before-date tips and their sources (rule 10). It is the file `spec/before-date-tips.json`
-     * of the shared specification, which the build puts in the assets. The screen of a food shows the tips.
-     *
-     * @throws java.io.IOException when the asset cannot be read.
-     * @throws IllegalArgumentException when the asset is not a table of before-date tips.
-     */
-    suspend fun readBeforeDateTips(): BeforeDateTips = withContext(Dispatchers.IO) {
-        BeforeDateTips.decode(assets.open("before-date-tips.json").use { it.readBytes().decodeToString() })
+    suspend fun readBeforeDateTips(): BeforeDateTips = readAsset("before-date-tips.json", BeforeDateTips::decode)
+
+    private suspend fun <T> readAsset(name: String, decode: (String) -> T): T = withContext(Dispatchers.IO) {
+        decode(assets.open(name).use { it.readBytes().decodeToString() })
     }
 }

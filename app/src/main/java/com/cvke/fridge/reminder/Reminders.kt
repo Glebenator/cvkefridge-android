@@ -138,9 +138,7 @@ class Reminders(
             restoreLocked(current, instant, zone)
             return@locked
         }
-        val foods = foodsOf(readInventory(), today, current.leadDays)
-        // A reminder of an earlier day is old. The new reminder replaces it, and no reminder removes it.
-        if (foods.isEmpty() || !notifier.show(foods, alert = true)) notifier.cancel()
+        showOrCancel(foodsOf(readInventory(), today, current.leadDays), alert = true)
         val settings = update {
             it.copy(lastDate = today.toString(), nextDate = ReminderSchedule.dateAfterRun(today).toString())
         }
@@ -152,14 +150,16 @@ class Reminders(
      * now, for example after the person used it, the reminder goes away. A reminder that is not shown stays hidden.
      */
     suspend fun inventoryChanged(inventory: Inventory) = locked {
-        if (!notifier.isShown()) return@locked
-        val foods = foodsOf(inventory, ReminderSchedule.dateOf(now(), zone()), read().leadDays)
-        if (foods.isEmpty() || !notifier.show(foods, alert = false)) notifier.cancel()
+        if (notifier.isShown()) showOrCancel(foodsOf(inventory), alert = false)
+    }
+
+    private fun showOrCancel(foods: List<ReminderFood>, alert: Boolean) {
+        if (foods.isEmpty() || !notifier.show(foods, alert)) notifier.cancel()
     }
 
     /** Shows the reminder of today now, with no change to the schedule. Only the debug build has a control for it. */
     suspend fun sendTest(): TestReminderResult = locked {
-        val foods = foodsOf(readInventory(), ReminderSchedule.dateOf(now(), zone()), read().leadDays)
+        val foods = foodsOf(readInventory())
         when {
             foods.isEmpty() -> TestReminderResult.NOTHING_TO_SEND
             notifier.show(foods, alert = true) -> TestReminderResult.SENT
@@ -196,14 +196,10 @@ class Reminders(
 
     private suspend fun update(transform: (ReminderSettings) -> ReminderSettings): ReminderSettings = store.updateData(transform)
 
-    /** The inventory of the change log, or null when the change log cannot be read. */
-    private suspend fun readInventory(): Inventory? = try {
-        Inventory.replay(changeLog.read())
-    } catch (_: IOException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    }
+    private suspend fun readInventory(): Inventory? = readOrNull { Inventory.replay(changeLog.read()) }
+
+    private suspend fun foodsOf(inventory: Inventory?): List<ReminderFood> =
+        foodsOf(inventory, ReminderSchedule.dateOf(now(), zone()), read().leadDays)
 
     private suspend fun foodsOf(inventory: Inventory?, today: LocalDate, leadDays: Int): List<ReminderFood> {
         inventory ?: return emptyList()
@@ -212,11 +208,14 @@ class Reminders(
     }
 
     /** The table of foods, or an empty table when it cannot be read. The operations run one at a time. */
-    private suspend fun foods(): FoodTable = foodTable ?: try {
-        readFoods().also { foodTable = it }
+    private suspend fun foods(): FoodTable =
+        foodTable ?: readOrNull { readFoods().also { foodTable = it } } ?: FoodTable(emptyList())
+
+    private inline fun <T> readOrNull(read: () -> T): T? = try {
+        read()
     } catch (_: IOException) {
-        FoodTable(emptyList())
+        null
     } catch (_: IllegalArgumentException) {
-        FoodTable(emptyList())
+        null
     }
 }

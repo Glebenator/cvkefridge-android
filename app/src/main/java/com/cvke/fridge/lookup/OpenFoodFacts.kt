@@ -2,7 +2,6 @@ package com.cvke.fridge.lookup
 
 import java.io.IOException
 import java.net.SocketTimeoutException
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -86,7 +85,7 @@ class OpenFoodFactsClient(private val transport: HttpTransport, private val user
         val response = try {
             transport.get(url(barcode, language), mapOf("User-Agent" to userAgent, "Accept" to "application/json"))
         } catch (failure: IOException) {
-            return LookupResult.Failed(failureOf(failure))
+            return LookupResult.Failed(if (failure is SocketTimeoutException) LookupFailure.TIMEOUT else LookupFailure.NO_CONNECTION)
         }
         return when (response.status) {
             200, 404 -> when (val decoded = OpenFoodFactsJson.decode(response.body, language)) {
@@ -111,14 +110,6 @@ class OpenFoodFactsClient(private val transport: HttpTransport, private val user
             val fields = (names + listOf("brands", "quantity", "categories_tags") + storage).joinToString(",")
             return "$BASE$barcode?fields=$fields"
         }
-
-        /**
-         * A timeout is [LookupFailure.TIMEOUT]. Each other failure of the connection is
-         * [LookupFailure.NO_CONNECTION], for example no network, a server name that cannot be found, or a network
-         * that blocks the request.
-         */
-        private fun failureOf(failure: IOException): LookupFailure =
-            if (failure is SocketTimeoutException) LookupFailure.TIMEOUT else LookupFailure.NO_CONNECTION
     }
 }
 
@@ -159,11 +150,7 @@ object OpenFoodFactsJson {
      * Open Food Facts has no product for the barcode, or that the barcode is not valid.
      */
     fun decode(body: String, language: String): Decoded {
-        val root = try {
-            Json.parseToJsonElement(body) as? JsonObject
-        } catch (_: SerializationException) {
-            null
-        } ?: return Decoded.Unreadable
+        val root = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return Decoded.Unreadable
         val status = (root["status"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: return Decoded.Unreadable
         if (status == 0) return Decoded.NoProduct
         if (status != 1) return Decoded.Unreadable

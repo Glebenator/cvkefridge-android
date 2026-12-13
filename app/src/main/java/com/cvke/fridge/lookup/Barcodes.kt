@@ -42,10 +42,7 @@ object Barcodes {
         if (text.any { !isDigit(it) && it != ' ' && it != '-' }) return Typed.Invalid(Problem.NOT_A_BARCODE)
         val digits = text.filter(::isDigit)
         if (digits.length !in LENGTHS) return Typed.Invalid(Problem.NOT_A_BARCODE)
-        val barcode = when (digits.length) {
-            8 -> canonical(digits) ?: upcE(digits)
-            else -> canonical(digits)
-        }
+        val barcode = canonical(digits) ?: upcE(digits)
         return barcode?.let(Typed::Valid) ?: Typed.Invalid(Problem.WRONG_CHECK_DIGIT)
     }
 
@@ -56,7 +53,7 @@ object Barcodes {
             Format.UPC_E -> when (raw.length) {
                 8 -> upcE(raw)
                 // Some readers give only the 6 digits of the code. The number system is then 0.
-                6 -> upcE("0" + raw + upcACheckDigitOfUpcE("0$raw"))
+                6 -> upcABody("0$raw").let { "0$it${checkDigit(it)}" }
                 else -> null
             }
             Format.EAN_8 -> raw.takeIf { it.length == 8 }?.let(::canonical)
@@ -111,8 +108,6 @@ object Barcodes {
             else -> "${d[1]}${d[2]}${d[3]}${d[4]}${d[5]}0000${d[6]}"
         }
     }
-
-    private fun upcACheckDigitOfUpcE(sevenDigits: String): Int = checkDigit(upcABody(sevenDigits))
 
     /** The form of the app for a UPC-E, or null. */
     private fun upcE(digits: String): String? = expandUpcE(digits)?.let { "0$it" }
