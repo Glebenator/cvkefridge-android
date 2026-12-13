@@ -70,10 +70,12 @@ data class DateCandidate(
  * Finds the printed date in the lines of text that the camera read on a package. The result is a list of candidates,
  * because a text can give more than one date. The person selects the date: the app never saves a read by itself.
  *
- * - Numbers: `DD.MM.YYYY`, `DD/MM/YYYY`, `DD-MM-YY`, `YYYY-MM-DD`, and spaces in the place of the signs. When the day
- *   and the month can change places (`03/04/26`), both dates are candidates, in the order of the locale.
- * - A month and a year (`MM/YYYY`, `MM.YY`, `END 03 2027`, `MAR 2027`): the last day of the month. `MM.YY` and `MM-YY`
- *   need a label word or "end", because a price or a weight has the same form.
+ * - Numbers: `DD.MM.YYYY`, `DD/MM/YYYY`, `DD-MM-YY`, `YYYY-MM-DD`, `YY-MM-DD`, and spaces in the place of the signs.
+ *   When the day and the month can change places (`03/04/26`), both dates are candidates, in the order of the locale.
+ *   A year of two digits can be first (`27-03-15`). When the year last also gives a date, the year first is a second
+ *   candidate only when it is not long ago: `25.03.27` is only 25 March 2027.
+ * - A month and a year (`MM/YYYY`, `MM.YY`, `YYYY.MM`, `END 03 2027`, `MAR 2027`): the last day of the month. `MM.YY`,
+ *   `MM-YY`, and `YYYY MM` need a label word or "end", because a price, a weight, or a count has the same form.
  * - The names and the short names of the months in English, French, German, Dutch, Spanish, and Italian.
  * - The Canadian form: the year (optional), a month code of two capital letters, and the day (`27 JA 30` is 30 January
  *   2027). The codes are from the Canadian Food Inspection Agency: JA FE MR AL MA JN JL AU SE OC NO DE.
@@ -209,6 +211,14 @@ object PrintedDates {
             val needsLabel = year.length == 2 && '/' !in separator
             add(FoundDate(match.range, listOf(Value(date, monthOnly = true)), needsLabel))
         }
+        // After the three numbers: "2027.03.15" is a full date, and no part of it is a month.
+        for (match in YEAR_MONTH.findAll(folded)) {
+            val (year, separator, month) = match.destructured
+            val date = monthEnd(year.toInt(), month.toInt(), today) ?: continue
+            // A space or a month of one digit after a dot can also be a count or a decimal number.
+            val needsLabel = separator.isBlank() || (month.length == 1 && '.' in separator)
+            add(FoundDate(match.range, listOf(Value(date, monthOnly = true)), needsLabel))
+        }
         return found.sortedBy { it.range.first }
     }
 
@@ -225,7 +235,20 @@ object PrintedDates {
         val year = fullYear(c)
         val dayFirst = valid(year, b.toInt(), a.toInt(), today)
         val monthFirst = valid(year, a.toInt(), b.toInt(), today)
-        val dates = (if (order == DateOrder.DAY_FIRST) listOf(dayFirst, monthFirst) else listOf(monthFirst, dayFirst)).filterNotNull().distinct()
+        val localeDates = (if (order == DateOrder.DAY_FIRST) listOf(dayFirst, monthFirst) else listOf(monthFirst, dayFirst)).filterNotNull().distinct()
+        // "27-03-15": a year of two digits can also come first.
+        val yearFirst = if (a.length == 2 && c.length == 2) valid(fullYear(a), b.toInt(), c.toInt(), today) else null
+        val limit = checkNotNull(today.plusDays(-LONG_AGO_DAYS))
+        val dates = when {
+            yearFirst == null -> localeDates
+            localeDates.isEmpty() -> listOf(yearFirst)
+            // "25.03.27" on 17 November 2026 is 25 March 2027. The year first (27 March 2025) is long ago, and would
+            // only add a wrong candidate.
+            yearFirst < limit -> localeDates
+            // "22.04.30" on 1 June 2021 can be 22 April 2030 or 30 April 2022: both are candidates. A date long ago
+            // goes after a date that is not long ago.
+            else -> (localeDates + yearFirst).distinct().sortedBy { it < limit }
+        }
         return FoundDate(match.range, dates.map(::Value))
     }
 
@@ -392,6 +415,9 @@ object PrintedDates {
 
     /** "MAR 2027", "mars 2027", "marzo de 2027", "MAR 27", "NOV 5", "NOV 5th". */
     private val MONTH_NAME_YEAR = Regex("(?<![a-z])($MONTH_NAME)\\.?[\\s./,-]*(?:de\\s+)?(\\d{4}|\\d{1,2})(st|nd|rd|th)?$NUMBER_END")
+
+    /** "2027.03", "2027-03", "2027/3", "EXP 2027 03": a year of four digits, then the month. */
+    private val YEAR_MONTH = Regex("(?<![\\d.:,/-])(\\d{4})(\\s?[./-]\\s?|\\s)(\\d{1,2})(?![\\d:]|[.,/-]\\d)")
 
     /** "03/2027", "03.27", "03-2027", "END 03 2027". A space needs a year of four digits. */
     private val MONTH_YEAR = Regex("(?<![\\d.:,/-])(\\d{1,2})(\\s?[./-]\\s?|\\s(?=\\d{4}))(\\d{4}|\\d{2})(?![\\d:]|[.,/-]\\d)")

@@ -32,6 +32,26 @@ data class AttentionBatch(
     val freshness: Freshness,
 )
 
+/**
+ * One active batch placed on a day of the Home expiry calendar.
+ *
+ * @property quantity A whole number of thousandths.
+ * @property areaName The name of the storage area of the batch.
+ * @property goodUntil The good-until date of the batch and its source (rule 5.2 of the shared specification).
+ */
+data class CalendarBatch(
+    val id: String,
+    val productId: String,
+    val name: String,
+    val category: Category,
+    val quantity: Long,
+    val unit: MeasureUnit?,
+    val areaName: String,
+    val goodUntil: GoodUntil,
+    val daysLeft: Int,
+    val freshness: Freshness,
+)
+
 /** A storage area, with the number of foods in it. The number is 0 for a storage area with no food. */
 data class AreaSummary(val id: String, val name: String, val foodCount: Int)
 
@@ -186,6 +206,7 @@ data class InventoryContent(
     val foods: List<FoodRow>,
     val foodCount: Int,
     val sample: Boolean,
+    val scheduled: Map<CalendarDate, List<CalendarBatch>> = emptyMap(),
 ) {
     /** Contiguous slice of [foods] per storage area, computed lazily once. */
     private val foodsByArea: Map<String, List<FoodRow>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -357,6 +378,7 @@ data class InventoryContent(
             val activeBatches = inventory.activeBatches
             val attentionCandidates = ArrayList<Batch>()
             val groups = HashMap<String, RowGroup>(activeBatches.size * 4 / 3 + 1)
+            val scheduledMap = HashMap<CalendarDate, ArrayList<CalendarBatch>>()
             val distinctProducts = HashSet<String>(minOf(activeBatches.size, inventory.products.size) * 4 / 3 + 1)
             var expiredCount = 0
             var expiringCount = 0
@@ -370,6 +392,7 @@ data class InventoryContent(
                 val goodUntil = dates.of(batch)
                 if (goodUntil != null) {
                     val daysLeft = today.daysUntil(goodUntil.date)
+                    val freshness = Freshness.of(daysLeft)
                     if (daysLeft < 0) {
                         expiredCount++
                         attentionCandidates.add(batch)
@@ -377,6 +400,20 @@ data class InventoryContent(
                         expiringCount++
                         attentionCandidates.add(batch)
                     }
+                    scheduledMap.getOrPut(goodUntil.date) { ArrayList(2) }.add(
+                        CalendarBatch(
+                            id = batch.id,
+                            productId = product.id,
+                            name = product.name,
+                            category = product.category,
+                            quantity = batch.quantity,
+                            unit = product.unit,
+                            areaName = areas[aIdx].name,
+                            goodUntil = goodUntil,
+                            daysLeft = daysLeft,
+                            freshness = freshness,
+                        ),
+                    )
                 }
 
                 val key = "${batch.productId}/${batch.storageAreaId}"
@@ -387,6 +424,10 @@ data class InventoryContent(
                 } else {
                     group.batches.add(batch)
                 }
+            }
+
+            for (dayBatches in scheduledMap.values) {
+                if (dayBatches.size > 1) dayBatches.sortWith(calendarBatchOrder)
             }
 
             val orderedAttention = if (attentionCandidates.isEmpty()) emptyList() else UseFirst.order(attentionCandidates, dates::of)
@@ -430,6 +471,7 @@ data class InventoryContent(
                 foods = foodRows,
                 foodCount = distinctProducts.size,
                 sample = sample,
+                scheduled = scheduledMap,
             )
         }
 
@@ -457,6 +499,7 @@ data class InventoryContent(
             val product = inventory.product(productId)
             val productBatchesByArea = HashMap<String, ArrayList<Batch>>(4)
             val attentionCandidates = ArrayList<Batch>()
+            val scheduledMap = HashMap<CalendarDate, ArrayList<CalendarBatch>>()
             var expiredCount = 0
             var expiringCount = 0
 
@@ -464,7 +507,7 @@ data class InventoryContent(
             for (i in activeBatches.indices) {
                 val batch = activeBatches[i]
                 val aIdx = areaIndex[batch.storageAreaId] ?: continue
-                if (inventory.product(batch.productId) == null) continue
+                val batchProduct = inventory.product(batch.productId) ?: continue
 
                 if (batch.productId == productId && product != null) {
                     productBatchesByArea.getOrPut(batch.storageAreaId) { ArrayList(2) }.add(batch)
@@ -473,6 +516,7 @@ data class InventoryContent(
                 val goodUntil = dates.of(batch)
                 if (goodUntil != null) {
                     val daysLeft = today.daysUntil(goodUntil.date)
+                    val freshness = Freshness.of(daysLeft)
                     if (daysLeft < 0) {
                         expiredCount++
                         attentionCandidates.add(batch)
@@ -480,7 +524,25 @@ data class InventoryContent(
                         expiringCount++
                         attentionCandidates.add(batch)
                     }
+                    scheduledMap.getOrPut(goodUntil.date) { ArrayList(2) }.add(
+                        CalendarBatch(
+                            id = batch.id,
+                            productId = batchProduct.id,
+                            name = batchProduct.name,
+                            category = batchProduct.category,
+                            quantity = batch.quantity,
+                            unit = batchProduct.unit,
+                            areaName = areas[aIdx].name,
+                            goodUntil = goodUntil,
+                            daysLeft = daysLeft,
+                            freshness = freshness,
+                        ),
+                    )
                 }
+            }
+
+            for (dayBatches in scheduledMap.values) {
+                if (dayBatches.size > 1) dayBatches.sortWith(calendarBatchOrder)
             }
 
             val orderedAttention = if (attentionCandidates.isEmpty()) emptyList() else UseFirst.order(attentionCandidates, dates::of)
@@ -558,6 +620,7 @@ data class InventoryContent(
                 foods = nextFoods,
                 foodCount = nextFoodCount,
                 sample = sample,
+                scheduled = scheduledMap,
             )
         }
 
@@ -653,6 +716,11 @@ data class InventoryContent(
 
         /** The sources of a good-until date that is not the expiry date of the batch (rule 5.2). */
         private val notExpiryDates = setOf(GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED)
+
+        private val calendarBatchOrder = Comparator<CalendarBatch> { a, b ->
+            val nameCmp = String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
+            if (nameCmp != 0) nameCmp else a.id.compareTo(b.id)
+        }
 
         private val rowEntryOrder = Comparator<Pair<Int, FoodRow>> { a, b ->
             if (a.first != b.first) return@Comparator a.first - b.first

@@ -48,8 +48,30 @@ class PrintedDatesTest {
         assertEquals(listOf("2027-03-13"), dates("13/03/2027", order = DateOrder.MONTH_FIRST))
         // The same day and month give one date.
         assertEquals(listOf("2027-05-05"), dates("05/05/27"))
-        // A year of two digits first is not a form of a printed date.
-        assertEquals(emptyList<String>(), dates("27-03-15"))
+    }
+
+    @Test
+    fun aYearOfTwoDigitsCanComeFirst() {
+        // With the year last, 2015 is too long ago and 27 is not a month: only the year first gives a date.
+        assertEquals(listOf("2027-03-15"), dates("27-03-15"))
+        assertEquals(listOf("2027-03-15"), dates("27.03.15"))
+        assertEquals(listOf("2027-03-15"), dates("27/03/15"))
+        assertEquals(listOf("2027-03-15"), dates("EXP 27 03 15"))
+        assertEquals(listOf("2027-03-15"), dates("27-03-15", order = DateOrder.MONTH_FIRST))
+        // 30 February does not exist, but the year first gives 27 February 2030.
+        assertEquals(listOf("2030-02-27"), dates("30/02/27"))
+        // Both forms give a date that is not long ago: both are candidates, the form of the locale first.
+        assertEquals(listOf("2030-04-27", "2027-04-30"), dates("27.04.30"))
+        val onFirstJune2021 = PrintedDates.read(listOf("22.04.30"), date("2021-06-01"), DateOrder.DAY_FIRST)
+        assertEquals(listOf("2030-04-22", "2022-04-30"), onFirstJune2021.map { it.date.text })
+        // A year first that gives a date long ago does not add a candidate to a correct DD.MM.YY date.
+        assertEquals(listOf("2027-03-25"), dates("25.03.27"))
+        assertEquals(listOf("2027-03-25"), dates("BB 25/03/27"))
+        assertEquals(listOf("2027-04-03", "2027-03-04"), dates("03/04/27"))
+        // When the form of the locale gives a date long ago, the date with the year first comes first.
+        assertEquals(listOf("2027-03-20", "2020-03-27"), dates("27.03.20"))
+        val longAgo = read("27.03.20").last()
+        assertTrue(longAgo.longAgo)
     }
 
     @Test
@@ -61,6 +83,25 @@ class PrintedDatesTest {
         assertEquals(listOf("2027-03-31"), dates("BEST BEFORE END 03 2027"))
         assertEquals(listOf("2027-03-31"), dates("END 03 2027"))
         assertEquals(listOf("2027-03-31"), dates("03/2027"))
+        // A year of four digits, then the month.
+        val yearFirst = read("2027.03").single()
+        assertEquals("2027-03-31", yearFirst.date.text)
+        assertTrue(yearFirst.monthOnly)
+        assertEquals("2027.03", yearFirst.text)
+        assertEquals(listOf("2027-03-31"), dates("2027-03"))
+        assertEquals(listOf("2027-03-31"), dates("2027/03"))
+        assertEquals(listOf("2027-03-31"), dates("2027/3"))
+        assertEquals(listOf("2028-02-29"), dates("BBE: 2028.02"))
+        assertEquals(DateKind.EXPIRATION, read("EXP 2027 03").single().kind)
+        assertEquals(listOf("2027-03-31"), dates("END 2027 03"))
+        // A full date with the year first is one date, not a month.
+        assertEquals(listOf("2027-03-15"), dates("2027.03.15"))
+        assertEquals(listOf("2027-03-15"), dates("EXP 2027 03 15"))
+        // A space, or a month of one digit after a dot, needs a label word: a number and a count have the same form.
+        assertEquals(emptyList<String>(), dates("2027 03"))
+        assertEquals(emptyList<String>(), dates("2027.3"))
+        assertEquals(emptyList<String>(), dates("2027.13"))
+        assertEquals(emptyList<String>(), dates("1998.03"))
         // A price and a weight have the form of a month and a year of two digits. With no label word, they are not dates.
         assertEquals(emptyList<String>(), dates("03.27"))
         assertEquals(emptyList<String>(), dates("4.29 €"))
@@ -212,7 +253,7 @@ class PrintedDatesTest {
     @Test
     fun aDateThatDoesNotExistIsNotACandidate() {
         assertEquals(emptyList<String>(), dates("31.02.2027"))
-        assertEquals(emptyList<String>(), dates("30/02/27"))
+        assertEquals(emptyList<String>(), dates("30/02/32"))
         assertEquals(emptyList<String>(), dates("00.03.2027"))
         assertEquals(emptyList<String>(), dates("13.13.2027"))
         assertEquals(emptyList<String>(), dates("32 MAR 2027"))

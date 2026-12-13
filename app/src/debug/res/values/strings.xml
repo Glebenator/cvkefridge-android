@@ -13,5 +13,6 @@
     <string name="debug_ocr_copy" translatable="false">Copy</string>
     <string name="debug_ocr_copied" translatable="false">Copied</string>
     <string name="debug_ocr_waiting" translatable="false">Waiting for camera frames…</string>
-    <string name="debug_ocr_enhanced_preview" translatable="false">Preprocessed dot-matrix scan band</string>
+    <string name="debug_ocr_enhanced_preview" translatable="false">Enhanced crop of the last still read</string>
+    <string name="debug_ocr_still_crop" translatable="false">Original crop of the last still read</string>
 </resources>

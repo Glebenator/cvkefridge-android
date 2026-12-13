@@ -64,4 +64,17 @@ class DateLineLayoutTest {
         assertEquals(0.05f + 0.25f * 0.90f, mapped.left, 0.001f)
         assertEquals(0.25f + 0.50f * 0.50f, mapped.top, 0.001f)
     }
+
+    @Test
+    fun aScanWindowBandReplacesTheFixedBand() {
+        val boxes = listOf(
+            RecognizedBox("BEST BEFORE", left = 300, top = 120, right = 700, bottom = 160),
+            RecognizedBox("13.03.27", left = 350, top = 180, right = 650, bottom = 220),
+            RecognizedBox("500 g", left = 400, top = 600, right = 600, bottom = 640),
+        )
+        val band = NormalizedRect(0.2f, 0.1f, 0.8f, 0.25f)
+        val result = DateLineLayout.extract(boxes, width = 1000, height = 1000, filterToBand = true, band = band)
+        assertEquals(listOf("BEST BEFORE", "13.03.27"), result.mergedLines)
+        assertEquals(listOf("500 g"), result.rawOutOfBand)
+    }
 }

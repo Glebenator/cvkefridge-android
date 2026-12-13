@@ -80,7 +80,9 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -111,6 +113,7 @@ import com.cvke.fridge.scan.CameraStatus
 import com.cvke.fridge.scan.ScanCamera
 import com.cvke.fridge.scan.ScanDebouncer
 import com.cvke.fridge.scan.ScanRead
+import com.cvke.fridge.scan.ScanWindowSpec
 import com.cvke.fridge.scan.deviceToday
 import com.cvke.fridge.scan.scannedCode
 import com.cvke.fridge.ui.theme.BrandSpinner
@@ -377,6 +380,9 @@ internal fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
  * read, the hint below the window says what helps.
  *
  * @param windowHeightRatio The height of the scan window for its width: a barcode is higher than a line of text.
+ * @param hint A hint in the place of the hints of [texts], or null.
+ * @param highlightWindow True to show a stronger frame on the scan window, for example while the text in it is stable.
+ * @param onScanWindow Gets the scan window in the pixels of the camera area, each time the area changes its size.
  */
 @Composable
 internal fun CameraView(
@@ -385,9 +391,14 @@ internal fun CameraView(
     texts: CameraTexts,
     windowHeightRatio: Float,
     overlay: @Composable BoxScope.() -> Unit = {},
+    @StringRes hint: Int? = null,
+    highlightWindow: Boolean = false,
+    onScanWindow: ((ScanWindowSpec) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    val density = LocalDensity.current
+    val updatedOnScanWindow by rememberUpdatedState(onScanWindow)
     LaunchedEffect(camera, owner) { camera.run(context.applicationContext, owner) }
     DisplayRotation(camera::setTargetRotation)
     val request by camera.surfaceRequest.collectAsStateWithLifecycle()
@@ -407,7 +418,17 @@ internal fun CameraView(
         }
     }
     val description = stringResource(texts.description)
-    Box(Modifier.fillMaxSize().background(scheme.scrim).semantics { contentDescription = description }.testTag("camera")) {
+    val windowModifier = if (onScanWindow == null) {
+        Modifier
+    } else {
+        Modifier.onSizeChanged { size ->
+            val width = size.width.toFloat()
+            val height = size.height.toFloat()
+            val window = scanWindowRect(width, height, windowHeightRatio, with(density) { SCAN_WINDOW_MAX_WIDTH.toPx() })
+            updatedOnScanWindow?.invoke(ScanWindowSpec(width, height, window.left, window.top, window.right, window.bottom))
+        }
+    }
+    Box(Modifier.fillMaxSize().background(scheme.scrim).semantics { contentDescription = description }.testTag("camera").then(windowModifier)) {
         request?.let { surface ->
             val transformer = remember { MutableCoordinateTransformer() }
             CameraXViewfinder(
@@ -428,7 +449,7 @@ internal fun CameraView(
                 coordinateTransformer = transformer,
             )
         }
-        ScanWindow(windowHeightRatio)
+        ScanWindow(windowHeightRatio, highlightWindow)
         overlay()
         // While the reader does not read (a lookup, or a date to confirm), the hint has nothing to say.
         if (reading) Surface(
@@ -438,7 +459,7 @@ internal fun CameraView(
             contentColor = scheme.inverseOnSurface,
         ) {
             Text(
-                stringResource(if (slow) texts.slowHint else texts.hint),
+                stringResource(hint ?: if (slow) texts.slowHint else texts.hint),
                 Modifier.padding(horizontal = 16.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("scan_hint"),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -470,27 +491,37 @@ private fun DisplayRotation(onRotation: (Int) -> Unit) {
     }
 }
 
-/** The window in the middle of the camera picture: the picture outside it is darker, and the window has a frame. */
+/** The largest width of the scan window. */
+private val SCAN_WINDOW_MAX_WIDTH = 340.dp
+
+/** The scan window in the middle of a camera area of [width] by [height] pixels. */
+private fun scanWindowRect(width: Float, height: Float, heightRatio: Float, maxWidth: Float): Rect {
+    val windowWidth = minOf(width * 0.8f, maxWidth)
+    val windowHeight = minOf(windowWidth * heightRatio, height * 0.5f)
+    return Rect((width - windowWidth) / 2, (height - windowHeight) / 2, (width + windowWidth) / 2, (height + windowHeight) / 2)
+}
+
+/**
+ * The window in the middle of the camera picture: the picture outside it is darker, and the window has a frame. With
+ * [highlight], the frame is wider and has the primary colour.
+ */
 @Composable
-private fun ScanWindow(heightRatio: Float) {
+private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Canvas(Modifier.fillMaxSize()) {
-        val width = minOf(size.width * 0.8f, 340.dp.toPx())
-        val height = minOf(width * heightRatio, size.height * 0.5f)
-        val window = RoundRect(
-            left = (size.width - width) / 2,
-            top = (size.height - height) / 2,
-            right = (size.width + width) / 2,
-            bottom = (size.height + height) / 2,
-            cornerRadius = CornerRadius(16.dp.toPx()),
-        )
+        val rect = scanWindowRect(size.width, size.height, heightRatio, SCAN_WINDOW_MAX_WIDTH.toPx())
+        val window = RoundRect(rect, CornerRadius(16.dp.toPx()))
         val outside = Path().apply {
             fillType = PathFillType.EvenOdd
             addRect(Rect(Offset.Zero, Size(size.width, size.height)))
             addRoundRect(window)
         }
         drawPath(outside, scheme.scrim.copy(alpha = 0.45f))
-        drawPath(Path().apply { addRoundRect(window) }, scheme.primaryContainer, style = Stroke(3.dp.toPx()))
+        drawPath(
+            Path().apply { addRoundRect(window) },
+            if (highlight) scheme.primary else scheme.primaryContainer,
+            style = Stroke((if (highlight) 4.dp else 3.dp).toPx()),
+        )
     }
 }
 

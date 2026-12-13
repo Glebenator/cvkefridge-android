@@ -29,6 +29,25 @@
         <item quantity="other">Nothing has expired, and nothing expires in the next %1$d days.</item>
     </plurals>
 
+    <!-- The expiry calendar on Home. -->
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_previous_week">Previous week</string>
+    <string name="calendar_next_week">Next week</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_week_view">Week</string>
+    <string name="calendar_month_view">Month</string>
+    <string name="calendar_day_empty">Nothing expires on this day.</string>
+    <!-- %1$s is a formatted date, for example "18 Nov 2026". -->
+    <string name="calendar_jump_next">Next expiry: %1$s</string>
+    <!-- %1$s is a full formatted date, %2$d is the number of batches expiring that day. -->
+    <plurals name="calendar_day_description">
+        <item quantity="one">%1$s, %2$d item</item>
+        <item quantity="other">%1$s, %2$d items</item>
+    </plurals>
+    <!-- %1$s is a full formatted date. -->
+    <string name="calendar_day_empty_description">%1$s, no items</string>
+
     <!-- About -->
     <string name="about">About</string>
     <!-- %1$s is the version with the build number, for example "0.1.0 (1)". -->
@@ -606,6 +625,16 @@
     <string name="date_camera_denied_body">To scan a date, allow the camera. You can also enter the date.</string>
     <string name="date_camera_none_body">Enter the date.</string>
     <string name="date_camera_failed_body">Another app can use the camera now. Close that app, or enter the date.</string>
+    <!-- The button that takes a photo of the date in the window and reads it now. -->
+    <string name="action_read_date">Read the date</string>
+    <!-- While the phone reads the photo of the date. -->
+    <string name="date_scan_reading">Reading the date…</string>
+    <!-- The photo of the date had no date that the phone could read. The camera reads again. -->
+    <string name="date_scan_no_date">The phone found no date. Hold the package still, move the phone a bit farther back and use 2x zoom, or change the angle.</string>
+    <!-- After a photo with no date, the camera waits until the text in the window changes. -->
+    <string name="date_scan_hint_move">Put the date in the window, or select Read the date.</string>
+    <!-- For screen readers: the photo of the date above the result. The app keeps it only while the result shows. -->
+    <string name="date_result_photo_description">Photo of the text that the phone read</string>
     <!-- The date that the camera read. The person must accept it: the app does not save it by itself. -->
     <string name="date_result_one_title">Is this the date on the package?</string>
     <string name="date_result_many_title">Which date is on the package?</string>

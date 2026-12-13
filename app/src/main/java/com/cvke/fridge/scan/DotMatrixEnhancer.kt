@@ -6,7 +6,7 @@ import kotlin.math.ceil
 import kotlin.math.exp
 
 /**
- * Image preprocessing presets for the fallback pass of [DateFrameReader] when raw OCR finds no dates.
+ * Image preprocessing presets for the passes of [StillDateReader] after the pass on the original picture finds no date.
  *
  * Industrial continuous-inkjet (CIJ) dates are printed as discrete dots with visible gaps on curved, glossy packaging.
  * Area-downscaling followed by a small Gaussian blur fuses the dots into continuous strokes, and local background
@@ -27,6 +27,9 @@ enum class EnhancePreset(
 
     /** Inverted contrast for light/white inkjet prints on dark bottles or cans. */
     LIGHT_ON_DARK("Light-on-dark", targetWidth = 360, blurSigma = 1.8f, contrastGain = 3.5f, invert = true),
+
+    /** Local contrast with no blur, for faint, glossy, or etched print: the strokes stay sharp. */
+    LOCAL_CONTRAST("Contrast", targetWidth = 1280, blurSigma = 0f, contrastGain = 2.5f),
 }
 
 /** Enhanced grayscale image as packed ARGB_8888 pixels, ready for [Bitmap.createBitmap]. */
@@ -130,6 +133,50 @@ object DotMatrixEnhancer {
         }
 
         return enhanceDownscaled(luma, dstW, dstH, preset)
+    }
+
+    /**
+     * Enhances a colour picture of [width] by [height] pixels with [preset]. [readRow] puts the ARGB pixels of one row
+     * into its array, so the picture is read one row at a time with no copy of all its pixels.
+     */
+    fun enhanceArgb(width: Int, height: Int, preset: EnhancePreset, readRow: (y: Int, row: IntArray) -> Unit): EnhancedImage? {
+        val (luma, dstW, dstH) = downscaleLuma(width, height, preset.targetWidth, readRow) ?: return null
+        return enhanceDownscaled(luma, dstW, dstH, preset)
+    }
+
+    /**
+     * The luminance of a colour picture of [width] by [height] pixels, with area averaging to at most [targetWidth]
+     * pixels wide. [readRow] puts the ARGB pixels of one row into its array.
+     */
+    internal fun downscaleLuma(
+        width: Int,
+        height: Int,
+        targetWidth: Int,
+        readRow: (y: Int, row: IntArray) -> Unit,
+    ): Triple<FloatArray, Int, Int>? {
+        if (width <= 0 || height <= 0 || targetWidth <= 0) return null
+        val dstW = minOf(width, targetWidth)
+        val dstH = ((height.toLong() * dstW + width / 2) / width).toInt().coerceAtLeast(1)
+        val sums = FloatArray(dstW * dstH)
+        val counts = IntArray(dstW * dstH)
+        val row = IntArray(width)
+        val column = IntArray(width) { x -> (x.toLong() * dstW / width).toInt().coerceAtMost(dstW - 1) }
+        for (y in 0 until height) {
+            readRow(y, row)
+            val dy = (y.toLong() * dstH / height).toInt().coerceAtMost(dstH - 1)
+            val base = dy * dstW
+            for (x in 0 until width) {
+                val argb = row[x]
+                val r = (argb shr 16) and 0xFF
+                val g = (argb shr 8) and 0xFF
+                val b = argb and 0xFF
+                val index = base + column[x]
+                sums[index] += 0.299f * r + 0.587f * g + 0.114f * b
+                counts[index]++
+            }
+        }
+        for (i in sums.indices) if (counts[i] > 0) sums[i] /= counts[i]
+        return Triple(sums, dstW, dstH)
     }
 
     /** Applies Gaussian dot-fusion blur and local background contrast normalization to a downscaled luma buffer. */

@@ -2,6 +2,7 @@ package com.cvke.fridge
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -44,8 +45,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cvke.fridge.core.CalendarDate
-import com.cvke.fridge.scan.DateScanBand
+import com.cvke.fridge.inventory.DateCandidate
 import com.cvke.fridge.scan.DateScanDebugFrame
+import com.cvke.fridge.scan.GateState
+import com.cvke.fridge.scan.LiveText
+import com.cvke.fridge.scan.NormalizedRect
+import com.cvke.fridge.scan.StillDebugSummary
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -71,8 +76,9 @@ fun DateScanDebugButton(enabled: Boolean, onToggle: () -> Unit, modifier: Modifi
 }
 
 /**
- * Draws the active [DateScanBand] and every recognised OCR text box over the camera preview in debug builds. Green
- * boxes are inside the active scan band; amber boxes were seen outside the band and ignored.
+ * Draws the scan window, the band that the date parser reads, and every recognised OCR text box over the camera
+ * preview in debug builds. Green boxes are inside the band; amber boxes were seen outside the band and ignored. The
+ * frame shows only its visible part ([DateScanDebugFrame.visible]) in the viewfinder, with fill centre.
  */
 @Composable
 fun DateScanDebugOverlay(
@@ -92,26 +98,26 @@ fun DateScanDebugOverlay(
     Canvas(modifier) {
         val frameW = frame.frameWidth.toFloat()
         val frameH = frame.frameHeight.toFloat()
-        val scale = maxOf(size.width / frameW, size.height / frameH)
-        val scaledW = frameW * scale
-        val scaledH = frameH * scale
-        val offsetX = (size.width - scaledW) / 2f
-        val offsetY = (size.height - scaledH) / 2f
+        val visibleW = (frame.visible.width * frameW).coerceAtLeast(1f)
+        val visibleH = (frame.visible.height * frameH).coerceAtLeast(1f)
+        val scale = maxOf(size.width / visibleW, size.height / visibleH)
+        val offsetX = (size.width - visibleW * scale) / 2f
+        val offsetY = (size.height - visibleH * scale) / 2f
 
-        fun mapX(nx: Float) = offsetX + nx * scaledW
-        fun mapY(ny: Float) = offsetY + ny * scaledH
+        fun mapX(nx: Float) = offsetX + (nx - frame.visible.left) * frameW * scale
+        fun mapY(ny: Float) = offsetY + (ny - frame.visible.top) * frameH * scale
 
-        // Active scan band (cyan dashed box).
-        val bandLeft = mapX(DateScanBand.MIN_X)
-        val bandTop = mapY(DateScanBand.MIN_Y)
-        val bandRight = mapX(DateScanBand.MAX_X)
-        val bandBottom = mapY(DateScanBand.MAX_Y)
-        drawRect(
-            color = Color(0xCC00E5FF),
-            topLeft = Offset(bandLeft, bandTop),
-            size = Size(bandRight - bandLeft, bandBottom - bandTop),
-            style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
-        )
+        fun dashed(rect: NormalizedRect, color: Color) {
+            drawRect(
+                color = color,
+                topLeft = Offset(mapX(rect.left), mapY(rect.top)),
+                size = Size(mapX(rect.right) - mapX(rect.left), mapY(rect.bottom) - mapY(rect.top)),
+                style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
+            )
+        }
+        // The band that the date parser reads (cyan), and the scan window of the auto capture (magenta).
+        dashed(frame.band, Color(0xCC00E5FF))
+        dashed(frame.window, Color(0xCCFF4081))
 
         val strokeWidth = 1.5.dp.toPx()
         val pad = 2.dp.toPx()
@@ -146,14 +152,18 @@ fun DateScanDebugOverlay(
 }
 
 /**
- * Live OCR telemetry card on the date scanner (debug builds only): frame stats, preprocessed dot-matrix crop preview,
- * raw/merged OCR lines from Pass 1 and Pass 2, parsed candidates, debouncer confirmation progress, plus Freeze & Copy.
+ * OCR telemetry card on the date scanner (debug builds only). Stage 1: the live frame (size, sharpness, gate state,
+ * text in the window, parsed candidates, confirmation progress). Stage 2: the last still read (resolution, crop, each
+ * pass with its lines, the winning pass, the time, and the crops). With Freeze and Copy.
  */
 @Composable
 fun DateScanDebugPanel(
     enabled: Boolean,
     frozen: Boolean,
     frame: DateScanDebugFrame?,
+    gateState: GateState,
+    liveText: LiveText,
+    still: StillDebugSummary?,
     zoomRatio: Float,
     pending: List<Pair<CalendarDate, Int>>,
     requiredConfirmations: Int,
@@ -188,10 +198,13 @@ fun DateScanDebugPanel(
                     TextButton(onClick = onToggleFreeze, Modifier.testTag("date_debug_freeze")) {
                         Text(stringResource(if (frozen) R.string.debug_ocr_resume else R.string.debug_ocr_freeze))
                     }
-                    if (frame != null) {
+                    if (frame != null || still != null) {
                         TextButton(
                             onClick = {
-                                val report = formatDebugReport(frame, zoomRatio, pending, requiredConfirmations)
+                                val report = buildString {
+                                    frame?.let { appendLine(formatDebugReport(it, zoomRatio, pending, requiredConfirmations, gateState)) }
+                                    still?.let { append(formatStillReport(it)) }
+                                }.trimEnd()
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("CVKE OCR Debug", report))
                                 copied = true
@@ -203,52 +216,33 @@ fun DateScanDebugPanel(
                     }
                 }
             }
+            Text("Stage 1 · live", color = scheme.primary, style = mono)
             if (frame == null) {
                 Text(stringResource(R.string.debug_ocr_waiting), color = scheme.onSurfaceVariant, style = mono)
             } else {
                 Text(
                     String.format(
                         Locale.US,
-                        "#%d • %dx%d • %.1fx • %s • %dms",
+                        "#%d • %dx%d • %.1fx • %dms • sharp %.1f",
                         frame.frameNumber,
                         frame.frameWidth,
                         frame.frameHeight,
                         zoomRatio,
-                        frame.passLabel,
                         frame.durationMillis,
+                        frame.sharpness,
                     ),
                     color = scheme.onSurface,
                     style = mono,
                 )
-                val preview = frame.enhancedPreview
-                if (preview != null) {
-                    val imageBitmap = remember(preview) { preview.asImageBitmap() }
-                    Image(
-                        bitmap = imageBitmap,
-                        contentDescription = stringResource(R.string.debug_ocr_enhanced_preview),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 96.dp)
-                            .border(1.dp, scheme.outlineVariant),
-                        contentScale = ContentScale.Fit,
-                    )
-                }
+                Text("Gate: ${gateState.name} • text ${liveText.name}", color = scheme.onSurface, style = mono)
                 Text(
-                    "Raw in-band (${frame.rawInBandLines.size}): ${formatLines(frame.rawInBandLines)}",
+                    "Window (${frame.windowLines.size}): ${formatLines(frame.windowLines)}",
                     color = scheme.onSurfaceVariant,
                     style = mono,
                 )
-                if (frame.mergedLines != frame.rawInBandLines) {
+                if (frame.mergedLines != frame.windowLines) {
                     Text(
-                        "Merged (${frame.mergedLines.size}): ${formatLines(frame.mergedLines)}",
-                        color = scheme.onSurface,
-                        style = mono,
-                    )
-                }
-                val fallback = frame.fallbackPassLabel
-                if (fallback != null) {
-                    Text(
-                        "$fallback (${frame.fallbackMergedLines.size}): ${formatLines(frame.fallbackMergedLines)}",
+                        "Band (${frame.mergedLines.size}): ${formatLines(frame.mergedLines)}",
                         color = scheme.onSurface,
                         style = mono,
                     )
@@ -262,13 +256,8 @@ fun DateScanDebugPanel(
                         style = mono,
                     )
                 }
-                val parsedText = if (frame.candidates.isEmpty()) {
-                    "none"
-                } else {
-                    frame.candidates.joinToString("; ") { "${it.date.text} [${it.kind.name}] \"${it.text}\"" }
-                }
                 Text(
-                    "Parsed: $parsedText",
+                    "Parsed: ${formatCandidates(frame.candidates)}",
                     color = if (frame.candidates.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant,
                     style = mono,
                 )
@@ -279,8 +268,55 @@ fun DateScanDebugPanel(
                     Text("Confirming: $pendingText", color = scheme.primary, style = mono)
                 }
             }
+            if (still != null) {
+                Text("Stage 2 · last still", color = scheme.primary, style = mono)
+                Text(
+                    String.format(
+                        Locale.US,
+                        "%s • still %dx%d • crop %dx%d • %dms • won: %s",
+                        still.trigger.name,
+                        still.stillWidth,
+                        still.stillHeight,
+                        still.cropWidth,
+                        still.cropHeight,
+                        still.totalMillis,
+                        still.winningPass ?: "none",
+                    ),
+                    color = scheme.onSurface,
+                    style = mono,
+                )
+                for (pass in still.passes) {
+                    Text(
+                        "${pass.label} ${pass.width}x${pass.height} ${pass.millis}ms → ${pass.candidates}: ${formatLines(pass.lines)}",
+                        color = if (pass.label == still.winningPass) scheme.primary else scheme.onSurfaceVariant,
+                        style = mono,
+                    )
+                }
+                Text(
+                    "Parsed: ${formatCandidates(still.candidates)}",
+                    color = if (still.candidates.isNotEmpty()) scheme.primary else scheme.onSurfaceVariant,
+                    style = mono,
+                )
+                DebugBitmap(still.crop, stringResource(R.string.debug_ocr_still_crop))
+                DebugBitmap(still.enhancedPreview, stringResource(R.string.debug_ocr_enhanced_preview))
+            }
         }
     }
+}
+
+@Composable
+private fun DebugBitmap(bitmap: Bitmap?, description: String) {
+    if (bitmap == null || bitmap.isRecycled) return
+    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+    Image(
+        bitmap = imageBitmap,
+        contentDescription = description,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 96.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        contentScale = ContentScale.Fit,
+    )
 }
 
 /** Logs concise per-frame OCR telemetry to Logcat (`adb logcat -s DateScan`) in debug builds. */
@@ -289,49 +325,70 @@ fun logDateScanDebug(
     zoomRatio: Float,
     pending: List<Pair<CalendarDate, Int>>,
     requiredConfirmations: Int,
+    gateState: GateState,
 ) {
-    Log.d("DateScan", formatDebugReport(frame, zoomRatio, pending, requiredConfirmations).replace('\n', ' '))
+    Log.d("DateScan", formatDebugReport(frame, zoomRatio, pending, requiredConfirmations, gateState).replace('\n', ' '))
+}
+
+/** Logs the passes of the last still read to Logcat (`adb logcat -s DateScan`) in debug builds. */
+fun logDateScanStill(still: StillDebugSummary) {
+    Log.d("DateScan", formatStillReport(still).replace('\n', ' '))
 }
 
 private fun formatLines(lines: List<String>): String =
     if (lines.isEmpty()) "(none)" else lines.joinToString(" | ") { "\"$it\"" }
+
+private fun formatCandidates(candidates: List<DateCandidate>): String =
+    if (candidates.isEmpty()) "none" else candidates.joinToString("; ") { "${it.date.text} [${it.kind.name}] \"${it.text}\"" }
 
 private fun formatDebugReport(
     frame: DateScanDebugFrame,
     zoomRatio: Float,
     pending: List<Pair<CalendarDate, Int>>,
     requiredConfirmations: Int,
+    gateState: GateState,
 ): String = buildString {
     appendLine(
         String.format(
             Locale.US,
-            "Frame #%d (%dx%d, %.1fx, %s, %dms)",
+            "Live #%d (%dx%d, %.1fx, %dms, sharp %.1f, gate %s)",
             frame.frameNumber,
             frame.frameWidth,
             frame.frameHeight,
             zoomRatio,
-            frame.passLabel,
             frame.durationMillis,
+            frame.sharpness,
+            gateState.name,
         ),
     )
-    appendLine("Raw in-band: ${formatLines(frame.rawInBandLines)}")
-    if (frame.mergedLines != frame.rawInBandLines) {
-        appendLine("Merged: ${formatLines(frame.mergedLines)}")
-    }
-    frame.fallbackPassLabel?.let { label ->
-        appendLine("$label: ${formatLines(frame.fallbackMergedLines)}")
-    }
+    appendLine("Window: ${formatLines(frame.windowLines)}")
+    appendLine("Band: ${formatLines(frame.mergedLines)}")
     if (frame.outOfBandLines.isNotEmpty()) {
         appendLine("Outside band: ${formatLines(frame.outOfBandLines)}")
     }
-    val parsed = if (frame.candidates.isEmpty()) {
-        "none"
-    } else {
-        frame.candidates.joinToString("; ") { "${it.date.text} [${it.kind.name}] \"${it.text}\"" }
-    }
-    appendLine("Parsed: $parsed")
+    appendLine("Parsed: ${formatCandidates(frame.candidates)}")
     if (pending.isNotEmpty()) {
         append("Confirming: ")
         append(pending.joinToString(", ") { (d, c) -> "${d.text} ($c/$requiredConfirmations)" })
     }
+}.trimEnd()
+
+private fun formatStillReport(still: StillDebugSummary): String = buildString {
+    appendLine(
+        String.format(
+            Locale.US,
+            "Still %s (%dx%d, crop %dx%d, %dms, won %s)",
+            still.trigger.name,
+            still.stillWidth,
+            still.stillHeight,
+            still.cropWidth,
+            still.cropHeight,
+            still.totalMillis,
+            still.winningPass ?: "none",
+        ),
+    )
+    for (pass in still.passes) {
+        appendLine("${pass.label} ${pass.width}x${pass.height} ${pass.millis}ms -> ${pass.candidates}: ${formatLines(pass.lines)}")
+    }
+    append("Parsed: ${formatCandidates(still.candidates)}")
 }.trimEnd()

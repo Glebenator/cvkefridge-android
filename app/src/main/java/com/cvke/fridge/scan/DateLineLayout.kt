@@ -42,7 +42,7 @@ data class NormalizedBox(
  *
  * Industrial inkjet dates (such as `2027   JA   10` across a curved bottle or mold ridge) are often split by OCR into
  * separate horizontal boxes on the same visual row, or separated from their label by stray dot noise (`•`). This layout
- * step filters boxes to [DateScanBand], drops punctuation-only noise, and merges fragments that lie on the same visual
+ * step filters boxes to the scan band, drops punctuation-only noise, and merges fragments that lie on the same visual
  * row from left to right.
  */
 object DateLineLayout {
@@ -56,7 +56,8 @@ object DateLineLayout {
     /**
      * Extracts merged visual lines from [boxes] read on an image of size [width] by [height].
      *
-     * When [filterToBand] is true, only boxes whose centre lies inside [DateScanBand] are parsed. When [filterToBand]
+     * When [filterToBand] is true, only boxes whose centre lies inside [band] (in fractions of the image, by default
+     * [DateScanBand]) are parsed. When [filterToBand]
      * is false (because the image was already cropped to the band), every box is kept and mapped back to full-frame
      * normalized coordinates with [bandOffsetX], [bandOffsetY], [bandScaleX], and [bandScaleY].
      */
@@ -69,14 +70,15 @@ object DateLineLayout {
         bandOffsetY: Float = 0f,
         bandScaleX: Float = 1f,
         bandScaleY: Float = 1f,
+        band: NormalizedRect = NormalizedRect.BAND,
     ): Result {
         if (boxes.isEmpty() || width <= 0 || height <= 0) {
             return Result(emptyList(), emptyList(), emptyList(), emptyList())
         }
-        val minX = width * DateScanBand.MIN_X
-        val maxX = width * DateScanBand.MAX_X
-        val minY = height * DateScanBand.MIN_Y
-        val maxY = height * DateScanBand.MAX_Y
+        val minX = width * band.left
+        val maxX = width * band.right
+        val minY = height * band.top
+        val maxY = height * band.bottom
 
         val inBandBoxes = ArrayList<RecognizedBox>()
         val rawInBand = ArrayList<String>()

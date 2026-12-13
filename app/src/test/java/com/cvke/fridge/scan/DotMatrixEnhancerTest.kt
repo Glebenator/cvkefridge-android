@@ -111,4 +111,41 @@ class DotMatrixEnhancerTest {
             assertEquals(true, enhanced.width <= EnhancePreset.DOT_MEDIUM.targetWidth)
         }
     }
+
+    @Test
+    fun aColourPictureGivesItsLuminanceWithAreaAveragingReadOneRowAtATime() {
+        // Four columns: white, black, red, blue. The picture is 8 pixels wide and goes to 4.
+        val colours = intArrayOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFFFF0000.toInt(), 0xFF0000FF.toInt())
+        var rowsRead = 0
+        val (luma, width, height) = checkNotNull(
+            DotMatrixEnhancer.downscaleLuma(8, 4, targetWidth = 4) { _, row ->
+                rowsRead++
+                for (x in row.indices) row[x] = colours[x / 2]
+            },
+        )
+        assertEquals(4, width)
+        assertEquals(2, height)
+        assertEquals(4, rowsRead)
+        assertEquals(255f, luma[0], 0.5f)
+        assertEquals(0f, luma[1], 0.5f)
+        assertEquals(0.299f * 255, luma[2], 0.5f)
+        assertEquals(0.114f * 255, luma[3], 0.5f)
+    }
+
+    @Test
+    fun localContrastKeepsAThinDarkStrokeSharpWithNoBlur() {
+        val width = 200
+        val height = 80
+        val result = checkNotNull(
+            DotMatrixEnhancer.enhanceArgb(width, height, EnhancePreset.LOCAL_CONTRAST) { y, row ->
+                // A faint grey stroke one pixel high on a light background.
+                val value = if (y == 40) 150 else 170
+                row.fill((0xFF shl 24) or (value shl 16) or (value shl 8) or value)
+            },
+        )
+        val stroke = grayOf(result.argbPixels[40 * width + 100])
+        val above = grayOf(result.argbPixels[38 * width + 100])
+        assertTrue("Expected the faint stroke ($stroke) to be much darker than the background ($above)", stroke < above - 40)
+        assertTrue("Expected no blur next to the stroke ($above)", above >= 215)
+    }
 }
