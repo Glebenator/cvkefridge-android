@@ -37,6 +37,29 @@ class AddFoodFormTest {
     private fun estimated(text: String) = ExpiryDate(date(text), ExpirySource.ESTIMATED)
 
     @Test
+    fun twoKindsOfCheeseKeepTheirOwnDatesInEitherOrder() {
+        for ((first, second) in listOf(hardCheese to softCheese, softCheese to hardCheese)) {
+            val known = Product("cheese", "Cheese", first.category, MeasureUnit.PCS, null, first.id)
+            val form = AddFoodForm().withSuggestion(Suggestion.OfFood(second), foods, areas)
+            val action = checkNotNull(form.action(listOf(known), areas, foods, today))
+            assertNull(action.productId)
+            assertEquals(second.id, action.foodId)
+            assertEquals(foods.estimate(second.id, StorageKind.FRIDGE, today), action.expiry)
+        }
+    }
+
+    @Test
+    fun selectingARecentFoodDoesNotOverwriteManualValues() {
+        val form = AddFoodForm(quantity = "3").withArea("freezer").withExpiry(ExpiryInput.Printed(today))
+            .copy(dateType = DateType.USE_BY, quantityEdited = true)
+            .withSuggestion(Suggestion.OfProduct(milk), foods, areas).again(AgainValues("fridge", 1000), '.')
+        val action = checkNotNull(form.action(products, areas, foods, today))
+        assertEquals("freezer", action.storageAreaId)
+        assertEquals(3000L, action.quantity)
+        assertEquals(ExpiryDate(today, ExpirySource.PRINTED, DateType.USE_BY), action.expiry)
+    }
+
+    @Test
     fun aNameOfOneFoodGetsThatFoodAndItsCategory() {
         val form = AddFoodForm().withName("butter", foods, areas)
         assertEquals("f-butter", form.foodId)
@@ -133,7 +156,12 @@ class AddFoodFormTest {
 
     @Test
     fun aFormWithAProblemSavesNothing() {
-        assertEquals(NameError.EMPTY, AddFoodForm(name = "  ").nameError())
+        for (name in listOf("  ", "\u200B", "\u2066\u200D", "\u0301")) {
+            assertEquals(NameError.EMPTY, AddFoodForm(name = name).nameError())
+        }
+        for (name in listOf("شاي", "寿司", "Crème", "🥕")) {
+            assertNull(AddFoodForm(name = name).nameError())
+        }
         assertEquals(NameError.TOO_LONG, AddFoodForm(name = "a".repeat(81)).nameError())
         assertNull(AddFoodForm(name = " ").action(products, areas, foods, today))
         assertNull(AddFoodForm(name = "Rice", quantity = "0").action(products, areas, foods, today))
@@ -147,8 +175,9 @@ class AddFoodFormTest {
     }
 
     @Test
-    fun theFirstStorageAreaIsTheLastOneUsedThenTheOpenTabThenTheFridge() {
-        assertEquals("pantry-1", AddFoodForm.startArea("pantry-1", "freezer", areas))
+    fun theFirstStorageAreaIsTheOpenTabThenTheLastOneUsedThenTheFridge() {
+        assertEquals("freezer", AddFoodForm.startArea("pantry-1", "freezer", areas))
+        assertEquals("pantry-1", AddFoodForm.startArea("pantry-1", "deleted", areas))
         assertEquals("freezer", AddFoodForm.startArea(null, "freezer", areas))
         assertEquals("freezer", AddFoodForm.startArea("deleted", "freezer", areas))
         assertEquals("fridge", AddFoodForm.startArea(null, null, areas))
@@ -243,6 +272,7 @@ class AddFoodFormTest {
                 category = Category.CONDIMENT,
                 quantity = "400",
                 unit = MeasureUnit.G,
+                unitSpecified = true,
                 storageAreaId = "pantry-1",
                 barcode = "3017620422003",
             ),

@@ -194,7 +194,7 @@ object InventoryActions {
      */
     fun plan(action: InventoryAction, inventory: Inventory, today: CalendarDate, foods: FoodTable, newId: () -> String): Planned = when (action) {
         is InventoryAction.AddFood -> addFood(action, inventory, today, newId)
-        is InventoryAction.SaveProduct -> Planned.Changes(listOf(ChangeBody.ProductSaved(action.product)))
+        is InventoryAction.SaveProduct -> saveProduct(action.product, inventory, foods)
         is InventoryAction.EditBatch -> Planned.Changes(listOf(action.edit))
         is InventoryAction.Take -> take(action, inventory, today, foods)
         is InventoryAction.OpenBatch -> Planned.Changes(
@@ -215,8 +215,14 @@ object InventoryActions {
             val name = inventory.product(action.productId)?.name.orEmpty()
             Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.Deleted(name), undoable = true)
         }
-        is InventoryAction.SaveStorageArea ->
-            Planned.Changes(listOf(ChangeBody.StorageAreaSaved(action.id ?: newId(), action.name, action.kind)))
+        is InventoryAction.SaveStorageArea -> {
+            val area = action.id?.let { inventory.area(it) }
+            if (area != null && area.kind != action.kind && inventory.activeBatches.any { it.storageAreaId == area.id }) {
+                Planned.Refused(RejectionReason.STORAGE_AREA_IN_USE)
+            } else {
+                Planned.Changes(listOf(ChangeBody.StorageAreaSaved(action.id ?: newId(), action.name, action.kind)))
+            }
+        }
         is InventoryAction.DeleteStorageArea -> {
             val name = inventory.area(action.id)?.name.orEmpty()
             Planned.Changes(listOf(ChangeBody.StorageAreaDeleted(action.id)), NoticeMessage.Deleted(name), undoable = true)
@@ -229,6 +235,28 @@ object InventoryActions {
             }
     }
 
+    private fun saveProduct(product: Product, inventory: Inventory, foods: FoodTable): Planned {
+        val previous = inventory.product(product.id) ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
+        if (product.unit != previous.unit && inventory.batches.any { it.productId == product.id }) {
+            return Planned.Refused(RejectionReason.INVALID_QUANTITY)
+        }
+        val changes = mutableListOf<ChangeBody>(ChangeBody.ProductSaved(product))
+        if (previous.foodId != product.foodId) {
+            for (batch in inventory.activeBatches) {
+                if (batch.productId != product.id || batch.expiry?.source != ExpirySource.ESTIMATED) continue
+                val area = inventory.area(batch.storageAreaId) ?: return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)
+                val estimate = product.foodId?.let { foods.estimate(it, area.kind, batch.dateAdded) }
+                if (batch.expiry != estimate) {
+                    changes += ChangeBody.BatchEdited(
+                        batch.id, batch.quantity, area.id, batch.dateAdded, estimate,
+                        batch.openedDate, batch.frozenDate, batch.thawedDate,
+                    )
+                }
+            }
+        }
+        return Planned.Changes(changes)
+    }
+
     /**
      * A barcode belongs to one product. A new product gets the barcode of the action. A product in the inventory with
      * no barcode gets it also, so that the next scan finds it. The barcode is not saved when another product has it:
@@ -239,7 +267,9 @@ object InventoryActions {
         val barcode = action.barcode?.takeIf { code ->
             inventory.products.none { it.id != productId && it.barcode?.let(Barcodes::normalize) == code }
         }
-        val existing = action.productId?.let(inventory::product)
+        val existing = action.productId?.let { inventory.product(it) ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT) }
+        if (existing != null && existing.unit != action.unit) return Planned.Refused(RejectionReason.INVALID_QUANTITY)
+        if (existing != null && existing.foodId != action.foodId) return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         // A product in the inventory gets the barcode when it has none, and the note and the storage text when the
         // action has them.
         val changed = existing?.copy(
@@ -265,7 +295,10 @@ object InventoryActions {
         val product = inventory.product(action.productId)
             ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         val first = action.batchIds.firstOrNull() ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
-        val batches = action.batchIds.distinct().mapNotNull(inventory::batch)
+        val batches = action.batchIds.distinct().map { id ->
+            inventory.batch(id)?.takeIf { it.productId == action.productId }
+                ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+        }
         val plan = UseFirst.plan(batches, action.productId, action.quantity, inventory.goodUntilDates(foods)::of)
         // With an empty plan, the replay gives the reason: the batch is not there, it has ended, or the quantity is 0.
         val takes = plan.takes.map { it.batchId to it.quantity }.ifEmpty { listOf(first to action.quantity) }
@@ -331,9 +364,10 @@ object InventoryActions {
         if (action.batchIds.isEmpty()) return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val name = inventory.product(action.productId)?.name.orEmpty()
         val ids = action.batchIds.toSet()
+        if (ids.any { inventory.batch(it)?.productId != action.productId }) return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         val others = inventory.batches.any { it.productId == action.productId && it.id !in ids }
         return if (others) {
-            Planned.Changes(action.batchIds.map(ChangeBody::BatchDeleted), NoticeMessage.BatchDeleted(name, action.batchIds.size), undoable = true)
+            Planned.Changes(ids.map(ChangeBody::BatchDeleted), NoticeMessage.BatchDeleted(name, ids.size), undoable = true)
         } else {
             Planned.Changes(listOf(ChangeBody.ProductDeleted(action.productId)), NoticeMessage.Deleted(name), undoable = true)
         }

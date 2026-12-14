@@ -40,7 +40,7 @@ class BarcodeDeviceTest : DeviceTest() {
         rule.onNodeWithTag("name_scan").performClick()
         waitFor(hasTestTag("scan_screen"))
         // The scanner says what leaves the phone.
-        rule.onNodeWithTag("scan_privacy").assertTextContains("Only the barcode number goes to Open Food Facts", substring = true)
+        rule.onNodeWithTag("scan_privacy").assertTextContains("We send the barcode to Open Food Facts", substring = true)
     }
 
     private fun typeBarcode(barcode: String) {
@@ -93,6 +93,7 @@ class BarcodeDeviceTest : DeviceTest() {
         assertTrue("The snackbar covers the panel", undo.bottom <= panel.top)
         assertEquals(1, FakeServer.requests.size)
         assertEquals(2, inventory().batches.count { it.productId == product.id })
+        assertEquals(listOf(400_000L, 400_000L), inventory().batches.map { it.quantity })
     }
 
     @Test

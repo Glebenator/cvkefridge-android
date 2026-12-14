@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -72,6 +75,7 @@ fun StorageAreasScreen(
         form?.let { open ->
             StorageAreaDialog(
                 form = open,
+                stocked = ready.content.areas.any { it.id == open.id && it.foodCount > 0 },
                 areas = ready.inventory.storageAreas,
                 viewModel = viewModel,
                 onChange = { form = it },
@@ -138,6 +142,9 @@ private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDe
         // The list item is one item for screen readers. The tap and the tag of the card are on it.
         ListItem(
             modifier = (if (area.fixed) Modifier else Modifier.clickable(onClick = onEdit)).testTag("area_card_${area.id}"),
+            leadingContent = {
+                Icon(painterResource(area.kind.icon()), null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
+            },
             headlineContent = { Text(area.name) },
             supportingContent = { Text(detail) },
             trailingContent = if (area.fixed) null else {
@@ -164,13 +171,15 @@ private fun AreaMenu(area: StorageArea, onEdit: () -> Unit, onDelete: () -> Unit
 @Composable
 private fun StorageAreaDialog(
     form: StorageAreaForm,
+    stocked: Boolean,
     areas: List<StorageArea>,
     viewModel: FridgeViewModel,
     onChange: (StorageAreaForm) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val (token, saving, failed) = rememberFormSubmission(viewModel, onDismiss)
-    val nameError = form.nameError(areas)?.takeIf { form.checked }?.let {
+    val all = stringResource(R.string.area_all)
+    val nameError = form.nameError(areas, all)?.takeIf { form.checked }?.let {
         stringResource(
             when (it) {
                 NameError.EMPTY -> R.string.error_name_empty
@@ -192,22 +201,25 @@ private fun StorageAreaDialog(
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleSmall,
                 )
-                Text(stringResource(R.string.storage_kind_help), style = MaterialTheme.typography.bodyMedium)
-                RadioOptionList(
-                    options = StorageKind.entries,
-                    selected = form.kind,
-                    optionLabel = { stringResource(it.label()) },
-                    optionTag = { kind -> "kind_${kind.key}" },
-                    onSelect = { onChange(form.copy(kind = it)) },
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                )
+                if (stocked) {
+                    Text(stringResource(R.string.storage_kind_locked, stringResource(form.kind.label())), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(stringResource(R.string.storage_kind_help), style = MaterialTheme.typography.bodyMedium)
+                    PickerOptions {
+                        StorageKind.entries.forEach { kind ->
+                            PickerRow(stringResource(kind.label()), kind.icon(), form.kind == kind, "kind_${kind.key}") {
+                                onChange(form.copy(kind = kind))
+                            }
+                        }
+                    }
+                }
                 if (failed != null) SaveFailedNote(failed.reason)
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val action = form.action(areas)
+                    val action = form.action(areas, all)
                     when {
                         saving -> {}
                         action == null -> onChange(form.copy(checked = true))

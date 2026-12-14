@@ -73,8 +73,7 @@ class EditFormsTest {
         assertEquals(ExpiryDate(date("2027-04-30"), ExpirySource.ESTIMATED), frozen?.expiry)
         val later = form.copy(dateAdded = date("2026-11-05")).action(original, butter, areas, foods, today)?.edit
         assertEquals(ExpiryDate(date("2026-12-05"), ExpirySource.ESTIMATED), later?.expiry)
-        // The product has no food, so there is no new estimate. The estimated date of the batch stays.
-        assertEquals(original.expiry, form.copy(storageAreaId = "freezer").action(original, milk, areas, foods, today)?.edit?.expiry)
+        assertNull(form.copy(storageAreaId = "freezer").action(original, milk, areas, foods, today)?.edit?.expiry)
     }
 
     @Test

@@ -22,6 +22,7 @@ data class HistoryEntry(
     val quantity: Long,
     val outcome: Outcome,
     val date: CalendarDate,
+    val unit: MeasureUnit?,
 )
 
 /**
@@ -66,6 +67,7 @@ data class Inventory(
     val batches: List<Batch>,
     val history: List<HistoryEntry>,
     val rejected: List<Rejection>,
+    val batchIdsInAddOrder: List<String>,
 ) {
     /** The batches with a quantity above 0. */
     val activeBatches: List<Batch>
@@ -117,6 +119,7 @@ data class Inventory(
                 batches = state.batches.values.sortedBy { it.id },
                 history = state.history,
                 rejected = state.rejected,
+                batchIdsInAddOrder = state.batches.keys.toList(),
             )
         }
     }
@@ -127,7 +130,7 @@ data class Inventory(
             StorageArea.fridge.id to StorageArea.fridge,
             StorageArea.freezer.id to StorageArea.freezer,
         )
-        val batches = HashMap<String, Batch>()
+        val batches = LinkedHashMap<String, Batch>()
         val history = mutableListOf<HistoryEntry>()
         val rejected = mutableListOf<Rejection>()
 
@@ -219,7 +222,7 @@ data class Inventory(
             if (batch.quantity == 0L) return RejectionReason.BATCH_ENDED
             val taken = minOf(quantity, batch.quantity)
             batches[batchId] = batch.copy(quantity = batch.quantity - taken)
-            history += HistoryEntry(changeId, batchId, batch.productId, taken, outcome, date)
+            history += HistoryEntry(changeId, batchId, batch.productId, taken, outcome, date, products.getValue(batch.productId).unit)
             return null
         }
     }

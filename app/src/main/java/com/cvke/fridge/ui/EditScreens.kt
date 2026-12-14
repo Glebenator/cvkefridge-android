@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -61,14 +62,17 @@ fun EditProductScreen(
             if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
         },
     ) {
-        NameField(form.name, { form = form.copy(name = it) }, nameError)
-        CategorySelectField(form.category) { form = form.copy(category = it) }
-        UnitSelectField(form.unit) { form = form.copy(unit = it) }
-        Text(
-            stringResource(R.string.edit_food_unit_note),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        NameField(form.name, { form = form.withName(it, product, ready.foods) }, nameError)
+        CategoryField(form.category, onSelect = { form = form.copy(category = it, categoryChosen = true) })
+        if (ready.inventory.batches.any { it.productId == product.id }) {
+            Text(
+                stringResource(R.string.edit_food_unit_note, stringResource(unitName(product.unit))),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            UnitField(form.unit, onSelect = { form = form.copy(unit = it) })
+        }
         NoteField(form.note, onChange = { form = form.copy(note = it) })
     }
 }

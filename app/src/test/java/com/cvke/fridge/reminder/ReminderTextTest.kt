@@ -1,6 +1,7 @@
 package com.cvke.fridge.reminder
 
 import com.cvke.fridge.R
+import com.cvke.fridge.core.*
 import java.io.File
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
@@ -20,6 +21,19 @@ class ReminderTextTest {
         ReminderFood("id-$name", name, daysLeft, estimated, opened)
 
     @Test
+    fun aPrintedBestBeforeIsNotAnExpirationNotice() {
+        val today = checkNotNull(CalendarDate.parse("2026-11-12"))
+        val printed = ExpiryDate(today, ExpirySource.PRINTED, DateType.BEST_BEFORE)
+        val product = Product("p", "Milk", Category.DAIRY, MeasureUnit.L, null, null)
+        val stock = Inventory.replay(listOf(
+            Change("p", 1, "test", ChangeBody.ProductSaved(product)),
+            Change("b", 2, "test", ChangeBody.BatchAdded(Batch("b", "p", 1000, "fridge", today, printed))),
+        ))
+        val foods = ReminderRules.foods(stock, today, 0, FoodTable(emptyList()))
+        assertEquals("Best before today: Milk", ReminderText.message(foods, text)?.lines?.single())
+    }
+
+    @Test
     fun noFoodsGiveNoReminder() {
         assertNull(ReminderText.message(emptyList(), text))
     }
@@ -28,7 +42,7 @@ class ReminderTextTest {
     fun oneFoodHasTheSingularTitle() {
         val message = checkNotNull(ReminderText.message(listOf(food("Whole milk", 1)), text))
         assertEquals("1 item needs attention", message.title)
-        assertEquals("Whole milk", message.text)
+        assertEquals("Expires tomorrow: Whole milk", message.text)
         assertEquals(listOf("Expires tomorrow: Whole milk"), message.lines)
     }
 
@@ -97,7 +111,7 @@ class ReminderTextTest {
         assertEquals("Leftover lasagne with roast…, Milk and 1 more", message.text)
         // A name of the largest length stays as it is.
         val longest = "x".repeat(ReminderText.MAX_NAME)
-        assertEquals(longest, checkNotNull(ReminderText.message(listOf(food(longest, 0)), text)).text)
+        assertEquals("Expires today: $longest", checkNotNull(ReminderText.message(listOf(food(longest, 0)), text)).text)
     }
 
     /**

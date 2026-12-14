@@ -1,5 +1,6 @@
 package com.cvke.fridge.ui
 
+import com.cvke.fridge.EntryPoint
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.core.Freshness
@@ -88,7 +91,7 @@ enum class Tab(
  *
  * The filter of My Fridge is here, because Home opens My Fridge with a filter: "View all" shows all food, and the
  * number of expiring or expired batches shows the food with that freshness in all storage areas. A tap on the reminder
- * notification ([attentionRequestId]) opens My Fridge in the same way, with all storage areas, no search text, and the
+ * notification ([entryRequest]) opens My Fridge in the same way, with all storage areas, no search text, and the
  * freshness of the request.
  *
  * @param onAddFood Opens the form that adds food. It gets the storage area of the tab of My Fridge that is open.
@@ -98,11 +101,11 @@ enum class Tab(
 @Composable
 fun TabsScreen(
     viewModel: FridgeViewModel,
-    attentionRequestId: Long?,
+    entryRequest: FridgeViewModel.EntryRequest?,
     snackbar: SnackbarHostState,
     onAddFood: (openAreaId: String?) -> Unit,
     onScan: (openAreaId: String?) -> Unit,
-    onOpenFood: (productId: String) -> Unit,
+    onOpenFood: (Screen.Food) -> Unit,
     onAddAgain: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
 ) {
@@ -114,10 +117,19 @@ fun TabsScreen(
         filter = with
         tab = Tab.MY_FRIDGE
     }
-    LaunchedEffect(attentionRequestId) {
-        if (attentionRequestId != null) {
-            showMyFridge(FoodFilter(freshness = setOf(Freshness.EXPIRING, Freshness.EXPIRED)))
-            viewModel.showRequestDone(attentionRequestId)
+    val reminders by viewModel.reminderSettings.collectAsStateWithLifecycle()
+    LaunchedEffect(entryRequest, reminders) {
+        if (entryRequest != null) {
+            when (entryRequest.destination) {
+                EntryPoint.Attention -> showMyFridge(FoodFilter(freshness = setOf(Freshness.EXPIRING, Freshness.EXPIRED)))
+                EntryPoint.Reminder -> {
+                    val lead = reminders?.leadDays ?: return@LaunchedEffect
+                    showMyFridge(FoodFilter(freshness = setOf(Freshness.EXPIRING, Freshness.EXPIRED), reminderLeadDays = lead))
+                }
+                EntryPoint.Settings -> tab = Tab.SETTINGS
+                EntryPoint.Add, is EntryPoint.Food -> return@LaunchedEffect
+            }
+            viewModel.showRequestDone(entryRequest)
         }
     }
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
@@ -161,7 +173,7 @@ fun TabsScreen(
                     )
                     Tab.HISTORY -> HistoryScreen(
                         viewModel,
-                        onOpenFood = onOpenFood,
+                        onOpenFood = { onOpenFood(Screen.Food(it)) },
                         onAddAgain = onAddAgain,
                         insets = insets,
                     )
@@ -193,7 +205,13 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
             onClick = { onSelect(entry) },
             icon = { Icon(painterResource(if (selected) entry.selectedIcon else entry.icon), contentDescription = null) },
             modifier = Modifier.testTag(entry.tag),
-            label = { Text(stringResource(entry.label)) },
+            label = {
+                Text(
+                    stringResource(entry.label),
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+                )
+            },
         )
     }
     val add = stringResource(R.string.action_add)
@@ -227,6 +245,8 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
                 FloatingActionButton(
                     onClick = onAdd,
                     modifier = Modifier.testTag("add_food"),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp, pressedElevation = 2.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.add_food))

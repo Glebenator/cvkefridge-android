@@ -141,6 +141,6 @@ class AddAgainTest {
             .withSuggestion(Suggestion.OfProduct(inventory.products.single { it.id == "milk" }), foods, inventory.storageAreas)
             .again(AddAgain.values(inventory, "milk"), '.')
         assertEquals(Triple("Milk", "freezer", "1"), Triple(form.name, form.storageAreaId, form.quantity))
-        assertEquals(ExpiryInput.Suggested, form.expiry)
+        assertEquals(ExpiryInput.None, form.expiry)
     }
 }

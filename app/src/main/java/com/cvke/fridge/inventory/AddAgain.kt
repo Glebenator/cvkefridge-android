@@ -1,6 +1,5 @@
 package com.cvke.fridge.inventory
 
-import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.Inventory
@@ -38,12 +37,12 @@ object AddAgain {
     private const val RECENT_KEPT = 30
 
     /** The start values for a new batch of the product. */
-    fun values(inventory: Inventory, productId: String): AgainValues {
-        val batches = inventory.batches.filter { it.productId == productId }
+    fun values(inventory: Inventory, productId: String, forScan: Boolean = false): AgainValues {
+        val batches = inventory.batchIdsInAddOrder.asReversed().mapNotNull(inventory::batch).filter { it.productId == productId }
         if (batches.isEmpty()) return AgainValues(null, null)
         val taken = inventory.history.filter { it.productId == productId }
             .groupingBy { it.batchId }.fold(0L) { sum, entry -> sum + entry.quantity }
-        val newestFirst = batches.sortedWith(newest)
+        val newestFirst = if (forScan) batches.take(1) else batches.sortedByDescending { it.dateAdded }
         return AgainValues(
             storageAreaId = newestFirst.first().storageAreaId.takeIf { id -> inventory.storageAreas.any { it.id == id } },
             quantity = usualQuantity(newestFirst.map { it.quantity + (taken[it.id] ?: 0L) }),
@@ -103,6 +102,4 @@ object AddAgain {
     /** True when the product has an active batch. */
     fun inStock(inventory: Inventory, productId: String): Boolean = inventory.activeBatches.any { it.productId == productId }
 
-    /** The newest batch first: the later date added, and then the larger identifier, so that the order is fixed. */
-    private val newest: Comparator<Batch> = compareByDescending<Batch> { it.dateAdded }.thenByDescending { it.id }
 }

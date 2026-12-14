@@ -16,7 +16,7 @@ class DateScanDebouncer(
     private val windowMillis: Long = 2_000,
     private val ignoreMillis: Long = 3_000,
 ) {
-    private class Seen(var count: Int, val firstRead: Long, var best: DateCandidate)
+    private class Seen(val firstRead: Long, var count: Int = 0, val choices: MutableMap<DateKind, DateCandidate> = linkedMapOf())
 
     private val seen = HashMap<CalendarDate, Seen>()
     private var ignored: Map<CalendarDate, DateKind> = emptyMap()
@@ -33,16 +33,17 @@ class DateScanDebouncer(
         seen.values.removeAll { it.firstRead < expired }
 
         val confirmed = ArrayList<DateCandidate>()
-        for (candidate in candidates) {
-            val ignoredKind = ignored[candidate.date]
+        for ((date, reads) in candidates.groupBy { it.date }) {
+            val ignoredKind = ignored[date]
             // Suppress recently confirmed dates unless a previously unlabeled read now gained a label.
-            if (ignoredKind != null && (ignoredKind != DateKind.UNKNOWN || candidate.kind == DateKind.UNKNOWN)) {
+            if (ignoredKind != null && (ignoredKind != DateKind.UNKNOWN || reads.all { it.kind == DateKind.UNKNOWN })) {
                 continue
             }
-            val entry = seen.getOrPut(candidate.date) { Seen(count = 0, firstRead = now, best = candidate) }
+            val entry = seen.getOrPut(date) { Seen(now) }
             entry.count++
-            entry.best = prefer(entry.best, candidate)
-            if (entry.count >= confirmations) confirmed.add(entry.best)
+            for (read in reads) entry.choices[read.kind] = read
+            if (entry.choices.size > 1) entry.choices.remove(DateKind.UNKNOWN)
+            if (entry.count >= confirmations) confirmed.addAll(entry.choices.values)
         }
         if (confirmed.isEmpty()) return null
 
@@ -73,6 +74,4 @@ class DateScanDebouncer(
         ignoredUntil = if (ignored.isEmpty()) Long.MIN_VALUE else now + ignoreMillis
     }
 
-    private fun prefer(existing: DateCandidate, incoming: DateCandidate): DateCandidate =
-        if (existing.kind != DateKind.UNKNOWN && incoming.kind == DateKind.UNKNOWN) existing else incoming
 }

@@ -68,8 +68,22 @@ fun quantityText(quantity: Long, unit: MeasureUnit?): String {
  * from the thawed date ends with ", estimated after thawing".
  */
 @Composable
-fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?): String {
+fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?, type: DateType? = null): String {
     if (daysLeft == null || goodUntil == null) return stringResource(R.string.no_expiry)
+    val label = when {
+        goodUntil.source == GoodUntilSource.CHOSEN -> R.string.your_date
+        goodUntil.source == GoodUntilSource.PRINTED && type != null -> dateTypeLabel(type)
+        else -> null
+    }
+    if (label != null) {
+        val prefix = stringResource(label)
+        return when (daysLeft) {
+            -1 -> stringResource(R.string.label_yesterday, prefix)
+            0 -> stringResource(R.string.label_today, prefix)
+            1 -> stringResource(R.string.label_tomorrow, prefix)
+            else -> stringResource(R.string.label_date, prefix, dateText(goodUntil.date))
+        }
+    }
     val text = when {
         daysLeft < -1 -> stringResource(R.string.expired_days_ago, -daysLeft)
         daysLeft == -1 -> stringResource(R.string.expired_yesterday)
@@ -192,7 +206,8 @@ fun Category.icon(): Int = when (this) {
     Category.BAKING -> R.drawable.ic_shaker
     Category.SNACKS -> R.drawable.ic_candy
     Category.MEALS -> R.drawable.ic_food_takeout_box
-    Category.LEFTOVERS, Category.OTHER -> R.drawable.ic_food_variant
+    Category.LEFTOVERS -> R.drawable.food_leftovers
+    Category.OTHER -> R.drawable.ic_food_variant
 }
 
 @StringRes

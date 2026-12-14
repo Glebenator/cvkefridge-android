@@ -83,7 +83,7 @@ class ReminderRulesTest {
         assertEquals(emptyList<ReminderFood>(), foods(inventory))
         // The date comes from the opened date. It is an estimate, and the reminder says where it comes from.
         assertEquals(
-            listOf(ReminderFood("ham", "Ham", 1, estimated = true, opened = true)),
+            listOf(ReminderFood("ham", "Ham", 1, estimated = true, opened = true, batchId = "b1")),
             ReminderRules.foods(inventory, today, 2, FoodTable(listOf(ham))),
         )
     }
@@ -109,14 +109,14 @@ class ReminderRulesTest {
             batch("b3", "milk", "2026-11-11", area = "freezer"),
             batch("b4", "milk", "2026-11-30"),
         )
-        assertEquals(listOf(ReminderFood("milk", "Whole milk", -1, estimated = false)), foods(inventory))
+        assertEquals(listOf(ReminderFood("milk", "Whole milk", -1, estimated = false, batchId = "b3")), foods(inventory))
         // After the expired batch is used, the batch that expires today is first. Its date is an estimate.
         val used = inventory(
             product("milk", "Whole milk"),
             batch("b1", "milk", "2026-11-14"),
             batch("b2", "milk", "2026-11-12", source = ExpirySource.ESTIMATED),
         )
-        assertEquals(listOf(ReminderFood("milk", "Whole milk", 0, estimated = true)), foods(used))
+        assertEquals(listOf(ReminderFood("milk", "Whole milk", 0, estimated = true, batchId = "b2")), foods(used))
     }
 
     @Test

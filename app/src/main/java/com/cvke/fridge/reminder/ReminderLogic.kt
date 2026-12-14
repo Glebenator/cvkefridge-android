@@ -4,6 +4,7 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.GoodUntilSource
@@ -24,7 +25,16 @@ import java.time.ZonedDateTime
  * @property opened True when the good-until date of that batch comes from its opened date. The reminder then says so:
  *   the date is not the estimated date that the person saw when the batch was added.
  */
-data class ReminderFood(val productId: String, val name: String, val daysLeft: Int, val estimated: Boolean, val opened: Boolean = false)
+data class ReminderFood(
+    val productId: String,
+    val name: String,
+    val daysLeft: Int,
+    val estimated: Boolean,
+    val opened: Boolean = false,
+    val batchId: String? = null,
+    val dateType: DateType? = null,
+    val chosen: Boolean = false,
+)
 
 /**
  * Which batches go into the daily reminder. The shared specification has no rule for reminders yet, so these are the
@@ -59,12 +69,14 @@ object ReminderRules {
     /** The lead time before the person selects one: all batches that are expiring. */
     const val DEFAULT_LEAD_DAYS = Freshness.expiringWithinDays
 
+    fun includes(daysLeft: Int?, leadDays: Int): Boolean =
+        daysLeft != null && daysLeft in -EXPIRED_DAYS..leadDays.coerceIn(leadDayChoices)
+
     /**
      * The foods of the reminder of [today], for a lead time of [leadDays] days. The list is empty when nothing needs a
      * reminder. [foods] gives the opened days for the good-until date.
      */
     fun foods(inventory: Inventory, today: CalendarDate, leadDays: Int, foods: FoodTable): List<ReminderFood> {
-        val lead = leadDays.coerceIn(leadDayChoices)
         val products = inventory.products.associateBy { it.id }
         val areas = inventory.storageAreas.mapTo(HashSet()) { it.id }
         // A batch is in a reminder only with its product and its storage area, as on the screens.
@@ -74,13 +86,16 @@ object ReminderRules {
             .mapNotNull { batch ->
                 val goodUntil = dates.of(batch) ?: return@mapNotNull null
                 val daysLeft = today.daysUntil(goodUntil.date)
-                if (daysLeft !in -EXPIRED_DAYS..lead) return@mapNotNull null
+                if (!includes(daysLeft, leadDays)) return@mapNotNull null
                 ReminderFood(
                     productId = batch.productId,
                     name = products.getValue(batch.productId).name,
                     daysLeft = daysLeft,
                     estimated = goodUntil.source.isEstimate,
                     opened = goodUntil.source == GoodUntilSource.OPENED,
+                    batchId = batch.id,
+                    dateType = batch.dateType.takeIf { goodUntil.source == GoodUntilSource.PRINTED },
+                    chosen = goodUntil.source == GoodUntilSource.CHOSEN,
                 )
             }
             // The use-first order puts the earlier good-until date first, so the first entry of a product is its first batch.
@@ -189,10 +204,15 @@ object ReminderText {
         // All foods have a line when they fit. Otherwise the last line says how many foods do not have a line.
         val shown = if (foods.size <= MAX_LINES) foods else foods.take(MAX_LINES - 1)
         val hiddenLines = foods.size - shown.size
+        val lines = shown.map { line(it, text) }
         return ReminderMessage(
             title = text.plural(R.plurals.reminder_title, foods.size, foods.size),
-            text = if (hiddenNames > 0) text.plural(R.plurals.reminder_names_more, hiddenNames, names, hiddenNames) else names,
-            lines = shown.map { line(it, text) } +
+            text = when {
+                foods.size == 1 -> lines.first()
+                hiddenNames > 0 -> text.plural(R.plurals.reminder_names_more, hiddenNames, names, hiddenNames)
+                else -> names
+            },
+            lines = lines +
                 listOfNotNull(hiddenLines.takeIf { it > 0 }?.let { text.plural(R.plurals.reminder_lines_more, it, it) }),
         )
     }
@@ -205,7 +225,22 @@ object ReminderText {
             food.daysLeft == 1 -> text.string(R.string.expires_tomorrow)
             else -> text.plural(R.plurals.reminder_expires_in_days, food.daysLeft, food.daysLeft)
         }
+        val label = when {
+            food.chosen -> R.string.your_date
+            food.dateType == DateType.BEST_BEFORE -> R.string.date_kind_best_before
+            food.dateType == DateType.USE_BY -> R.string.date_kind_use_by
+            else -> null
+        }
         val shown = when {
+            label != null -> {
+                val prefix = text.string(label)
+                when (food.daysLeft) {
+                    -1 -> text.string(R.string.label_yesterday, prefix)
+                    0 -> text.string(R.string.label_today, prefix)
+                    1 -> text.string(R.string.label_tomorrow, prefix)
+                    else -> text.plural(R.plurals.label_in_days, food.daysLeft, prefix, food.daysLeft)
+                }
+            }
             food.opened -> text.string(R.string.expiry_estimated_opened, daysLeft)
             food.estimated -> text.string(R.string.expiry_estimated, daysLeft)
             else -> daysLeft
@@ -214,7 +249,7 @@ object ReminderText {
     }
 
     /** The name, cut to [MAX_NAME] characters with an ellipsis at the end. */
-    private fun short(name: String): String =
+    internal fun short(name: String): String =
         if (name.length <= MAX_NAME) name else name.take(MAX_NAME - 1).trimEnd() + "…"
 }
 

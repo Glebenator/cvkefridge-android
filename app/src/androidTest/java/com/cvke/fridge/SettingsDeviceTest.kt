@@ -35,6 +35,9 @@ class SettingsDeviceTest : DeviceTest() {
         waitFor(hasTestTag("add_food"))
         rule.onNodeWithTag("tab_settings").performClick()
         rule.onNodeWithTag("wallpaper_colours_switch").assertIsOff()
+        rule.onNodeWithTag("wallpaper_colours_switch").performClick()
+        waitUntilGone(hasTestTag("wallpaper_colours_switch") and isOff())
+        rule.onNodeWithTag("wallpaper_colours_switch").assertIsOn()
     }
 
     @After

@@ -10,23 +10,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +43,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -64,6 +72,7 @@ import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
 import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.photo.ProductPhoto
+import com.cvke.fridge.ui.theme.BrandSpinner
 import java.text.DecimalFormatSymbols
 
 /**
@@ -75,7 +84,7 @@ import java.text.DecimalFormatSymbols
  * storage area. An empty name field suggests the foods that the person had before and has none of now, and such a
  * food gets the storage area of its newest batch and its usual quantity.
  *
- * "Add again" and "Add a batch" ([Screen.AddFood.again]) open the form with the name of the product, the storage area
+ * "Add again" and "Add a batch" open the form with the name of the product, the storage area
  * of its newest batch, its usual quantity, and the estimated date from today. A date of an earlier batch is never in
  * the form.
  *
@@ -106,7 +115,7 @@ fun AddFoodScreen(
     snackbar: SnackbarHostState,
     onManageAreas: () -> Unit,
     onScanDate: (token: String) -> Unit,
-    onScan: () -> Unit,
+    onScan: (String?) -> Unit,
     onClose: () -> Unit,
     onSaved: (scanNext: Boolean) -> Unit,
 ) {
@@ -127,32 +136,34 @@ fun AddFoodScreen(
     var form by rememberSaveable(stateSaver = jsonSaver<AddFoodForm>()) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)
         val existing = products.firstOrNull { it.id == screen.productId }
-        mutableStateOf(
-            when {
-                existing != null && screen.again ->
-                    AddFoodForm.again(existing, AddAgain.values(ready.inventory, existing.id), area, separator)
-                existing != null -> AddFoodForm(
-                    name = existing.name,
-                    storageAreaId = area,
-                    barcode = scan?.barcode,
+        val initial = when {
+            existing != null -> {
+                val values = AddAgain.values(ready.inventory, existing.id, forScan = scan != null)
+                val repeat = AddFoodForm.again(existing, values, area, separator)
+                if (scan == null) repeat else repeat.copy(
+                    barcode = scan.barcode,
+                    unitSpecified = true,
                     expiry = AddFoodForm.scannedExpiry(scan),
                     dateType = AddFoodForm.scannedDateType(scan),
                 )
-                scan != null -> AddFoodForm.scanned(scan, area, separator).withUsualArea(ready.foods, areas)
-                else -> AddFoodForm(storageAreaId = area)
-            },
-        )
+            }
+            scan != null -> AddFoodForm.scanned(scan, area, separator).withUsualArea(ready.foods, areas)
+            else -> AddFoodForm(storageAreaId = area)
+        }
+        mutableStateOf(if (screen.openAreaId == area) initial.withArea(area) else initial)
     }
     var another by rememberSaveable { mutableStateOf(false) }
     // The path of the photo of the form. It stays when Android stops the app in the background.
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    val amountFocus = remember { FocusRequester() }
     val nameFocus = remember { FocusRequester() }
     var nameFocused by remember { mutableStateOf(false) }
     val (token, saving, failed) = rememberFormSubmission(viewModel) {
         when {
             scan != null -> onSaved(another)
             another -> {
-                form = form.next()
+                form = form.next().copy(areaKept = screen.openAreaId == form.storageAreaId)
                 // The saved food got the photo.
                 photo = null
                 nameFocus.requestFocus()
@@ -177,6 +188,8 @@ fun AddFoodScreen(
     }
 
     val existing = form.product(products)
+    val conflict = form.barcodeConflict(products)
+    val separateName = if (conflict == null) form.separateName(products, ready.foods) else null
     // A food in the inventory that has a photo keeps it. The form then has no photo field.
     val photoField = existing == null || photos[existing.id] == null
     fun save(addAnother: Boolean) {
@@ -184,6 +197,10 @@ fun AddFoodScreen(
         val action = form.action(products, areas, ready.foods, ready.today)
         if (action == null) {
             form = form.copy(checked = true)
+            when {
+                form.nameError() != null || conflict != null -> nameFocus.requestFocus()
+                form.quantityError() != null -> amountFocus.requestFocus()
+            }
         } else {
             another = addAnother
             viewModel.perform(action, token, photo?.takeIf { photoField }?.let(::PreparedPhoto))
@@ -193,8 +210,48 @@ fun AddFoodScreen(
     val inStock = remember(ready.inventory) { ready.inventory.activeBatches.mapTo(HashSet()) { it.productId } }
     val area = areas.firstOrNull { it.id == form.storageAreaId }
     val suggested = form.estimate(products, areas, ready.foods, ready.today)
-    val nameError = form.nameError()?.takeIf { form.checked }?.let { stringResource(it.foodMessage()) }
+    val nameError = when {
+        conflict != null -> stringResource(R.string.error_barcode_owner, conflict.name)
+        form.checked -> form.nameError()?.let { stringResource(it.foodMessage()) }
+        else -> null
+    }
 
+    val scheme = MaterialTheme.colorScheme
+    val fieldColors = TextFieldDefaults.colors(
+        unfocusedIndicatorColor = Color.Transparent,
+        focusedIndicatorColor = Color.Transparent,
+        errorIndicatorColor = Color.Transparent,
+        errorContainerColor = scheme.errorContainer,
+        unfocusedContainerColor = scheme.surfaceContainer,
+        focusedContainerColor = scheme.secondaryContainer,
+    )
+    val canScan = scan == null && screen.productId == null && !makingPhoto && !saving
+    var confirmScan by rememberSaveable { mutableStateOf(false) }
+    fun requestScan() {
+        if (form.copy(checked = false) == form.next().copy(areaKept = screen.openAreaId == form.storageAreaId) && photo == null) onScan(null) else confirmScan = true
+    }
+    if (confirmScan) {
+        AlertDialog(
+            onDismissRequest = { confirmScan = false },
+            title = { Text(stringResource(R.string.scan_replace_title)) },
+            text = { Text(stringResource(R.string.scan_replace_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmScan = false
+                        onScan(photo)
+                    },
+                    modifier = Modifier.testTag("scan_replace"),
+                ) { Text(stringResource(R.string.scan_replace)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmScan = false }, modifier = Modifier.testTag("scan_cancel")) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+    val showBanner = canScan && form.name.isBlank() && !nameFocused
     SubScreen(
         title = stringResource(R.string.add_food),
         onBack = onClose,
@@ -203,15 +260,21 @@ fun AddFoodScreen(
         close = true,
         bottomBar = {
             FormButtons {
-                OutlinedButton(
+                TextButton(
                     onClick = { save(addAnother = true) },
-                    modifier = Modifier.testTag(if (scan != null) "save_scan_next" else "save_another"),
-                    enabled = !saving,
+                    modifier = Modifier.heightIn(min = 52.dp).testTag(if (scan != null) "save_scan_next" else "save_another"),
+                    enabled = !saving && !makingPhoto,
                 ) {
                     Text(stringResource(if (scan != null) R.string.action_save_and_scan_next else R.string.action_save_and_add_another))
                 }
-                Button(onClick = { save(addAnother = false) }, Modifier.testTag("save"), enabled = !saving) {
-                    Text(stringResource(R.string.action_save))
+                Button(
+                    onClick = { save(addAnother = false) },
+                    modifier = Modifier.widthIn(min = 144.dp).heightIn(min = 52.dp).testTag("save"),
+                    enabled = !saving && !makingPhoto,
+                ) {
+                    Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -219,21 +282,50 @@ fun AddFoodScreen(
         FormColumn(padding) {
             if (scan != null) ScanNote(scan)
             // A new food can come from a barcode. The card is first in the form, so the scanner is one tap away.
-            if (scan == null && screen.productId == null) ScanCard(onScan)
-            NameField(
+            if (showBanner) ScanCard(::requestScan)
+            TextField(
                 value = form.name,
                 onValueChange = { form = form.withName(it, ready.foods, areas) },
-                nameError = nameError,
-                modifier = Modifier.focusRequester(nameFocus).onFocusChanged { nameFocused = it.isFocused },
-                imeAction = ImeAction.Next,
-                supportingContent = if (existing == null) null else {
-                    {
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(nameFocus)
+                    .onFocusChanged { nameFocused = it.isFocused }
+                    .semantics { if (nameError != null) error(nameError) }
+                    .testTag("field_name"),
+                shape = MaterialTheme.shapes.large,
+                colors = fieldColors,
+                leadingIcon = {
+                    if (form.name.isBlank() || nameFocused) {
+                        Icon(painterResource(R.drawable.ic_search), null, tint = scheme.primary)
+                    } else {
+                        FoodArt(form.name, existing?.category ?: form.category, Modifier.padding(start = 10.dp), size = 40.dp)
+                    }
+                },
+                trailingIcon = if (canScan && !showBanner) ({
+                    IconButton(::requestScan, Modifier.testTag("name_scan")) {
+                        Icon(painterResource(R.drawable.ic_barcode_scan), stringResource(R.string.action_scan_barcode), tint = scheme.primary)
+                    }
+                }) else null,
+                label = {
+                    Text(stringResource(if (form.name.isBlank() && !nameFocused) R.string.add_name_prompt else R.string.field_name))
+                },
+                textStyle = MaterialTheme.typography.titleMedium,
+                supportingText = when {
+                    nameError != null -> ({ Text(nameError, Modifier.testTag("error_name")) })
+                    separateName != null -> ({
+                        Text(stringResource(R.string.add_food_separate, separateName), Modifier.testTag("name_separate"))
+                    })
+                    existing != null -> ({
                         Text(
                             stringResource(if (existing.id in inStock) R.string.add_food_existing else R.string.add_food_again),
                             Modifier.testTag("name_existing"),
                         )
-                    }
+                    })
+                    else -> null
                 },
+                isError = nameError != null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                singleLine = true,
             )
             // An empty name field shows the foods that the person added, used, or threw away last. A form after a scan
             // has its own name, so it does not show them.
@@ -259,39 +351,66 @@ fun AddFoodScreen(
                     title = if (recent) stringResource(R.string.suggestions_recent) else null,
                     onRemove = if (recent) viewModel::hideRecent else null,
                     onSelect = { suggestion ->
+                        focus.clearFocus()
                         val selected = form.withSuggestion(suggestion, ready.foods, areas)
                         // A product that the person had before, and each recent food, gets its storage area and its
                         // usual quantity.
                         val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { recent || it.id !in inStock }
-                        form = if (product == null) selected else selected.again(AddAgain.values(ready.inventory, product.id), separator)
+                        form = if (product == null || scan != null || selected.product(products) != product) {
+                            selected
+                        } else {
+                            selected.again(AddAgain.values(ready.inventory, product.id), separator)
+                        }
                     },
                 )
             }
 
-            if (existing == null) {
-                CategorySelectField(form.category) { form = form.copy(category = it, categoryChosen = true) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuantityField(
-                    value = form.quantity,
-                    onChange = { form = form.copy(quantity = it) },
-                    errorText = form.quantityError()?.takeIf { form.checked }?.let { stringResource(it.message()) },
-                    modifier = Modifier.weight(1f),
-                    // The unit of a product in the inventory is the unit of all its batches.
-                    unit = existing?.unit?.let { stringResource(unitName(it)) },
+            val storage = @Composable { item: Modifier ->
+                StorageAreaField(
+                    areas = ready.content.areas,
+                    selectedId = form.storageAreaId,
+                    onSelect = { form = form.withArea(it) },
+                    onManageAreas = onManageAreas,
+                    error = form.checked && area == null,
+                    modifier = item,
                 )
-                if (existing == null) {
-                    UnitSelectField(form.unit, Modifier.weight(1f)) { form = form.copy(unit = it) }
-                }
             }
-            StorageAreaField(
-                areas = ready.content.areas,
-                selectedId = form.storageAreaId,
-                onSelect = { form = form.withArea(it) },
-                onManageAreas = onManageAreas,
-                error = form.checked && area == null,
-            )
-            form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
+            val amount = @Composable { item: Modifier ->
+                AmountField(
+                    value = form.quantity,
+                    onChange = {
+                        val shownUnit = if (existing != null && !form.keepUnit) existing.unit else form.unit
+                        form = form.copy(quantity = it, unit = shownUnit, quantityEdited = true)
+                    },
+                    problem = form.quantityError()?.takeIf { form.checked },
+                    separator = separator,
+                    focus = amountFocus,
+                    modifier = item,
+                    unit = existing?.let { stringResource(unitName(if (form.keepUnit) form.unit else it.unit)) },
+                )
+            }
+            if (existing == null) {
+                ResponsivePair(
+                    first = { item ->
+                        CategoryField(
+                            category = form.category,
+                            onSelect = { form = form.copy(category = it, categoryChosen = true) },
+                            modifier = item,
+                        )
+                    },
+                    second = storage,
+                )
+                ResponsivePair(
+                    firstWeight = 1.44f,
+                    first = amount,
+                    second = { item ->
+                        UnitField(form.unit, onSelect = { form = form.copy(unit = it, unitSpecified = true) }, modifier = item)
+                    },
+                )
+            } else {
+                storage(Modifier.fillMaxWidth())
+                amount(Modifier.fillMaxWidth())
+            }
             ExpiryField(
                 input = form.expiry,
                 expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
@@ -302,8 +421,20 @@ fun AddFoodScreen(
                 dateType = form.dateType,
                 onDateTypeChange = { form = form.copy(dateType = it) },
                 printedNote = barcodeDateNote(scan, form.expiry),
+                addingFood = true,
+                awaitingName = form.name.isBlank(),
             )
-            NoteField(form.note, onChange = { form = form.withNote(it) }, minLines = 2)
+            TextField(
+                value = form.note,
+                onValueChange = { form = form.withNote(it) },
+                modifier = Modifier.fillMaxWidth().testTag("field_note"),
+                label = { Text(stringResource(R.string.field_note)) },
+                placeholder = { Text(stringResource(R.string.field_note_placeholder)) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = MaterialTheme.shapes.large,
+                colors = fieldColors,
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null, tint = scheme.primary) },
+            )
             if (photoField) {
                 FormPhotoField(
                     photo = photo,
@@ -315,6 +446,7 @@ fun AddFoodScreen(
                     },
                 )
             }
+            form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
             if (failed != null) SaveFailedNote(failed.reason)
         }
     }
@@ -328,14 +460,21 @@ fun AddFoodScreen(
 private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSources, onRemove: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().testTag("form_photo"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
+        if (photo != null || making) Text(
             stringResource(R.string.field_photo),
             Modifier.semantics { heading() },
             color = scheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge,
         )
         when {
-            making -> PhotoAddingRow("form_photo_making", Modifier.heightIn(min = 48.dp))
+            making -> Row(
+                Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("form_photo_making"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BrandSpinner()
+                Text(stringResource(R.string.photo_adding), color = scheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            }
             photo != null -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProductPhotoImage(
                     ProductPhoto(photo),
@@ -348,42 +487,19 @@ private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSource
                     PhotoButton(R.drawable.ic_image_remove, R.string.photo_remove, "form_photo_remove", onRemove)
                 }
             }
-            else -> PhotoButtons(sources)
+            !sources.canTake -> PhotoAction(
+                R.drawable.ic_image_plus, R.string.photo_choose, "photo_choose", sources.choose, Modifier.fillMaxWidth(),
+            )
+            else -> ResponsivePair(
+                first = { item ->
+                    PhotoAction(R.drawable.ic_camera, R.string.photo_take, "photo_take", sources.take, item)
+                },
+                second = { item ->
+                    PhotoAction(R.drawable.ic_image_plus, R.string.photo_choose, "photo_choose", sources.choose, item)
+                },
+            )
         }
     }
-}
-
-/** The storage area of a form: a list of the storage areas, and an item that opens the screen of the storage areas. */
-@Composable
-fun StorageAreaField(
-    areas: List<AreaSummary>,
-    selectedId: String,
-    onSelect: (String) -> Unit,
-    onManageAreas: () -> Unit,
-    modifier: Modifier = Modifier,
-    error: Boolean = false,
-) {
-    SelectField(
-        label = stringResource(R.string.filter_storage_area),
-        value = areas.firstOrNull { it.id == selectedId }?.name.orEmpty(),
-        options = areas,
-        optionLabel = { it.name },
-        optionTag = { "area_option_${it.id}" },
-        onSelect = { onSelect(it.id) },
-        tag = "field_storage_area",
-        modifier = modifier,
-        error = if (error) stringResource(R.string.error_storage_area) else null,
-        footer = { close ->
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.storage_areas_manage)) },
-                onClick = {
-                    close()
-                    onManageAreas()
-                },
-                modifier = Modifier.testTag("area_manage"),
-            )
-        },
-    )
 }
 
 /**
@@ -404,7 +520,8 @@ private fun Suggestions(
     modifier: Modifier = Modifier,
     onRemove: ((productId: String) -> Unit)? = null,
 ) {
-    OutlinedCard(modifier.fillMaxWidth().testTag("suggestions")) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth().testTag("suggestions"), shape = MaterialTheme.shapes.large, color = scheme.surfaceContainerLow) {
         Column {
             if (title != null) {
                 Text(
@@ -415,7 +532,7 @@ private fun Suggestions(
                 )
             }
             suggestions.forEachIndexed { index, suggestion ->
-                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (index > 0) HorizontalDivider(Modifier.padding(start = 66.dp), color = scheme.outlineVariant)
                 val (name, detail, tag) = when (suggestion) {
                     is Suggestion.OfProduct -> Triple(
                         suggestion.product.name,
@@ -434,7 +551,14 @@ private fun Suggestions(
                         }
                     }
                 }
+                val category = when (suggestion) {
+                    is Suggestion.OfProduct -> suggestion.product.category
+                    is Suggestion.OfFood -> suggestion.food.category
+                }
                 ListItem(
+                    leadingContent = {
+                        FoodArt(name, category, size = 38.dp)
+                    },
                     headlineContent = { Text(headline, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.clickable { onSelect(suggestion) }.testTag(tag),
                     supportingContent = detail?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
@@ -470,7 +594,7 @@ private fun ScanNote(scan: Scanned, modifier: Modifier = Modifier) {
         ScanSource.LOOKUP_PAUSED -> R.string.scan_lookup_paused
         ScanSource.IN_INVENTORY -> return
     }
-    OutlinedCard(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("scan_note")) {
+    Card(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("scan_note")) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(painterResource(R.drawable.ic_barcode_scan), contentDescription = null, tint = scheme.primary)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -505,32 +629,4 @@ fun DateKind.label(): Int = when (this) {
     DateKind.USE_BY -> R.string.date_kind_use_by
     DateKind.BEST_BEFORE -> R.string.date_kind_best_before
     DateKind.EXPIRATION, DateKind.UNKNOWN -> R.string.date_kind_expiration
-}
-
-/**
- * The large button at the top of the form for a new food: it opens the scanner, and the scan fills in the form. It
- * is larger than the fields, because a scan is the fast way to add food that has a barcode.
- */
-@Composable
-private fun ScanCard(onScan: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onScan,
-        modifier = Modifier.fillMaxWidth().testTag("name_scan"),
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.primaryContainer,
-        contentColor = scheme.onPrimaryContainer,
-    ) {
-        Row(Modifier.heightIn(min = 88.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(Modifier.size(56.dp), shape = CircleShape, color = scheme.primary, contentColor = scheme.onPrimary) {
-                Icon(painterResource(R.drawable.ic_barcode_scan), contentDescription = null, Modifier.padding(16.dp))
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.action_scan_barcode), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.scan_card_text), style = MaterialTheme.typography.bodyMedium)
-            }
-            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null)
-        }
-    }
 }

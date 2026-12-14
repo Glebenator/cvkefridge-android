@@ -35,6 +35,8 @@ import com.cvke.fridge.settings.RecentSettings
 import com.cvke.fridge.settings.RecentSettingsSerializer
 import java.io.File
 import java.util.Locale
+import com.cvke.fridge.widget.AttentionWidget
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +49,12 @@ import kotlinx.coroutines.withContext
  * a different [photoPicker], a different [photoCamera], and reads in [scanReadsWithoutCamera].
  */
 open class FridgeApplication : Application() {
+    internal val widgetScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+    fun refreshWidgets() {
+        widgetScope.launch { AttentionWidget.refresh(this@FridgeApplication) }
+    }
+
     /** The change log in the private files of the app. Backup is off, so it stays on the phone. */
     val changeLog: ChangeLogStore by lazy { ChangeLogStore(File(filesDir, "changes.jsonl")) }
 

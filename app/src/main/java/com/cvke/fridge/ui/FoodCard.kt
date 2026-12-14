@@ -32,11 +32,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.Outcome
@@ -70,7 +68,14 @@ enum class CardAction {
  * below a line, because it is for a mistake.
  */
 @Composable
-fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (CardAction) -> Unit, modifier: Modifier = Modifier) {
+fun FoodCard(
+    row: FoodRow,
+    photo: ProductPhoto?,
+    onOpen: () -> Unit,
+    onAction: (CardAction) -> Unit,
+    modifier: Modifier = Modifier,
+    showArea: Boolean = false,
+) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val swipe = rememberSwipeToDismissBoxState()
@@ -101,7 +106,7 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
         val status = freshnessColor(row.freshness)
         val separator = stringResource(R.string.meta_separator)
         val quantity = quantityText(row.quantity, row.unit)
-        val expiry = expiryText(row.daysLeft, row.goodUntil)
+        val expiry = expiryText(row.daysLeft, row.goodUntil, row.batches.first().batch.dateType)
         SurfaceCard(Modifier.fillMaxWidth()) {
             // The list item is one item for screen readers. The tap, the actions, and the tag of the card are on it.
             ListItem(
@@ -120,16 +125,12 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
                         )
                     }
                     .testTag("food_${row.key}"),
-                headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                headlineContent = { Text(row.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Column {
-                        val subtitle = remember(quantity, separator, expiry, status) {
-                            buildAnnotatedString {
-                                append("$quantity $separator ")
-                                withStyle(SpanStyle(color = status)) { append(expiry) }
-                            }
-                        }
-                        Text(subtitle)
+                        val metadata = listOfNotNull(quantity, row.areaName.takeIf { showArea }, stringResource(row.category.label()))
+                        Text(metadata.joinToString(" $separator "))
+                        Text(expiry, color = status, style = MaterialTheme.typography.labelLarge)
                         // The count is of the good-until dates. When one of them comes from an opened date, they are
                         // not all expiry dates, and the words do not say so.
                         if (row.dateCount > 1) {
@@ -149,13 +150,8 @@ fun FoodCard(row: FoodRow, photo: ProductPhoto?, onOpen: () -> Unit, onAction: (
                         }
                     }
                 },
-                leadingContent = { ProductTile(photo, row.category, scheme.secondaryContainer, scheme.onSecondaryContainer) },
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(row.category.label()))
-                        CardMenu(row, onAction)
-                    }
-                },
+                leadingContent = { ProductTile(photo, row.category, row.name, size = 52.dp) },
+                trailingContent = { CardMenu(row, onAction) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }

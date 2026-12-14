@@ -13,6 +13,7 @@ object Names {
 
     // Include Unicode separators and control spaces on both Android and the JVM.
     private val spaces = Regex("""[\s\p{Z}\u001C-\u001F\u0085]+""")
+    private val visible = Regex("""[^\p{C}\p{Z}\p{M}]""")
     private val notWord = Regex("""[^\p{L}\p{N}]+""")
 
     fun clean(text: String): String = text.replace(spaces, " ").trim()
@@ -22,7 +23,7 @@ object Names {
     fun error(name: String, maxLength: Int, inUse: (String) -> Boolean = { false }): NameError? {
         val cleaned = clean(name)
         return when {
-            cleaned.isEmpty() -> NameError.EMPTY
+            !visible.containsMatchIn(cleaned) -> NameError.EMPTY
             cleaned.length > maxLength -> NameError.TOO_LONG
             inUse(cleaned) -> NameError.IN_USE
             else -> null

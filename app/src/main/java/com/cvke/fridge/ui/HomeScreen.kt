@@ -1,7 +1,5 @@
 package com.cvke.fridge.ui
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -11,7 +9,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,22 +23,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,8 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -75,9 +74,9 @@ import com.cvke.fridge.core.AppVersion
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.photo.ProductPhoto
+import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.BrandTile
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
-import com.cvke.fridge.ui.theme.IconTile
 import com.cvke.fridge.ui.theme.Motion
 import com.cvke.fridge.ui.theme.Size
 import java.time.LocalDate
@@ -103,7 +102,7 @@ fun HomeScreen(
     onShowFreshness: (Freshness) -> Unit,
     onAddFood: () -> Unit,
     onScan: () -> Unit,
-    onOpenFood: (productId: String) -> Unit,
+    onOpenFood: (Screen.Food) -> Unit,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -119,7 +118,7 @@ fun HomeScreen(
 
     // Calendar UI state: preserved across tab switches and configuration changes.
     var selectedDateText by rememberSaveable { mutableStateOf<String?>(null) }
-    var weekMode by rememberSaveable { mutableStateOf(false) }
+    var weekMode by rememberSaveable { mutableStateOf(true) }
     val today = ready?.today
     var anchorDateText by rememberSaveable { mutableStateOf(today?.text) }
     val anchor = anchorDateText?.let(CalendarDate::parse) ?: today
@@ -139,17 +138,19 @@ fun HomeScreen(
                 .widthIn(max = Size.contentMax)
                 .fillMaxWidth()
                 // The space at the bottom keeps the content clear of the add button.
-                .padding(top = insets.calculateTopPadding() + 24.dp, bottom = Size.addButtonsClearance)
+                .padding(top = insets.calculateTopPadding() + 16.dp, bottom = Size.addButtonsClearance)
                 .padding(side),
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
+        ) kitchen@ {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandTile(size = 52.dp)
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(greeting(), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+                    Text(greeting(), color = scheme.primary, style = MaterialTheme.typography.labelLarge)
                     Text(
                         stringResource(R.string.home_title),
                         Modifier.semantics { heading() },
                         color = scheme.onSurface,
-                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     )
                 }
                 IconButton(onClick = { about = true }, Modifier.testTag("about_button")) {
@@ -161,30 +162,51 @@ fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
+            if (content?.foodCount == 0) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(numberFormat()(content.foodCount), Modifier.testTag("total_items"), color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.home_empty_unit), color = scheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(36.dp))
+                Card(
+                    Modifier.fillMaxWidth().testTag("no_items"),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = scheme.primaryContainer),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(painterResource(R.drawable.food_fridge), null, Modifier.size(100.dp), tint = scheme.onPrimaryContainer)
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            stringResource(R.string.home_first_title),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.home_first_body),
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Spacer(Modifier.height(24.dp))
+                        Button(onScan, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("empty_scan")) {
+                            Icon(painterResource(R.drawable.ic_barcode_scan), contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.action_scan_barcode))
+                        }
+                        TextButton(onAddFood, Modifier.fillMaxWidth().testTag("empty_add_food")) {
+                            Text(stringResource(R.string.action_add_by_hand))
+                        }
+                    }
+                }
+                return@kitchen
+            }
             TotalsCard(content, onShowFreshness)
             if (content?.sample == true) SampleNote(Modifier.padding(top = 16.dp))
-            // The offer is for a person with food that can expire. The permission question comes after "Turn on".
-            val offer = reminders?.takeIf { !it.enabled && !it.offerDismissed && content?.foods?.any { row -> row.goodUntil != null } == true }
-            if (offer != null) {
-                NotificationAccessHost(
-                    asked = offer.permissionAsked,
-                    onAsked = viewModel::notificationPermissionAsked,
-                    onTurnOn = { viewModel.setRemindersOn(on = true, fromOffer = true) },
-                    // The person said no to the notifications. Home does not offer reminders again.
-                    onNotAllowed = viewModel::dismissReminderOffer,
-                ) { _, turnOn, _ ->
-                    ReminderOffer(offer, onTurnOn = turnOn, onDismiss = viewModel::dismissReminderOffer, Modifier.padding(top = 16.dp))
-                }
-            }
             if (content != null && content.foodCount > 0 && today != null && anchor != null) {
-                fun stepCalendar(delta: Int) {
-                    val next = if (weekMode) {
-                        anchor.plusDays(7 * delta) ?: anchor
-                    } else {
-                        CalendarMonth.of(anchor).plusMonths(delta).firstDay()
-                    }
-                    anchorDateText = next.text
-                }
                 Spacer(Modifier.height(16.dp))
                 ExpiryCalendarCard(
                     today = today,
@@ -199,7 +221,14 @@ fun HomeScreen(
                             jumpToDate(tapped, select = true)
                         }
                     },
-                    onStep = ::stepCalendar,
+                    onStep = { delta ->
+                        val next = if (weekMode) {
+                            anchor.plusDays(7 * delta) ?: anchor
+                        } else {
+                            CalendarMonth.of(anchor).plusMonths(delta).firstDay()
+                        }
+                        jumpToDate(next, select = false)
+                    },
                     onToday = { jumpToDate(today, select = false) },
                     onToggleMode = {
                         weekMode = !weekMode
@@ -207,7 +236,7 @@ fun HomeScreen(
                     },
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(10.dp))
             if (state is FridgeUiState.LoadFailed) {
                 LoadFailed(viewModel::load)
             } else if (selectedDate != null && content != null && content.foodCount > 0) {
@@ -221,7 +250,20 @@ fun HomeScreen(
                     onJumpNext = { next -> jumpToDate(next, select = true) },
                 )
             } else {
-                NeedsAttention(content, photos, onViewAll, onAddFood, onScan, onOpenFood)
+                NeedsAttention(content, photos, onViewAll, onOpenFood, onUndated = { onShowFreshness(Freshness.NO_EXPIRY_DATE) })
+            }
+            // The offer is for a person with food that can expire. The permission question comes after "Turn on".
+            val offer = reminders?.takeIf { !it.enabled && !it.offerDismissed && content?.foods?.any { row -> row.goodUntil != null } == true }
+            if (offer != null) {
+                NotificationAccessHost(
+                    asked = offer.permissionAsked,
+                    onAsked = viewModel::notificationPermissionAsked,
+                    onTurnOn = { viewModel.setRemindersOn(on = true, fromOffer = true) },
+                    // The person said no to the notifications. Home does not offer reminders again.
+                    onNotAllowed = viewModel::dismissReminderOffer,
+                ) { _, turnOn, _ ->
+                    ReminderOffer(offer, onTurnOn = turnOn, onDismiss = viewModel::dismissReminderOffer, Modifier.padding(top = 16.dp))
+                }
             }
         }
     }
@@ -258,49 +300,60 @@ private fun ExpiryCalendarCard(
     val monthTitle = remember(month, locale) { formatMonthYear(month, locale) }
     val onTodayView = if (weekMode) cells.any { it.isToday } else month == CalendarMonth.of(today)
 
-    SurfaceCard(modifier.fillMaxWidth().testTag("home_calendar"), prominent = true) {
+    Card(
+        modifier.fillMaxWidth().testTag("home_calendar"),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 14.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp)
                 .animateContentSize(animationSpec = tween(Motion.ENTER_MILLIS, easing = Motion.standard)),
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                Modifier.fillMaxWidth().padding(start = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     monthTitle,
-                    Modifier.weight(1f).semantics { heading() }.testTag("calendar_month_title"),
+                    Modifier.semantics { heading() }.testTag("calendar_month_title"),
                     color = scheme.onSurface,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                if (!onTodayView || selectedDate != null) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (!onTodayView || selectedDate != null) {
+                        TextButton(
+                            onClick = onToday,
+                            modifier = Modifier.testTag("calendar_today"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(stringResource(R.string.calendar_today))
+                        }
+                    }
                     TextButton(
-                        onClick = onToday,
-                        modifier = Modifier.testTag("calendar_today"),
+                        onClick = onToggleMode,
+                        modifier = Modifier.testTag("calendar_mode"),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text(stringResource(R.string.calendar_today))
+                        Text(stringResource(if (weekMode) R.string.calendar_month_view else R.string.calendar_week_view))
+                    }
+                    IconButton(onClick = { onStep(-1) }, Modifier.testTag("calendar_prev")) {
+                        Icon(
+                            painterResource(R.drawable.ic_chevron_left),
+                            contentDescription = stringResource(if (weekMode) R.string.calendar_previous_week else R.string.calendar_previous_month),
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onStep(1) }, Modifier.testTag("calendar_next")) {
+                        Icon(
+                            painterResource(R.drawable.ic_chevron_right),
+                            contentDescription = stringResource(if (weekMode) R.string.calendar_next_week else R.string.calendar_next_month),
+                            tint = scheme.onSurfaceVariant,
+                        )
                     }
                 }
-                TextButton(
-                    onClick = onToggleMode,
-                    modifier = Modifier.testTag("calendar_mode"),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(stringResource(if (weekMode) R.string.calendar_month_view else R.string.calendar_week_view))
-                }
-                @Composable
-                fun Step(delta: Int, tag: String, @DrawableRes icon: Int, @StringRes week: Int, @StringRes month: Int) {
-                    IconButton(onClick = { onStep(delta) }, Modifier.testTag(tag)) {
-                        Icon(painterResource(icon), contentDescription = stringResource(if (weekMode) week else month), tint = scheme.onSurfaceVariant)
-                    }
-                }
-                Step(-1, "calendar_prev", R.drawable.ic_chevron_left, R.string.calendar_previous_week, R.string.calendar_previous_month)
-                Step(1, "calendar_next", R.drawable.ic_chevron_right, R.string.calendar_next_week, R.string.calendar_next_month)
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -343,6 +396,9 @@ private fun CalendarDayTile(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val status = CvkeFridgeTheme.status
+    val dots = cell.dotFreshnesses
+    val dayColor = dots.firstOrNull()?.let { CvkeFridgeTheme.kitchen.freshness(it) }
     val dateLabel = longDateText(cell.date)
     val description = if (cell.batches.isEmpty()) {
         stringResource(R.string.calendar_day_empty_description, dateLabel)
@@ -351,7 +407,8 @@ private fun CalendarDayTile(
     }
     val textColor = when {
         isSelected -> scheme.onPrimary
-        cell.isToday -> scheme.primary
+        cell.isToday -> dayColor?.ink ?: scheme.onSurface
+        dayColor != null && cell.inMonth -> dayColor.ink
         !cell.inMonth -> scheme.onSurfaceVariant.copy(alpha = 0.38f)
         else -> scheme.onSurface
     }
@@ -376,19 +433,21 @@ private fun CalendarDayTile(
     ) {
         Box(
             Modifier
-                .size(32.dp)
+                .sizeIn(minWidth = 32.dp, minHeight = 32.dp)
                 .clip(CircleShape)
                 .then(
                     when {
                         isSelected -> Modifier.background(scheme.primary, CircleShape)
-                        cell.isToday -> Modifier.border(1.5.dp, scheme.primary, CircleShape)
+                        cell.isToday -> Modifier.background(dayColor?.fill ?: scheme.surface, CircleShape)
+                            .border(1.5.dp, dayColor?.ink ?: scheme.primary, CircleShape)
+                        dayColor != null && cell.inMonth -> Modifier.background(dayColor.fill, CircleShape)
                         else -> Modifier
                     },
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                cell.date.day.toString(),
+                numberFormat()(cell.date.day),
                 color = textColor,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = fontWeight),
                 maxLines = 1,
@@ -400,8 +459,13 @@ private fun CalendarDayTile(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (freshness in cell.dotFreshnesses) {
-                val baseColor = if (freshness == Freshness.NO_EXPIRY_DATE) scheme.outline else freshnessColor(freshness)
+            for (freshness in dots) {
+                val baseColor = when (freshness) {
+                    Freshness.EXPIRED -> scheme.error
+                    Freshness.EXPIRING -> status.warning
+                    Freshness.FRESH -> status.success
+                    Freshness.NO_EXPIRY_DATE -> scheme.outline
+                }
                 Box(
                     Modifier
                         .size(5.dp)
@@ -419,17 +483,21 @@ private fun SelectedDayAgenda(
     batches: List<CalendarBatch>,
     nextDate: CalendarDate?,
     photos: Map<String, ProductPhoto>,
-    onOpenFood: (productId: String) -> Unit,
+    onOpenFood: (Screen.Food) -> Unit,
     onShowAttention: () -> Unit,
     onJumpNext: (CalendarDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier) {
-        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 longDateText(date),
-                Modifier.weight(1f).semantics { heading() }.testTag("calendar_day_heading"),
+                Modifier.semantics { heading() }.testTag("calendar_day_heading"),
                 color = scheme.onSurface,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             )
@@ -478,107 +546,79 @@ private fun greeting(): String {
     )
 }
 
-/**
- * The card with the totals: the number of foods, and the numbers of expiring and expired batches. Each of the two
- * numbers of batches is a button when the inventory is loaded, and it looks like one (see [Metric]).
- */
 @Composable
-private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) -> Unit, modifier: Modifier = Modifier) {
+private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val status = CvkeFridgeTheme.status
-    val noValue = stringResource(R.string.hero_no_value)
+    val colors = CvkeFridgeTheme.kitchen
+    val wallpaper = CvkeFridgeTheme.usesWallpaper
     val number = numberFormat()
-    SurfaceCard(modifier.fillMaxWidth(), prominent = true) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)) {
-            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.hero_label),
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        content?.let { number(it.foodCount) } ?: noValue,
-                        Modifier.testTag("total_items"),
-                        color = scheme.onSurface,
-                        style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-                // The icon of the product. It is the one place on Home with the signature gradient.
-                BrandTile()
-            }
-            HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 12.dp), color = scheme.outlineVariant)
-            ResponsivePair(
-                spacing = 8.dp,
-                first = { item ->
-                    Metric(
-                        R.drawable.ic_clock,
-                        content?.expiringCount,
-                        stringResource(R.string.metric_expiring),
-                        status.warning,
-                        status.warningContainer,
-                        status.onWarningContainer,
-                        onClick = { onShowFreshness(Freshness.EXPIRING) },
-                        item.testTag("metric_expiring"),
-                    )
-                },
-                second = { item ->
-                    Metric(
-                        R.drawable.ic_alert_outline,
-                        content?.expiredCount,
-                        stringResource(R.string.metric_expired),
-                        scheme.error,
-                        scheme.errorContainer,
-                        scheme.onErrorContainer,
-                        onClick = { onShowFreshness(Freshness.EXPIRED) },
-                        item.testTag("metric_expired"),
-                    )
-                },
-            )
-        }
-    }
-}
-
-/**
- * One number of the card with its name, as a button: a Material surface with its own tone and an arrow at the end, so
- * that the person can see that a tap opens something. A press shows the Material ripple. Screen readers hear the
- * number and the name as one button.
- */
-@Composable
-private fun Metric(
-    @DrawableRes icon: Int,
-    count: Int?,
-    label: String,
-    color: Color,
-    container: Color,
-    onContainer: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val value = count?.let { numberFormat()(it) } ?: stringResource(R.string.hero_no_value)
-    val enabled = count != null
+    val noValue = stringResource(R.string.hero_no_value)
     val action = stringResource(R.string.metric_show)
-    Surface(
-        onClick = onClick,
-        modifier = modifier.semantics { onClick(label = action, action = null) },
-        enabled = enabled,
-        shape = MaterialTheme.shapes.large,
-        color = scheme.surfaceContainerHighest,
-    ) {
-        Row(
-            Modifier.heightIn(min = 60.dp).padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconTile(icon, container, onContainer)
-            Column(Modifier.weight(1f)) {
-                Text(value, color = color, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
-                Text(label, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth / LocalDensity.current.fontScale < 308.dp ||
+            (content?.foodCount ?: 0) > 999
+
+        @Composable
+        fun Count(label: String, value: Int?, modifier: Modifier, filter: Freshness? = null) {
+            val (background, ink) = when {
+                value == null || value == 0 -> scheme.surfaceContainer to scheme.onSurface
+                filter == Freshness.EXPIRING -> colors.apricot.strong to colors.apricot.ink
+                filter == Freshness.EXPIRED -> colors.berry.strong to colors.berry.ink
+                !wallpaper -> scheme.surfaceContainer to scheme.onSurface
+                else -> scheme.primary to scheme.onPrimary
             }
-            // The arrow is there when the number is loaded and the button works.
-            if (enabled) {
-                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+            Column(
+                modifier.clip(MaterialTheme.shapes.large).background(background)
+                    .then(
+                        if (filter != null && value != null) {
+                            Modifier.clickable(role = Role.Button, onClickLabel = action) { onShowFreshness(filter) }
+                        } else Modifier,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        value?.let(number) ?: noValue,
+                        (if (compact) Modifier else Modifier.weight(1f))
+                            .then(if (filter == null) Modifier.testTag("total_items") else Modifier),
+                        style = (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium)
+                            .copy(fontWeight = FontWeight.Bold),
+                        color = ink,
+                    )
+                    if (compact) {
+                        Text(label, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.labelLarge, color = ink)
+                    }
+                    if (filter == null && !compact && value != null && value < 100) {
+                        Icon(painterResource(R.drawable.food_grocery_bag), null, Modifier.size(26.dp), tint = ink)
+                    }
+                    if (filter != null && value != null) {
+                        Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(20.dp), tint = ink)
+                    }
+                }
+                if (!compact) Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+            }
+        }
+
+        val total = @Composable { m: Modifier -> Count(stringResource(R.string.hero_label), content?.foodCount, m) }
+        val soon = @Composable { m: Modifier ->
+            Count(stringResource(R.string.metric_expiring), content?.expiringCount, m.testTag("metric_expiring"), Freshness.EXPIRING)
+        }
+        val past = @Composable { m: Modifier ->
+            Count(stringResource(R.string.metric_expired), content?.expiredCount, m.testTag("metric_expired"), Freshness.EXPIRED)
+        }
+        if (!compact) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val item = Modifier.weight(1f).fillMaxHeight()
+                total(item)
+                soon(item)
+                past(item)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                total(Modifier.fillMaxWidth())
+                soon(Modifier.fillMaxWidth())
+                past(Modifier.fillMaxWidth())
             }
         }
     }
@@ -590,9 +630,8 @@ private fun NeedsAttention(
     content: InventoryContent?,
     photos: Map<String, ProductPhoto>,
     onViewAll: () -> Unit,
-    onAddFood: () -> Unit,
-    onScan: () -> Unit,
-    onOpenFood: (productId: String) -> Unit,
+    onOpenFood: (Screen.Food) -> Unit,
+    onUndated: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -602,30 +641,26 @@ private fun NeedsAttention(
                 stringResource(R.string.attention_title),
                 Modifier.weight(1f).semantics { heading() },
                 color = scheme.onSurface,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             TextButton(onViewAll, Modifier.testTag("view_all")) { Text(stringResource(R.string.attention_view_all)) }
         }
-        // "All fresh" is for food that is there. An inventory with no food says so.
+        val undated = content?.undatedCount ?: 0
+        if (undated > 0) {
+            TextButton(onUndated, Modifier.testTag("undated")) {
+                Text(pluralStringResource(R.plurals.undated, undated, undated))
+            }
+        }
         val phase = when {
             content == null -> AttentionPhase.LOADING
-            content.foodCount == 0 -> AttentionPhase.NO_ITEMS
-            content.attention.isEmpty() -> AttentionPhase.ALL_FRESH
+            content.attention.isEmpty() && undated == 0 -> AttentionPhase.NONE
             else -> AttentionPhase.LIST
         }
         // The content comes in the place of the loading line with a fade. The cards and the numbers change at once.
         Crossfade(phase, animationSpec = tween(Motion.ENTER_MILLIS, easing = Motion.standard), label = "attention") { shown ->
             when (shown) {
-                AttentionPhase.LOADING -> Card(
-                    Modifier.fillMaxWidth().testTag("loading"),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(scheme.surfaceContainerLow, scheme.onSurfaceVariant),
-                ) {
-                    LoadingRow(Modifier.padding(16.dp))
-                }
-                AttentionPhase.NO_ITEMS ->
-                    EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
-                AttentionPhase.ALL_FRESH -> Card(
+                AttentionPhase.LOADING -> Notice(stringResource(R.string.loading), "loading") { BrandSpinner() }
+                AttentionPhase.NONE -> Card(
                     Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("all_fresh"),
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(scheme.secondaryContainer, scheme.onSecondaryContainer),
@@ -661,7 +696,7 @@ private fun NeedsAttention(
 private fun AgendaBatchList(
     batches: List<AgendaBatch>,
     photos: Map<String, ProductPhoto>,
-    onOpenFood: (String) -> Unit,
+    onOpenFood: (Screen.Food) -> Unit,
     tag: String,
     batchTag: (AgendaBatch) -> String,
 ) {
@@ -671,9 +706,8 @@ private fun AgendaBatchList(
         }
     }
 }
-
 /** What the group of the batches that need attention shows. */
-private enum class AttentionPhase { LOADING, NO_ITEMS, ALL_FRESH, LIST }
+private enum class AttentionPhase { LOADING, NONE, LIST }
 
 /**
  * Full-width calendar-agenda card for one batch: a freshness accent bar on the start edge, product photo/category tile,
@@ -683,57 +717,47 @@ private enum class AttentionPhase { LOADING, NO_ITEMS, ALL_FRESH, LIST }
 private fun AgendaBatchCard(
     batch: AgendaBatch,
     photo: ProductPhoto?,
-    onOpenFood: (String) -> Unit,
+    onOpenFood: (Screen.Food) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val status = CvkeFridgeTheme.status
-    val (container, onContainer, statusIcon) = when (batch.freshness) {
-        Freshness.EXPIRED -> Triple(scheme.errorContainer, scheme.onErrorContainer, R.drawable.ic_alert)
-        Freshness.EXPIRING -> Triple(status.warningContainer, status.onWarningContainer, R.drawable.ic_clock)
-        else -> Triple(scheme.surfaceContainerLow, scheme.onSurface, R.drawable.ic_calendar)
+    val statusIcon = when (batch.freshness) {
+        Freshness.EXPIRED -> R.drawable.ic_alert_outline
+        Freshness.EXPIRING -> R.drawable.ic_clock
+        else -> R.drawable.ic_calendar
     }
-    val accent = if (batch.freshness == Freshness.NO_EXPIRY_DATE) status.success else freshnessColor(batch.freshness)
     val separator = stringResource(R.string.meta_separator)
     val meta = listOfNotNull(
-        quantityText(batch.quantity, batch.unit),
-        batch.areaName,
-        stringResource(batch.category.label()),
+        quantityText(batch.quantity, batch.unit), batch.areaName, stringResource(batch.category.label()),
     ).joinToString(" $separator ")
-    val statusTint = if (batch.freshness == Freshness.FRESH) status.success else onContainer
+    val accent = CvkeFridgeTheme.kitchen.freshness(batch.freshness)
 
     Card(
-        onClick = { onOpenFood(batch.productId) },
+        onClick = { onOpenFood(Screen.Food(batch.productId, listOf(batch.id))) },
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(container, onContainer),
+        colors = CardDefaults.cardColors(scheme.surfaceContainerLow, scheme.onSurface),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .padding(start = 10.dp, top = 12.dp, bottom = 12.dp, end = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(accent, RoundedCornerShape(2.dp)),
-            )
-            ProductTile(photo, batch.category, onContainer.copy(alpha = 0.1f), onContainer)
+            ProductTile(photo, batch.category, batch.name, size = 56.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(batch.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(batch.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     meta,
-                    color = onContainer.copy(alpha = 0.8f),
+                    color = scheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(
-                    Modifier.padding(top = 2.dp),
+                    Modifier.padding(top = 2.dp).background(accent.fill, MaterialTheme.shapes.small)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -741,12 +765,12 @@ private fun AgendaBatchCard(
                         painterResource(statusIcon),
                         contentDescription = null,
                         Modifier.size(16.dp),
-                        tint = statusTint,
+                        tint = accent.ink,
                     )
                     Text(
-                        expiryText(batch.daysLeft, batch.goodUntil),
-                        color = statusTint,
-                        style = MaterialTheme.typography.labelLarge,
+                        expiryText(batch.daysLeft, batch.goodUntil, batch.dateType),
+                        color = accent.ink,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }
@@ -754,7 +778,7 @@ private fun AgendaBatchCard(
                 painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
                 Modifier.size(20.dp),
-                tint = onContainer.copy(alpha = 0.6f),
+                tint = scheme.onSurfaceVariant,
             )
         }
     }
@@ -810,6 +834,24 @@ private fun AboutSheet(onClose: () -> Unit) {
                     Modifier.width(72.dp),
                 )
             }
+        }
+    }
+}
+@Composable
+private fun Notice(text: String, tag: String, modifier: Modifier = Modifier, leading: @Composable () -> Unit = {}) {
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        modifier.fillMaxWidth().testTag(tag),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(scheme.surfaceContainerLow, scheme.onSurfaceVariant),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Text(text, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

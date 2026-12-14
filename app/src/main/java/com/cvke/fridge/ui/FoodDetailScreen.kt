@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -56,6 +57,7 @@ import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Outcome
+import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.history.DayName
 import com.cvke.fridge.history.HistoryContent
 import com.cvke.fridge.history.HistoryLine
@@ -65,7 +67,6 @@ import com.cvke.fridge.inventory.LaterExpiry
 import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.photo.ProductPhoto
-import com.cvke.fridge.ui.theme.IconTile
 
 /**
  * The screen of one food: the product, and its batches in the use-first order. Each batch shows its quantity, its
@@ -107,7 +108,7 @@ fun FoodDetailScreen(
     snackbar: SnackbarHostState,
     onEditProduct: () -> Unit,
     onEditBatch: (batchId: String) -> Unit,
-    onAddBatch: () -> Unit,
+    onAddBatch: (areaId: String?) -> Unit,
     onBack: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -135,6 +136,7 @@ fun FoodDetailScreen(
     val sources = rememberPhotoSources(contracts, viewModel::newCameraCapture) { viewModel.setPhoto(screen.productId, it) }
 
     val take = rememberTakeHandler(ready, viewModel::perform)
+    val delete = rememberDeleteHandler(ready, viewModel::perform)
 
     SubScreen(
         title = stringResource(R.string.food_title),
@@ -146,7 +148,7 @@ fun FoodDetailScreen(
                 IconButton(onEditProduct, Modifier.testTag("edit_food")) {
                     Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.edit_food))
                 }
-                FoodMenu(onDelete = { viewModel.perform(InventoryAction.DeleteProduct(screen.productId)) })
+                FoodMenu(onDelete = { delete(screen.productId, null) })
             }
         },
     ) { padding ->
@@ -154,7 +156,9 @@ fun FoodDetailScreen(
             NotReady(state, viewModel::load, padding)
             return@SubScreen
         }
-        val allBatches = detail.batches.map { it.id }
+        val selected = detail.batches.filter { screen.batchIds == null || it.id in screen.batchIds }
+        val selectedIds = selected.map { it.id }
+        val selectedArea = selectedIds.mapNotNull { ready?.inventory?.batch(it)?.storageAreaId }.distinct().singleOrNull()
         CenteredLazyColumn(
             modifier = Modifier.padding(padding),
             listModifier = Modifier.testTag("food_list"),
@@ -181,17 +185,29 @@ fun FoodDetailScreen(
                 // The core keeps a product when its batches end. "Add again" adds a batch to it.
                 item(key = "none") {
                     EmptyState(stringResource(R.string.food_no_batches), "no_batches") {
-                        Button(onAddBatch, Modifier.padding(top = 16.dp).testTag("add_again")) {
+                        Button({ onAddBatch(null) }, Modifier.padding(top = 16.dp).testTag("add_again")) {
                             ButtonLabel(R.drawable.ic_add, stringResource(R.string.action_add_again))
                         }
                     }
                 }
             } else {
-                item(key = "take") {
-                    TakeButtons(
-                        onUsed = { take(TakeRequest(screen.productId, allBatches, Outcome.USED)) },
-                        onThrownAway = { take(TakeRequest(screen.productId, allBatches, Outcome.THROWN_AWAY)) },
-                    )
+                if (selected.isNotEmpty()) {
+                    item(key = "take") {
+                        Column {
+                            if (selected.size < detail.batches.size) {
+                                val scope = listOfNotNull(
+                                    selected.map { it.areaName }.distinct().joinToString(),
+                                    selected.singleOrNull()?.goodUntil?.date?.let { dateText(it) },
+                                    quantityText(selected.sumOf { it.quantity }, detail.product.unit),
+                                )
+                                Text(scope.joinToString(" " + stringResource(R.string.meta_separator) + " "), style = MaterialTheme.typography.labelLarge)
+                            }
+                            TakeButtons(
+                                onUsed = { take(TakeRequest(screen.productId, selectedIds, Outcome.USED)) },
+                                onThrownAway = { take(TakeRequest(screen.productId, selectedIds, Outcome.THROWN_AWAY)) },
+                            )
+                        }
+                    }
                 }
                 item(key = "batches") {
                     Text(
@@ -205,16 +221,16 @@ fun FoodDetailScreen(
                     BatchCard(
                         batch = batch,
                         detail = detail,
-                        // The first batch is the one that a use takes from.
-                        useFirst = detail.batches.size > 1 && batch.id == detail.batches.first().id,
+                        useFirst = selected.size > 1 && batch.id == selected.first().id,
                         onEdit = { onEditBatch(batch.id) },
                         onTake = { take(TakeRequest(screen.productId, listOf(batch.id), it)) },
                         today = today,
+                        onDelete = { delete(screen.productId, listOf(batch.id)) },
                         onPerform = viewModel::perform,
                     )
                 }
                 item(key = "add") {
-                    OutlinedButton(onAddBatch, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_batch")) {
+                    OutlinedButton({ onAddBatch(selectedArea) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_batch")) {
                         ButtonLabel(R.drawable.ic_add, stringResource(R.string.food_add_batch))
                     }
                 }
@@ -258,7 +274,7 @@ private fun ProductHeader(detail: FoodDetail, showIcon: Boolean, sources: PhotoS
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showIcon) IconTile(product.category.icon(), scheme.secondaryContainer, scheme.onSecondaryContainer, size = 56.dp)
+            if (showIcon) FoodArt(product.name, product.category, size = 76.dp)
             Column {
                 Text(product.name, Modifier.semantics { heading() }, color = scheme.onSurface, style = MaterialTheme.typography.titleLarge)
                 val category = stringResource(product.category.label())
@@ -447,6 +463,7 @@ private fun BatchCard(
     onEdit: () -> Unit,
     onTake: (Outcome) -> Unit,
     today: CalendarDate?,
+    onDelete: () -> Unit,
     onPerform: (InventoryAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -464,7 +481,7 @@ private fun BatchCard(
                 }
                 Text(quantityText(batch.quantity, detail.product.unit), color = scheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    expiryText(batch.daysLeft, batch.goodUntil),
+                    expiryText(batch.daysLeft, batch.goodUntil, batch.expiry?.dateType),
                     color = freshnessColor(batch.freshness),
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -506,7 +523,7 @@ private fun BatchCard(
                 TakeMenuItems(onUsed = { onTake(Outcome.USED) }, onThrownAway = { onTake(Outcome.THROWN_AWAY) })
                 HorizontalDivider()
                 MenuItem(stringResource(R.string.batch_delete), "menu_delete_batch") {
-                    onPerform(InventoryAction.DeleteBatches(detail.product.id, listOf(batch.id)))
+                    onDelete()
                 }
             }
         }
@@ -525,6 +542,7 @@ private fun BatchCard(
                 MoveChip(
                     label = R.string.action_move_to_freezer,
                     description = R.string.action_move_to_freezer_description,
+                    kind = StorageKind.FREEZER,
                     targets = batch.freezeTargets,
                     onMove = { onPerform(InventoryAction.FreezeBatch(batch.id, it)) },
                     tag = "batch_freeze_${batch.id}",
@@ -532,6 +550,7 @@ private fun BatchCard(
                 MoveChip(
                     label = R.string.action_move_to_fridge,
                     description = R.string.action_move_to_fridge_description,
+                    kind = StorageKind.FRIDGE,
                     targets = batch.thawTargets,
                     onMove = { onPerform(InventoryAction.ThawBatch(batch.id, it)) },
                     tag = "batch_thaw_${batch.id}",
@@ -589,18 +608,24 @@ private fun ActionChip(
 private fun MoveChip(
     @StringRes label: Int,
     @StringRes description: Int,
+    kind: StorageKind,
     targets: List<MoveTarget>,
     onMove: (String) -> Unit,
     tag: String,
 ) {
     if (targets.isEmpty()) return
-    OptionMenu(anchor = { open ->
-        ActionChip(label, tag, description) {
-            if (targets.size == 1) onMove(targets.first().areaId) else open()
-        }
-    }) {
-        targets.forEach { target ->
-            MenuItem(target.name, "move_target_${target.areaId}") { onMove(target.areaId) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    ActionChip(label, tag, description) {
+        if (targets.size == 1) onMove(targets.first().areaId) else choosing = true
+    }
+    if (choosing) {
+        PickerSheet(stringResource(label), "move", onDismiss = { choosing = false }) {
+            targets.forEach { target ->
+                PickerRow(target.name, kind.icon(), false, "move_target_${target.areaId}") {
+                    choosing = false
+                    onMove(target.areaId)
+                }
+            }
         }
     }
 }

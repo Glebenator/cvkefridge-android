@@ -31,7 +31,16 @@ data class ProductForm(
     val unit: MeasureUnit?,
     val note: String = "",
     val checked: Boolean = false,
+    val categoryChosen: Boolean = false,
 ) {
+    fun withName(text: String, product: Product, foods: FoodTable): ProductForm {
+        val previous = product.foodId?.let(foods::food)
+        val changed = FoodSuggestions.foodForName(text, foods, product.foodId, product.name)
+        val inferred = product.category == (previous?.category ?: Category.OTHER)
+        val next = if (!categoryChosen && inferred) changed?.category ?: Category.OTHER else category
+        return copy(name = text, category = next)
+    }
+
     /** The problem of the name. Two products cannot have the same name, because the add form finds a product by its name. */
     fun nameError(product: Product, products: List<Product>): NameError? =
         Names.error(name, Names.MAX_FOOD_LENGTH) { cleaned ->
@@ -203,14 +212,14 @@ enum class FreezerMove { INTO, OUT }
 @Serializable
 data class StorageAreaForm(val id: String?, val name: String, val kind: StorageKind, val checked: Boolean = false) {
     /** The problem of the name. Two storage areas cannot have the same name, because a tab shows only the name. */
-    fun nameError(areas: List<StorageArea>): NameError? =
+    fun nameError(areas: List<StorageArea>, all: String): NameError? =
         Names.error(name, Names.MAX_AREA_LENGTH) { cleaned ->
-            areas.any { it.id != id && Names.same(it.name, cleaned) }
+            Names.same(cleaned, all) || areas.any { it.id != id && Names.same(it.name, cleaned) }
         }
 
     /** The action that saves the form, or null when the name has a problem. */
-    fun action(areas: List<StorageArea>): InventoryAction.SaveStorageArea? =
-        if (nameError(areas) != null) null else InventoryAction.SaveStorageArea(id, Names.clean(name), kind)
+    fun action(areas: List<StorageArea>, all: String): InventoryAction.SaveStorageArea? =
+        if (nameError(areas, all) != null) null else InventoryAction.SaveStorageArea(id, Names.clean(name), kind)
 
     companion object {
         /** The form for a new storage area, or for the [area]. A new storage area starts as a pantry. */

@@ -16,6 +16,14 @@ class DateScanDebouncerTest {
     )
 
     @Test
+    fun twoLabelsOnOneDateStillNeedTwoFramesAndOfferBothChoices() {
+        val reads = listOf(candidate("2027-03-14", DateKind.USE_BY), candidate("2027-03-14", DateKind.BEST_BEFORE))
+        val debouncer = DateScanDebouncer()
+        assertNull(debouncer.read(reads, 100))
+        assertEquals(reads, debouncer.read(reads, 200))
+    }
+
+    @Test
     fun confirmsStableDateEvenWhenAStrayDateFlickersInTheFrame() {
         val debouncer = DateScanDebouncer()
         val real = candidate("2027-03-14", DateKind.USE_BY, "Use by")

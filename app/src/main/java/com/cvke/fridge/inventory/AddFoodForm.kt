@@ -11,6 +11,7 @@ import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.Scanned
+import com.cvke.fridge.lookup.ScannedFoods
 import kotlinx.serialization.Serializable
 
 /**
@@ -54,11 +55,47 @@ data class AddFoodForm(
     val noteEdited: Boolean = false,
     val storageText: String? = null,
     val dateType: DateType? = null,
+    val unitSpecified: Boolean = false,
+    val quantityEdited: Boolean = false,
 ) {
-    /** The product in the inventory with this name. The form then adds a batch to it, and makes no second product. */
+    val keepUnit: Boolean get() = unitSpecified || quantityEdited
+
+    fun barcodeConflict(products: List<Product>): Product? {
+        val code = barcode ?: return null
+        return ScannedFoods.productWithBarcode(products, code)?.takeUnless { it == product(products) }
+    }
+
+    private fun namedProduct(products: List<Product>): Product? =
+        products.firstOrNull { Names.same(it.name, name) }
+
     fun product(products: List<Product>): Product? {
-        val cleaned = Names.clean(name)
-        return if (cleaned.isEmpty()) null else products.firstOrNull { Names.same(it.name, cleaned) }
+        val match = namedProduct(products) ?: return null
+        if (foodId != null && foodId != match.foodId) return null
+        if (categoryChosen && category != match.category) return null
+        if (barcode != null && match.barcode != null && ScannedFoods.productWithBarcode(products, barcode) != match) return null
+        if (storageText != null && match.storageText != null && storageText != match.storageText) return null
+        if (keepUnit && unit != match.unit && convertedQuantity(match.unit) == null) return null
+        return match
+    }
+
+    private fun convertedQuantity(target: MeasureUnit?): Long? {
+        val value = (QuantityText.parse(quantity) as? TypedQuantity.Value)?.thousandths ?: return null
+        if (!keepUnit || unit == target) return value
+        return when (unit to target) {
+            MeasureUnit.G to MeasureUnit.KG, MeasureUnit.ML to MeasureUnit.L -> if (value % 1000L == 0L) value / 1000 else null
+            MeasureUnit.KG to MeasureUnit.G, MeasureUnit.L to MeasureUnit.ML -> (value * 1000L).takeIf { it <= 99_999_999L }
+            else -> null
+        }
+    }
+
+    fun separateName(products: List<Product>, foods: FoodTable): String? {
+        if (namedProduct(products) == null || product(products) != null) return null
+        val label = barcode ?: foodId?.let(foods::food)?.subtitle?.take(40)
+        val base = Names.clean(name)
+        return generateSequence(1) { it + 1 }.map { index ->
+            val suffix = if (label != null && index == 1) " ($label)" else " (${index + 1})"
+            Names.truncate(base, Names.MAX_FOOD_LENGTH - suffix.length) + suffix
+        }.first { candidate -> products.none { Names.same(it.name, candidate) } }
     }
 
     /** The food that gives the expiry estimate: the food of the product in the inventory, or the food of the form. */
@@ -70,12 +107,13 @@ data class AddFoodForm(
      * A change of the food gives the storage area of the food ([withUsualArea]).
      */
     fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
-        val food = FoodSuggestions.foodForName(text, foods, foodId)
+        if (Names.same(text, name)) return copy(name = text)
+        val food = FoodSuggestions.foodForName(text, foods, foodId, name)
         // A note that came from a selected product goes away with its name.
         return copy(
             name = text,
             foodId = food?.id,
-            category = if (categoryChosen || food == null) category else food.category,
+            category = if (categoryChosen) category else food?.category ?: Category.OTHER,
             note = if (noteEdited) note else "",
         ).afterFoodOf(this, foods, areas)
     }
@@ -85,10 +123,13 @@ data class AddFoodForm(
         is Suggestion.OfProduct -> copy(
             name = suggestion.product.name,
             foodId = suggestion.product.foodId,
-            note = if (noteEdited) note else suggestion.product.note.orEmpty(),
+            category = if (categoryChosen) category else suggestion.product.category,
+            unit = if (keepUnit) unit else suggestion.product.unit,
+            note = if (noteEdited || barcode != null) note else suggestion.product.note.orEmpty(),
         )
         is Suggestion.OfFood -> copy(
-            name = suggestion.food.name,
+            name = suggestion.alias?.replaceFirstChar { it.titlecase() } ?: suggestion.food.name,
+            note = if (noteEdited) note else "",
             foodId = suggestion.food.id,
             category = if (categoryChosen) category else suggestion.food.category,
         )
@@ -162,16 +203,17 @@ data class AddFoodForm(
      * note field keeps its note: the add form does not remove a note.
      */
     fun action(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
-        val typed = QuantityText.parse(quantity) as? TypedQuantity.Value ?: return null
-        if (nameError() != null || areas.none { it.id == storageAreaId }) return null
+        if (nameError() != null || barcodeConflict(products) != null || areas.none { it.id == storageAreaId }) return null
         val existing = product(products)
+        val targetUnit = if (existing == null) unit else existing.unit
+        val amount = convertedQuantity(targetUnit) ?: return null
         return InventoryAction.AddFood(
             productId = existing?.id,
-            name = existing?.name ?: Names.clean(name),
+            name = existing?.name ?: separateName(products, foods) ?: Names.clean(name),
             category = existing?.category ?: category,
-            unit = if (existing != null) existing.unit else unit,
+            unit = targetUnit,
             foodId = if (existing != null) existing.foodId else foodId,
-            quantity = typed.thousandths,
+            quantity = amount,
             storageAreaId = storageAreaId,
             expiry = ExpiryChoice.expiry(expiry, estimate(products, areas, foods, today), dateType),
             barcode = barcode,
@@ -187,11 +229,9 @@ data class AddFoodForm(
      * @param decimalSeparator The decimal sign of the locale, for the quantity text.
      */
     fun again(values: AgainValues, decimalSeparator: Char): AddFoodForm = copy(
-        storageAreaId = values.storageAreaId ?: storageAreaId,
+        storageAreaId = if (areaKept) storageAreaId else values.storageAreaId ?: storageAreaId,
         areaKept = areaKept || values.storageAreaId != null,
-        quantity = values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
-        expiry = ExpiryInput.Suggested,
-        dateType = null,
+        quantity = if (keepUnit) quantity else values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
     )
 
     /** The empty form for the next food. It keeps the storage area. */
@@ -230,6 +270,7 @@ data class AddFoodForm(
                 category = scan.category?.let(Category::fromKey) ?: Category.OTHER,
                 quantity = pack?.let { QuantityText.format(it, decimalSeparator) } ?: DEFAULT_QUANTITY,
                 unit = if (pack != null) unit else MeasureUnit.PCS,
+                unitSpecified = pack != null,
                 storageAreaId = storageAreaId,
                 hintKind = scan.storageKind?.let(StorageKind::fromKey),
                 expiry = scannedExpiry(scan),
@@ -254,11 +295,10 @@ data class AddFoodForm(
             ).again(values, decimalSeparator)
 
         /**
-         * The storage area of a new form: the storage area of the last batch that the person added, then the storage
-         * area of the tab that was open, and then the Fridge. A storage area that is not there has no effect.
+         * The storage area of a new form: the storage area of the open tab, then the area of the last add, and then the Fridge. A storage area that is not there has no effect.
          */
         fun startArea(lastUsedId: String?, openTabId: String?, areas: List<StorageArea>): String =
-            listOfNotNull(lastUsedId, openTabId).firstOrNull { id -> areas.any { it.id == id } } ?: StorageArea.fridge.id
+            listOfNotNull(openTabId, lastUsedId).firstOrNull { id -> areas.any { it.id == id } } ?: StorageArea.fridge.id
 
         /**
          * The storage area for a food of the usual storage kind [kind]: the start area if it has that kind, then the

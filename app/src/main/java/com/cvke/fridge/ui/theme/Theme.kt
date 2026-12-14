@@ -12,10 +12,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
 private val LocalStatusColors = staticCompositionLocalOf { LightStatus }
+private val LocalWallpaper = staticCompositionLocalOf { false }
+private val LocalKitchen = staticCompositionLocalOf { LightKitchen }
 private val LocalBrandColors = staticCompositionLocalOf { LightBrand }
 
 /** The colours of the app that have no Material role. All other colours come from `MaterialTheme.colorScheme`. */
 object CvkeFridgeTheme {
+    internal val usesWallpaper: Boolean
+        @Composable @ReadOnlyComposable get() = LocalWallpaper.current
+
+    internal val kitchen: KitchenColors
+        @Composable @ReadOnlyComposable get() = LocalKitchen.current
+
     val status: StatusColors
         @Composable @ReadOnlyComposable get() = LocalStatusColors.current
 
@@ -23,23 +31,15 @@ object CvkeFridgeTheme {
         @Composable @ReadOnlyComposable get() = LocalBrandColors.current
 }
 
-/**
- * The app theme: a Material 3 theme for the light and the dark appearance of the system, with the Material type scale
- * and shapes.
- *
- * On Android 12 and later, the colour scheme comes from the wallpaper colours of the phone (dynamic colour), unless the
- * person turned [wallpaperColours] off in Settings. On Android 10 and 11, and with the setting off, it is the scheme
- * from the green of FridgeFriend. The status colours and the brand colours do not follow the wallpaper: fresh stays
- * green, expiring stays amber, and the signature gradient keeps its colours.
- */
 @Composable
 fun CvkeFridgeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     wallpaperColours: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val dynamic = wallpaperColours && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val scheme = when {
-        wallpaperColours && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        dynamic -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
@@ -47,7 +47,13 @@ fun CvkeFridgeTheme(
         else -> LightScheme
     }
     CompositionLocalProvider(
+        LocalWallpaper provides dynamic,
         LocalStatusColors provides if (darkTheme) DarkStatus else LightStatus,
+        LocalKitchen provides when {
+            dynamic -> if (darkTheme) DarkKitchen else LightKitchen
+            darkTheme -> WarmDarkKitchen
+            else -> WarmLightKitchen
+        },
         LocalBrandColors provides if (darkTheme) DarkBrand else LightBrand,
     ) {
         MaterialTheme(colorScheme = scheme, content = content)

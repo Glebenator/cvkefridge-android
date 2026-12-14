@@ -11,7 +11,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -19,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,9 +30,11 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.cvke.fridge.EntryPoint
 import com.cvke.fridge.R
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.inventory.NoticeMessage
+import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.reminder.TestReminderResult
 import com.cvke.fridge.scan.ScanRead
 import com.cvke.fridge.ui.theme.Motion
@@ -41,7 +47,7 @@ import kotlinx.coroutines.flow.emptyFlow
  * the preview of the screen below. The back stack stays when Android stops the app in the background.
  *
  * The scanner opens the add form above itself. "Save and scan next" closes the form and shows the scanner again.
- * "Save" closes the form and the scanner. "Add by hand" on the scanner opens a form with no scan above the scanner.
+ * "Save" closes the form and the scanner. "Add by hand" returns to the draft or opens an empty form.
  * "Scan date" on a form opens the date scanner above the form. The accepted date goes to the form through the view
  * model, by the token of the form, with the date type that its label words give, and the date scanner closes.
  *
@@ -63,7 +69,7 @@ fun FridgeApp(
     scanReads: Flow<ScanRead> = emptyFlow(),
 ) {
     val notice by viewModel.notice.collectAsStateWithLifecycle()
-    val attentionRequestId by viewModel.attentionRequestId.collectAsStateWithLifecycle()
+    val entryRequest by viewModel.entryRequest.collectAsStateWithLifecycle()
     val contracts = remember(pickPhoto, takePhoto) { PhotoContracts(pickPhoto, takePhoto) }
     val snackbar = remember { SnackbarHostState() }
     NoticeSnackbar(notice, snackbar, onAction = viewModel::noticeAction, onShown = viewModel::noticeShown)
@@ -80,9 +86,32 @@ fun FridgeApp(
     // stop when the screen turns.
     val scanning = backStack.any { it is Screen.Scan }
     LaunchedEffect(scanning) { if (!scanning) viewModel.cancelLookup() }
-    // A tap on the reminder shows My Fridge. The screens above the tabs close, as with a new start of the app.
-    LaunchedEffect(attentionRequestId) {
-        if (attentionRequestId != null) while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    fun follow(request: FridgeViewModel.EntryRequest) {
+        while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        when (val destination = request.destination) {
+            EntryPoint.Add -> open(Screen.AddFood())
+            is EntryPoint.Food -> open(Screen.Food(destination.productId, destination.batchId?.let { listOf(it) }))
+            EntryPoint.Attention, EntryPoint.Reminder, EntryPoint.Settings -> return
+        }
+        viewModel.showRequestDone(request)
+    }
+    val editing = backStack.any { it is Screen.AddFood || it is Screen.EditProduct || it is Screen.EditBatch }
+    val request = entryRequest
+    if (request != null && editing) {
+        val stay = { viewModel.showRequestDone(request) }
+        AlertDialog(
+            onDismissRequest = stay,
+            title = { Text(stringResource(R.string.entry_discard_title)) },
+            text = { Text(stringResource(R.string.entry_discard_body)) },
+            confirmButton = {
+                TextButton({ follow(request) }, Modifier.testTag("entry_discard")) { Text(stringResource(R.string.entry_discard)) }
+            },
+            dismissButton = {
+                TextButton(stay, Modifier.testTag("entry_keep_editing")) { Text(stringResource(R.string.entry_keep_editing)) }
+            },
+        )
+    } else {
+        LaunchedEffect(request) { if (request != null) follow(request) }
     }
     val forward = screenChange(towardsEnd = true)
     val back = screenChange(towardsEnd = false)
@@ -97,12 +126,12 @@ fun FridgeApp(
             entry<Screen.Tabs> {
                 TabsScreen(
                     viewModel = viewModel,
-                    attentionRequestId = attentionRequestId,
+                    entryRequest = request.takeUnless { editing },
                     snackbar = snackbar,
                     onAddFood = { open(Screen.AddFood(openAreaId = it)) },
                     onScan = { open(Screen.Scan(openAreaId = it)) },
-                    onOpenFood = { open(Screen.Food(it)) },
-                    onAddAgain = { open(Screen.AddFood(productId = it, again = true)) },
+                    onOpenFood = ::open,
+                    onAddAgain = { open(Screen.AddFood(productId = it)) },
                     onManageAreas = { open(Screen.StorageAreas) },
                 )
             }
@@ -114,16 +143,19 @@ fun FridgeApp(
                     snackbar = snackbar,
                     onManageAreas = { open(Screen.StorageAreas) },
                     onScanDate = { open(Screen.ScanDate(it)) },
-                    onScan = {
-                        // The scanner takes the place of the empty form.
-                        close(screen)
-                        open(Screen.Scan(screen.openAreaId))
-                    },
+                    onScan = { photo -> open(Screen.Scan(screen.openAreaId, photo)) },
                     onClose = { close(screen) },
                     onSaved = { scanNext ->
                         close(screen)
-                        // "Save" also closes the scanner below the form. "Save and scan next" shows it again.
-                        if (!scanNext && backStack.lastOrNull() is Screen.Scan) backStack.removeAt(backStack.lastIndex)
+                        val scanner = backStack.lastOrNull() as? Screen.Scan
+                        if (scanner != null) {
+                            val draft = backStack.getOrNull(backStack.lastIndex - 1) as? Screen.AddFood
+                            if (draft != null) {
+                                close(draft)
+                                scanner.draftPhoto?.let { viewModel.discardFormPhoto(PreparedPhoto(it)) }
+                            }
+                            if (!scanNext) close(scanner)
+                        }
                     },
                 )
             }
@@ -132,7 +164,10 @@ fun FridgeApp(
                     viewModel = viewModel,
                     snackbar = snackbar,
                     onOpenForm = { scanned, productId -> open(Screen.AddFood(productId, screen.openAreaId, scanned)) },
-                    onAddByHand = { open(Screen.AddFood(openAreaId = screen.openAreaId)) },
+                    onAddByHand = {
+                        close(screen)
+                        if (backStack.lastOrNull() !is Screen.AddFood) open(Screen.AddFood(openAreaId = screen.openAreaId))
+                    },
                     onClose = { close(screen) },
                     readsWithoutCamera = scanReads,
                 )
@@ -155,7 +190,7 @@ fun FridgeApp(
                     snackbar = snackbar,
                     onEditProduct = { open(Screen.EditProduct(screen.productId)) },
                     onEditBatch = { open(Screen.EditBatch(it)) },
-                    onAddBatch = { open(Screen.AddFood(productId = screen.productId, again = true)) },
+                    onAddBatch = { open(Screen.AddFood(productId = screen.productId, openAreaId = it)) },
                     onBack = { close(screen) },
                 )
             }

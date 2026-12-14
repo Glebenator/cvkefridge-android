@@ -122,9 +122,11 @@ object FoodSuggestions {
     }
 
     /** Keep the selected food if its name still fits. Otherwise use a unique name or alias. */
-    internal fun foodForName(name: String, foods: FoodTable, foodId: String?, previousName: String? = null): Food? =
-        foodId?.let(foods::food)?.takeIf { (previousName != null && Names.same(previousName, name)) || fits(it, name) }
-            ?: onlyFoodNamed(name, foods)
+    internal fun foodForName(name: String, foods: FoodTable, foodId: String?, previousName: String? = null): Food? {
+        val previous = foodId?.let(foods::food)
+        if (previousName != null && Names.same(previousName, name)) return previous
+        return onlyFoodNamed(name, foods) ?: previous?.takeIf { fits(it, name) }
+    }
 
     /** A unique name or alias, ignoring case and extra spaces. */
     fun onlyFoodNamed(name: String, foods: FoodTable): Food? {
@@ -135,11 +137,13 @@ object FoodSuggestions {
     }
 
     /**
-     * True when the [name] can be a name for the [food]: a word of the name is a word of the name of the food, of an
-     * alias, or of a keyword. "Cheddar" fits the food "Cheese" with the keyword "cheddar". "Bread" does not fit "Milk".
+     * True when the full name, alias or keyword of the food ends the typed name. A brand can come before it.
      */
     fun fits(food: Food, name: String): Boolean {
-        val known = (words(food.name) + food.aliases.flatMap(::words) + food.keywords.flatMap(::words)).toSet()
-        return words(name).any { it in known }
+        val typed = words(name)
+        return (listOf(food.name) + food.aliases + food.keywords).any {
+            val term = words(it)
+            term.isNotEmpty() && typed.takeLast(term.size) == term
+        }
     }
 }

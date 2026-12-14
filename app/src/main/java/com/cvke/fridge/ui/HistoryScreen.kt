@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -64,6 +65,7 @@ import com.cvke.fridge.history.HistorySummary
 import com.cvke.fridge.history.OutcomeTotal
 import com.cvke.fridge.history.QuantityTotal
 import com.cvke.fridge.photo.ProductPhoto
+import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 
 /**
  * History, the third tab: what was used and what was thrown away, the newest first, with a header for each day. Each
@@ -100,7 +102,7 @@ fun HistoryScreen(
     val history = ready?.history
 
     Column(modifier.fillMaxSize().background(scheme.surface)) {
-        TopAppBar(title = { Text(stringResource(R.string.history_title), Modifier.semantics { heading() }) })
+        TopAppBar(title = { Text(stringResource(R.string.history_title), Modifier.semantics { heading() }, fontWeight = FontWeight.Bold) })
         CenteredLazyColumn(
             listModifier = Modifier.testTag("history_screen"),
             spacing = 0.dp,
@@ -242,7 +244,8 @@ private fun SummaryCard(
                 return@Column
             }
             ResponsivePair(
-                spacing = 16.dp,
+                minRowWidth = 264.dp,
+                verticalSpacing = 16.dp,
                 modifier = Modifier.padding(end = 8.dp),
                 first = { item ->
                     OutcomeNumber(Outcome.USED, summary.used, R.plurals.history_batches_used, item.testTag("summary_used"))
@@ -272,9 +275,8 @@ private fun SummaryCard(
                         ProductTile(
                             photos[product.productId],
                             product.category,
-                            scheme.secondaryContainer,
-                            scheme.onSecondaryContainer,
-                            size = 32.dp,
+                            product.name,
+                            size = 38.dp,
                         )
                         Text(
                             product.name,
@@ -299,19 +301,23 @@ private fun SummaryCard(
 /** One number of the summary: the icon of the outcome, the number of batches, its words, and the quantities. */
 @Composable
 private fun OutcomeNumber(outcome: Outcome, total: OutcomeTotal, @PluralsRes label: Int, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    Column(modifier.semantics(mergeDescendants = true) {}) {
+    val palette = CvkeFridgeTheme.kitchen
+    val tone = if (outcome == Outcome.USED) palette.mint else palette.apricot
+    Column(
+        modifier.background(tone.fill, MaterialTheme.shapes.large)
+            .padding(12.dp).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(outcome.icon()), contentDescription = null, Modifier.size(24.dp), tint = outcomeColor(outcome))
+            Icon(painterResource(outcome.icon()), contentDescription = null, Modifier.size(22.dp), tint = tone.ink)
             Text(
-                numberFormat()(total.batchCount),
-                color = scheme.onSurface,
+                numberFormat()(total.batchCount), color = tone.ink,
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             )
         }
-        Text(pluralStringResource(label, total.batchCount), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text(pluralStringResource(label, total.batchCount), color = tone.ink, style = MaterialTheme.typography.labelLarge)
         if (total.quantities.isNotEmpty()) {
-            Text(totalsText(total.quantities), color = scheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            Text(totalsText(total.quantities), color = tone.ink, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -322,11 +328,12 @@ private fun OutcomeNumber(outcome: Outcome, total: OutcomeTotal, @PluralsRes lab
  */
 @Composable
 private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
     val label = stringResource(period.label())
     val description = stringResource(R.string.history_period_description, label)
-    OptionMenu(anchor = { open ->
+    Box {
         TextButton(
-            onClick = open,
+            onClick = { open = true },
             modifier = Modifier
                 .semantics {
                     role = Role.DropdownList
@@ -337,10 +344,19 @@ private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Uni
             Text(label)
             Icon(painterResource(R.drawable.ic_menu_down), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
         }
-    }) {
-        HistoryPeriod.entries.forEach { option ->
-            MenuItem(stringResource(option.label()), "period_${option.name.lowercase()}", checked = option == period) {
-                onChange(option)
+        if (open) {
+            PickerSheet(stringResource(R.string.period_picker), "period", onDismiss = { open = false }) {
+                PickerOptions {
+                    HistoryPeriod.entries.forEach { option ->
+                        val icon = if (option == HistoryPeriod.ALL) R.drawable.ic_history else R.drawable.ic_calendar
+                        PickerRow(
+                            stringResource(option.label()), icon, option == period, "period_${option.name.lowercase()}",
+                        ) {
+                            open = false
+                            onChange(option)
+                        }
+                    }
+                }
             }
         }
     }
@@ -397,7 +413,7 @@ private fun HistoryEntry(
                 Text("$quantity $separator $outcome")
             }
         },
-        leadingContent = { ProductTile(photo, line.category, scheme.secondaryContainer, scheme.onSecondaryContainer) },
+        leadingContent = { ProductTile(photo, line.category, line.name, size = 46.dp) },
         trailingContent = {
             IconButton(onClick = onAddAgain, Modifier.testTag("add_again_${line.changeId}")) {
                 Icon(

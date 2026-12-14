@@ -187,7 +187,7 @@ class ReminderDeviceTest : DeviceTest() {
             listOf(
                 "Expired yesterday, estimated: Chicken thighs",
                 "Expires today, estimated: Baby spinach",
-                "Expires tomorrow: Whole milk",
+                "Use by tomorrow: Whole milk",
                 "Expires in 2 days: Greek yoghurt",
             ),
             notification.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map(CharSequence::toString),
@@ -229,7 +229,14 @@ class ReminderDeviceTest : DeviceTest() {
         waitFor(hasTestTag("settings_screen"))
         runBlocking { app.reminders.sendTest() }
         rule.waitUntil(TIMEOUT_MILLIS) { reminder() != null }
-        checkNotNull(reminder()).notification.contentIntent.send()
+        val notification = checkNotNull(reminder()).notification
+        assertEquals(listOf("Review Chicken thighs", "Reminder settings"), notification.actions.map { it.title.toString() })
+        assertTrue(notification.publicVersion.actions.isNullOrEmpty())
+        notification.actions.first().actionIntent.send()
+        waitFor(hasTestTag("food_header") and hasText("Chicken thighs"))
+        notification.actions.last().actionIntent.send()
+        waitFor(hasTestTag("settings_screen"))
+        notification.contentIntent.send()
         waitFor(hasTestTag("my_fridge_screen"))
         rule.onNodeWithTag("filter_expiring").assertIsSelected()
         rule.onNodeWithTag("filter_expired").assertIsSelected()

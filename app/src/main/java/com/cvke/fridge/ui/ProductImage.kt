@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.photo.PhotoLoader
 import com.cvke.fridge.photo.ProductPhoto
-import com.cvke.fridge.ui.theme.IconTile
 
 /** The loader of the product photos. With no loader, for example in a preview, the screens show the category icons. */
 val LocalPhotoLoader = staticCompositionLocalOf<PhotoLoader?> { null }
@@ -51,15 +50,14 @@ fun rememberPhoto(photo: ProductPhoto?, width: Int, height: Int): ImageBitmap? {
 fun ProductTile(
     photo: ProductPhoto?,
     category: Category,
-    container: Color,
-    content: Color,
+    name: String,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
 ) {
     val pixels = with(LocalDensity.current) { size.roundToPx() }
     val bitmap = rememberPhoto(photo, pixels, pixels)
     if (bitmap == null) {
-        IconTile(category.icon(), container, content, modifier, size)
+        FoodArt(name, category, modifier, size)
     } else {
         Image(
             bitmap,

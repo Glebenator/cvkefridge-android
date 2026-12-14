@@ -100,7 +100,7 @@ object PrintedDates {
 
     /**
      * The candidates in the [lines]: the dates with a label word for an expiry date first, then the dates with no label
-     * word, each group in the order of the text. Each date is in the list one time. [order] puts the two dates of
+     * word, each group in the order of the text. Conflicting labels on one date remain separate choices. [order] puts the two dates of
      * `03/04/26` in the order of the locale.
      */
     fun read(lines: List<String>, today: CalendarDate, order: DateOrder): List<DateCandidate> {
@@ -119,6 +119,7 @@ object PrintedDates {
                 val afterEnd = dates.getOrNull(position + 1)?.range?.first ?: line.length
                 val before = line.substring(beforeStart, date.range.first)
                 val after = line.substring(date.range.last + 1, afterEnd)
+                if (date.needsLabel && weightUnit.containsMatchIn(after)) return@forEachIndexed
                 val label = labelIn(before, fromEnd = true, lots = true)
                     ?: labelIn(after, fromEnd = false)
                     ?: adjacentLine(index - 1 downTo 0)?.let { labelIn(it, fromEnd = true) }
@@ -138,7 +139,9 @@ object PrintedDates {
                 }
             }
         }
-        return candidates.sortedBy { if (it.kind == DateKind.UNKNOWN) 1 else 0 }.distinctBy { it.date }
+        val labelled = candidates.filter { it.kind != DateKind.UNKNOWN }.distinctBy { it.date to it.kind }
+        val dates = labelled.mapTo(HashSet()) { it.date }
+        return labelled + candidates.filter { it.kind == DateKind.UNKNOWN && dates.add(it.date) }
     }
 
     /** One date of a text. */
@@ -405,6 +408,7 @@ object PrintedDates {
     private val END_WORD = Regex("(?<![a-z])(end|fin|ende|einde)(?![a-z])")
 
     /** The text between the word of a lot number and its number: nothing, a sign, or "no". */
+    private val weightUnit = Regex("""^\s*(?:kg|g|mg|oz|lbs?|ml|cl|l)\b""", RegexOption.IGNORE_CASE)
     private val LOT_GAP = Regex("\\s*(?:no\\.?|nr\\.?|n°|#)?\\s*[:.]?\\s*")
 
     /** The label words, folded, with their meaning. The longer phrases are first. */
@@ -433,7 +437,7 @@ object PrintedDates {
         )
         add(
             Meaning.NOT_EXPIRY,
-            "packaged on", "packed on", "pack date", "packaged", "packed", "empaquete le", "emballe le", "conditionne le",
+            "pkd", "packaged on", "packed on", "pack date", "packaged", "packed", "empaquete le", "emballe le", "conditionne le",
             "produced on", "produced", "production date", "prod", "mfg", "mfd", "manufactured", "made on",
             "date de fabrication", "fabrique le", "fabrication", "hergestellt am", "hergestellt", "herstellungsdatum",
             "abgepackt am", "verpackt am", "verpakt op", "geproduceerd op", "productiedatum",

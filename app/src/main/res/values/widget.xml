@@ -1,0 +1,11 @@
+<resources>
+    <string name="review_food">Review %1$s</string>
+    <string name="reminder_controls">Reminder settings</string>
+    <string name="widget_description">See expired and expiring food. Tap a food to review its batches.</string>
+    <string name="widget_empty">Add your first food</string>
+    <string name="widget_clear">No dates need attention</string>
+    <string name="widget_unknown">Some food has no date</string>
+    <string name="widget_unavailable">Open the app to check your inventory</string>
+    <string name="widget_heading">Needs attention · %1$d</string>
+    <string name="widget_estimate">Est. · %1$s</string>
+</resources>

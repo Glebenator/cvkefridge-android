@@ -15,7 +15,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.test.espresso.Espresso
+import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.StorageKind
 import org.junit.Assert.assertEquals
@@ -28,6 +31,92 @@ import org.junit.Test
  * and then reads the screen and the replay of the change log.
  */
 class InventoryChangesDeviceTest : DeviceTest() {
+    @Test
+    fun aNewCustomAreaIsAvailableWhenReturningToTheDraft() {
+        start(emptyList())
+        rule.onNodeWithTag("add_food").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("field_name").performTextInput("Soup base")
+        rule.onNodeWithTag("field_storage_area").performScrollTo().performClick()
+        rule.onNodeWithTag("area_manage").performScrollTo().performClick()
+        waitFor(hasTestTag("storage_areas_screen"))
+        rule.onNodeWithTag("add_area").performClick()
+        rule.onNodeWithTag("field_area_name").performTextInput("Downstairs")
+        rule.onNodeWithTag("kind_freezer").performScrollTo().performClick()
+        rule.onNodeWithTag("area_save").performClick()
+        waitUntilGone(hasTestTag("area_dialog"))
+        val area = inventory().storageAreas.single { it.name == "Downstairs" }
+        rule.onNodeWithTag("back").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("field_name").assertTextContains("Soup base")
+        rule.onNodeWithTag("field_storage_area").performScrollTo().performClick()
+        rule.onNodeWithTag("area_option_${area.id}").performScrollTo()
+            .assertTextContains("Freezer", substring = true).performClick()
+        rule.onNodeWithTag("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals(area.id, inventory().batches.single().storageAreaId)
+    }
+
+    @Test
+    fun pickingAUnitAndAreaKeepsTheQuantityAndSavesTheChoices() {
+        start(emptyList())
+        rule.onNodeWithTag("add_food").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("field_name").performTextInput("Soup base")
+        rule.onNodeWithTag("field_quantity").performScrollTo().performTextReplacement("1.25")
+        rule.onNodeWithTag("field_unit").performScrollTo().performClick()
+        rule.onNodeWithTag("unit_option_none").performScrollTo().performClick()
+        rule.onNodeWithTag("field_unit").assertTextContains("No unit").performClick()
+        rule.onNodeWithTag("unit_option_none").assertIsSelected()
+        rule.onNodeWithTag("unit_option_l").performScrollTo().performClick()
+        rule.onNodeWithTag("field_unit").assertTextContains("L")
+        rule.onNodeWithTag("field_storage_area").performScrollTo().performClick()
+        rule.onNodeWithTag("area_option_freezer").performClick()
+        rule.onNodeWithTag("field_storage_area").assertTextContains("Freezer").performClick()
+        rule.onNodeWithTag("area_option_freezer").assertIsSelected()
+        rule.onNodeWithTag("area_close").performClick()
+        rule.onNodeWithTag("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        val result = inventory()
+        assertEquals(MeasureUnit.L, result.products.single().unit)
+        assertEquals(1_250L, result.batches.single().quantity)
+        assertEquals("freezer", result.batches.single().storageAreaId)
+    }
+
+    @Test
+    fun choosingAndDismissingACategoryKeepsTheDraft() {
+        start(emptyList())
+        rule.onNodeWithTag("add_food").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        rule.onNodeWithTag("field_name").performTextInput("My special mix")
+        rule.onNodeWithTag("field_category").performScrollTo().performClick()
+        waitFor(hasTestTag("category_option_grains"))
+        rule.onNodeWithTag("category_option_grains").performScrollTo().performClick()
+        rule.onNodeWithTag("field_category").assertTextContains("Pasta, rice & grains").performClick()
+        rule.onNodeWithTag("category_option_grains").assertIsSelected()
+        rule.onNodeWithTag("category_close").performClick()
+        rule.onNodeWithTag("field_name").assertTextContains("My special mix")
+        rule.onNodeWithTag("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals(Category.GRAINS, inventory().products.single().category)
+    }
+
+    @Test
+    fun aCancelledBarcodeScanKeepsTheDraftAndTheStepperKeepsFractions() {
+        start(emptyList())
+        rule.onNodeWithTag("add_food").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        val quantity = rule.onNodeWithTag("field_quantity")
+        quantity.performScrollTo().performTextReplacement("1.25")
+        rule.onNodeWithTag("quantity_increase").performScrollTo().performClick()
+        rule.onNodeWithTag("name_scan").performScrollTo().performClick()
+        rule.onNodeWithTag("scan_cancel").performClick()
+        rule.onNodeWithTag("field_name").performTextInput("Rice")
+        rule.onNodeWithTag("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals(2250L, inventory().batches.single().quantity)
+    }
+
     @Test
     fun aFoodThatIsAddedByHandIsOnMyFridgeAndOnHome() {
         start(emptyList())
@@ -215,7 +304,8 @@ class InventoryChangesDeviceTest : DeviceTest() {
         rule.onNodeWithTag("edit_food").performClick()
         waitFor(hasTestTag("edit_food_screen"))
         rule.onNodeWithTag("field_note").performScrollTo().performTextReplacement(" ")
-        rule.onNodeWithTag("save").performClick()
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("save").assertIsDisplayed().performClick()
         waitFor(hasTestTag("food_add_note"))
         assertEquals(null, inventory().products.single { it.id == "sample-yoghurt" }.note)
     }

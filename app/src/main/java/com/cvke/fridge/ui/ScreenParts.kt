@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -167,22 +169,23 @@ internal fun LoadingRow(modifier: Modifier = Modifier) {
     }
 }
 
-/** Give the two items equal widths, or stack them when the text needs more space. */
 @Composable
 internal fun ResponsivePair(
-    spacing: Dp,
     modifier: Modifier = Modifier,
+    minRowWidth: Dp = 324.dp,
+    firstWeight: Float = 1f,
+    verticalSpacing: Dp = 8.dp,
     first: @Composable (Modifier) -> Unit,
     second: @Composable (Modifier) -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
-        if (maxWidth / LocalDensity.current.fontScale >= 264.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                first(Modifier.weight(1f))
-                second(Modifier.weight(1f))
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (maxWidth / LocalDensity.current.fontScale >= minRowWidth) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                first(Modifier.weight(firstWeight).fillMaxHeight())
+                second(Modifier.weight(1f).fillMaxHeight())
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            Column(verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {
                 first(Modifier.fillMaxWidth())
                 second(Modifier.fillMaxWidth())
             }

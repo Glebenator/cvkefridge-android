@@ -12,7 +12,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.cvke.fridge.reminder.ReminderNotifier
 import com.cvke.fridge.scan.deviceToday
 import com.cvke.fridge.ui.FridgeApp
 import com.cvke.fridge.ui.FridgeViewModel
@@ -40,6 +39,7 @@ class MainActivity : ComponentActivity() {
                     app.cameraCaptures,
                     app.appearance,
                     app.recent,
+                    app::refreshWidgets,
                 )
             }
         }
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             applyDebugRequest(intent)
             // A start from the list of recent apps gives the first intent again. It is not a new tap on the reminder.
-            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) applyReminderTap(intent)
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) applyEntryPoint(intent)
         }
         val pickPhoto = app.photoPicker()
         val takePhoto = app.photoCamera()
@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         applyDebugRequest(intent)
-        applyReminderTap(intent)
+        applyEntryPoint(intent)
     }
 
     override fun onResume() {
@@ -77,9 +77,8 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshToday()
     }
 
-    /** A tap on the reminder opens My Fridge with the food that is expiring or expired. */
-    private fun applyReminderTap(intent: Intent) {
-        if (intent.action == ReminderNotifier.ACTION_SHOW_ATTENTION) viewModel.showAttention()
+    private fun applyEntryPoint(intent: Intent) {
+        EntryPoint.from(intent)?.let(viewModel::requestEntry)
     }
 
     /** The debug build can change the change log from an intent. The release build does nothing here. */

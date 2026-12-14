@@ -12,7 +12,7 @@ import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.cvke.fridge.MainActivity
+import com.cvke.fridge.EntryPoint
 import com.cvke.fridge.R
 import com.cvke.fridge.ui.theme.LightScheme
 
@@ -61,18 +61,16 @@ class ReminderNotifier(private val context: Context) {
         val message = ReminderText.message(foods, textSource) ?: return false
         createChannel()
         if (!canPost()) return false
-        val open = PendingIntent.getActivity(
-            context,
-            REQUEST_OPEN,
-            showAttentionIntent(context),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val open = EntryPoint.Reminder.pending(context)
+        val first = foods.first()
         val style = NotificationCompat.InboxStyle().setBigContentTitle(message.title)
         message.lines.forEach(style::addLine)
         // On a locked screen the notification shows only the number of foods, not their names.
         val public = builder(message.title, open).build()
         val notification = builder(message.title, open)
             .setContentText(message.text)
+            .addAction(0, context.getString(R.string.review_food, ReminderText.short(first.name)), EntryPoint.Food(first.productId, first.batchId).pending(context))
+            .addAction(0, context.getString(R.string.reminder_controls), EntryPoint.Settings.pending(context))
             .setStyle(style)
             .setNumber(foods.size)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -110,17 +108,6 @@ class ReminderNotifier(private val context: Context) {
     companion object {
         const val CHANNEL_ID = "expiry-reminders"
         const val NOTIFICATION_ID = 1
-        private const val REQUEST_OPEN = 1
-
-        /** The action of the intent that opens My Fridge with the expiring and the expired food. */
-        const val ACTION_SHOW_ATTENTION = "com.cvke.fridge.action.SHOW_ATTENTION"
-
-        /**
-         * The intent of a tap on the reminder. It opens the app, or brings the app that is open to the front, with My
-         * Fridge and the filters "Expiring" and "Expired".
-         */
-        fun showAttentionIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
-            .setAction(ACTION_SHOW_ATTENTION)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        fun showAttentionIntent(context: Context): Intent = EntryPoint.Reminder.intent(context)
     }
 }

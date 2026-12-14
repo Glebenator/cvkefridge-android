@@ -13,6 +13,9 @@
     <string name="greeting_afternoon">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
     <string name="home_title">Your Kitchen</string>
+    <string name="home_empty_unit">items</string>
+    <string name="home_first_title">Add your first item</string>
+    <string name="home_first_body">See what expires soon so you can decide what to use first.</string>
     <string name="hero_label">Total items</string>
     <!-- Shows in the place of a number that is not loaded. -->
     <string name="hero_no_value">—</string>
@@ -22,7 +25,17 @@
     <string name="metric_show">Show in My Fridge</string>
     <string name="attention_title">Needs attention</string>
     <string name="attention_view_all">View all</string>
-    <string name="attention_none_title">All fresh</string>
+    <string name="attention_none_title">No dates due soon</string>
+    <plurals name="undated">
+        <item quantity="one">%1$d batch has no reminder date</item>
+        <item quantity="other">%1$d batches have no reminder date</item>
+    </plurals>
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_all_areas">This removes the food from all storage areas.</string>
+    <plurals name="delete_history">
+        <item quantity="one">This also deletes %1$d history entry.</item>
+        <item quantity="other">This also deletes %1$d history entries.</item>
+    </plurals>
     <!-- %1$d is the number of days in which a batch is "expiring". -->
     <plurals name="attention_none_body">
         <item quantity="one">Nothing has expired, and nothing expires in the next day.</item>
@@ -67,7 +80,7 @@
     <string name="expires_today">Expires today</string>
     <string name="expires_tomorrow">Expires tomorrow</string>
     <string name="expires_in_days">Expires in %1$dd</string>
-    <string name="no_expiry">No expiry</string>
+    <string name="no_expiry">No date set</string>
     <!-- The days left when the app suggested the expiry date. %1$s is the text, for example "Expires in 3d". -->
     <string name="expiry_estimated">%1$s, estimated</string>
     <!-- The days left when the date comes from the opened date of the batch. This date is an estimate. %1$s is the
@@ -220,11 +233,30 @@
     <string name="add_food">Add food</string>
     <string name="action_save_and_add_another">Save and add another</string>
     <string name="field_name">Name</string>
+    <string name="choose_storage">Choose a storage area</string>
+    <string name="area_kind_count">%1$s · %2$s</string>
+    <string name="choose_unit">Choose a unit</string>
+    <string name="units_count">Count</string>
+    <string name="units_weight">Weight</string>
+    <string name="units_volume">Volume</string>
+    <string name="unit_pieces_label">Pieces</string>
+    <string name="unit_pack_label">Pack</string>
+    <string name="unit_bottle_label">Bottle</string>
+    <string name="unit_slice_label">Slice</string>
+    <string name="unit_cup_label">Cup</string>
+    <string name="unit_grams_label">Grams</string>
+    <string name="unit_kilograms_label">Kilograms</string>
+    <string name="unit_litres_label">Litres</string>
+    <string name="unit_millilitres_label">Millilitres</string>
+    <string name="sort_picker">Sort by</string>
+    <string name="period_picker">History period</string>
+    <string name="choose_category">Choose a category</string>
     <string name="field_category">Category</string>
     <string name="field_quantity">Quantity</string>
     <string name="field_unit">Unit</string>
     <string name="field_expiry_date">Expiry date</string>
     <!-- Below the name field, when a product in the inventory has this name. -->
+    <string name="add_food_separate">This differs from the existing food. Save as %1$s to keep them separate.</string>
     <string name="add_food_existing">This food is in your inventory. The form adds a batch to it.</string>
     <!-- Below the name field, when the person had a food with this name before and has none of it now. -->
     <string name="add_food_again">You had this food before. The form adds a new batch to it.</string>
@@ -422,7 +454,8 @@
         <item quantity="other">After opening: about %d years.</item>
     </plurals>
     <string name="food_edit_note">Edit the note</string>
-    <string name="edit_food_unit_note">The unit is the unit of all batches of this food.</string>
+    <string name="edit_food_unit_note">Unit (%1$s) is fixed to keep stock and history accurate.</string>
+    <string name="storage_kind_locked">%1$s. Move the food out of this area before changing its kind.</string>
     <string name="field_date_added">Date added</string>
 
     <!-- The expiry date of a form. -->
@@ -481,13 +514,14 @@
     <string name="unit_name_g">g</string>
     <string name="unit_name_kg">kg</string>
     <string name="unit_name_ml">ml</string>
-    <string name="unit_name_l">l</string>
+    <string name="unit_name_l">L</string>
     <string name="unit_name_pack">pack</string>
     <string name="unit_name_bottle">bottle</string>
     <string name="unit_name_slice">slice</string>
     <string name="unit_name_cup">cup</string>
 
     <!-- The problem of a field, below the field. -->
+    <string name="error_barcode_owner">This barcode belongs to %1$s. Select that food or add a different food by hand.</string>
     <string name="error_name_empty">Enter a name.</string>
     <string name="error_name_too_long">The name is too long. Use 80 characters or fewer.</string>
     <string name="error_name_in_use">Another food has this name.</string>
@@ -558,7 +592,15 @@
     <!-- The name below the add button in the middle of the navigation bar. -->
     <string name="action_add">Add</string>
     <!-- The text of the large scan button at the top of the add form. -->
-    <string name="scan_card_text">The barcode fills in the form</string>
+    <string name="scan_card_text">Look up food details</string>
+    <string name="scan_replace_title">Start a new scan?</string>
+    <string name="scan_replace_body">Saving a scanned food will replace this draft. Go back from the scanner to keep editing.</string>
+    <string name="scan_replace">Start scan</string>
+    <string name="add_name_prompt">Search or enter a name</string>
+    <string name="add_no_estimate">No estimate available. Pick or scan a date.</string>
+    <string name="quantity_decrease">Decrease quantity by one</string>
+    <string name="quantity_increase">Increase quantity by one</string>
+    <string name="minus_sign">−</string>
     <string name="action_add_by_hand">Add by hand</string>
 
     <!-- The scanner. -->
@@ -567,7 +609,7 @@
     <!-- After some seconds with no barcode. -->
     <string name="scan_hint_slow">Can\'t read the barcode? Hold it flat and still, 10 to 20 cm from the camera. Turn on the light, or type the barcode.</string>
     <!-- What leaves the phone. Below the camera, and on the explanation of the camera permission. -->
-    <string name="scan_privacy">Only the barcode number goes to Open Food Facts, to find the product name. Nothing else leaves your phone.</string>
+    <string name="scan_privacy">We send the barcode to Open Food Facts to find the product. Camera images stay on your phone.</string>
     <!-- For screen readers: the camera picture. A tap on it focuses the camera. -->
     <string name="scan_camera_description">Camera picture. Point the camera at a barcode.</string>
     <string name="torch_on">Turn on the light</string>
@@ -643,6 +685,20 @@
     <string name="date_result_read">Read: %1$s</string>
     <!-- %1$s is the kind of date that the label words give, for example "Best before". -->
     <string name="date_result_label">Label: %1$s</string>
+    <string name="entry_discard_title">Leave this form?</string>
+    <string name="entry_discard_body">Opening the new screen will discard unsaved changes.</string>
+    <string name="entry_discard">Discard changes</string>
+    <string name="entry_keep_editing">Keep editing</string>
+    <string name="show_all_attention">Show all expired and expiring food</string>
+    <string name="your_date">Your date</string>
+    <string name="label_today">%1$s today</string>
+    <string name="label_yesterday">%1$s yesterday</string>
+    <string name="label_tomorrow">%1$s tomorrow</string>
+    <string name="label_date">%1$s %2$s</string>
+    <plurals name="label_in_days">
+        <item quantity="one">%1$s in %2$d day</item>
+        <item quantity="other">%1$s in %2$d days</item>
+    </plurals>
     <string name="date_kind_use_by">Use by</string>
     <string name="date_kind_best_before">Best before</string>
     <string name="date_kind_expiration">Expiry date</string>
@@ -675,7 +731,7 @@
     <string name="settings_reminders">Reminders</string>
     <string name="settings_appearance">Appearance</string>
     <string name="wallpaper_colours">Wallpaper colours</string>
-    <string name="wallpaper_colours_body">The colours of the app come from the wallpaper of your phone. Off: the green of CVKE Fridge.</string>
+    <string name="wallpaper_colours_body">Turn off to use warm, neutral colours.</string>
 
     <!-- The reminder settings. -->
     <string name="reminders_switch">Expiry reminders</string>

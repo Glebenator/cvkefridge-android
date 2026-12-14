@@ -65,12 +65,12 @@ object ExpiryChoice {
     /**
      * The estimated date for a batch that the person edits. While the storage area and the date added are those of
      * the [original] batch, it is the estimated date that the batch has. After a change of one of them, it is the new
-     * [estimate]. When there is no new estimate, the estimated date of the batch stays.
+     * [estimate]. Without an estimate for the new conditions, there is no suggested date.
      */
     fun suggestionForEdit(original: Batch, storageAreaId: String, dateAdded: CalendarDate, estimate: ExpiryDate?): ExpiryDate? {
         val kept = original.expiry?.takeIf { it.source == ExpirySource.ESTIMATED }
         val unchanged = storageAreaId == original.storageAreaId && dateAdded == original.dateAdded
-        return if (unchanged) kept ?: estimate else estimate ?: kept
+        return if (unchanged) kept ?: estimate else estimate
     }
 }
 

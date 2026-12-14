@@ -243,6 +243,22 @@ class PrintedDatesTest {
     }
 
     @Test
+    fun bothLabelsForTheSameDayAreOfferedInEitherOrder() {
+        val first = "BEST BEFORE 2026-12-14"
+        val second = "USE BY 2026-12-14"
+        for (candidates in listOf(read(first, second), read(second, first))) {
+            assertEquals(listOf("2026-12-14", "2026-12-14"), candidates.map { it.date.text })
+            assertEquals(setOf(DateKind.BEST_BEFORE, DateKind.USE_BY), candidates.map { it.kind }.toSet())
+        }
+    }
+
+    @Test
+    fun packingAbbreviationsAndLabelledWeightsAreNotDates() {
+        assertTrue(read("PKD 2026-11-02").isEmpty())
+        assertTrue(read("USE BY 01.25 kg").isEmpty())
+    }
+
+    @Test
     fun timesBarcodesAndWeightsAreNotDates() {
         assertEquals(listOf("2027-03-13"), dates("13.03.2027 14:30"))
         assertEquals(emptyList<String>(), dates("14:30"))

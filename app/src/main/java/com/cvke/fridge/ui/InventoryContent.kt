@@ -3,6 +3,7 @@ package com.cvke.fridge.ui
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.GoodUntil
@@ -10,7 +11,9 @@ import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
+import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
+import com.cvke.fridge.reminder.ReminderRules
 import kotlinx.serialization.Serializable
 
 /** The data for one Home agenda card. Only the calendar agenda shows the storage area. */
@@ -24,6 +27,7 @@ internal interface AgendaBatch {
     val goodUntil: GoodUntil
     val daysLeft: Int
     val freshness: Freshness
+    val dateType: DateType?
     val areaName: String? get() = null
 }
 
@@ -43,6 +47,7 @@ data class AttentionBatch(
     override val goodUntil: GoodUntil,
     override val daysLeft: Int,
     override val freshness: Freshness,
+    override val dateType: DateType? = null,
 ) : AgendaBatch
 
 /**
@@ -63,45 +68,53 @@ data class CalendarBatch(
     override val goodUntil: GoodUntil,
     override val daysLeft: Int,
     override val freshness: Freshness,
+    override val dateType: DateType? = null,
 ) : AgendaBatch
 
 /** A storage area, with the number of foods in it. The number is 0 for a storage area with no food. */
-data class AreaSummary(val id: String, val name: String, val foodCount: Int)
+data class AreaSummary(val id: String, val name: String, val foodCount: Int, val kind: StorageKind)
 
-/**
- * One food in one storage area: all active batches of a product there.
- *
- * @property batchIds The batches, in the use-first order.
- * @property quantity The sum of the batches, in thousandths.
- * @property firstQuantity The quantity of the batch to use first, in thousandths.
- * @property dateAdded The date added of the newest batch.
- * @property goodUntil The good-until date of the batch to use first and its source, or null.
- * @property freshness The freshness of the batch to use first.
- * @property batchFreshness The freshness of each batch. A food can have an expired batch and an expiring batch.
- * @property dateCount The number of different good-until dates of the batches.
- * @property openedDateCounted True when one of these dates comes from an opened date, a frozen date, or a thawed date. The dates are then not all
- *   expiry dates, and the card does not call them expiry dates.
- */
+data class RowBatch(val batch: Batch, val goodUntil: GoodUntil?, val daysLeft: Int?) {
+    val freshness = Freshness.of(daysLeft)
+}
+
 data class FoodRow(
-    val key: String,
     val productId: String,
-    val batchIds: List<String>,
     val name: String,
     val category: Category,
-    val quantity: Long,
-    val firstQuantity: Long,
     val unit: MeasureUnit?,
     val areaId: String,
     val areaName: String,
-    val dateAdded: CalendarDate,
-    val goodUntil: GoodUntil?,
-    val daysLeft: Int?,
-    val freshness: Freshness,
-    val batchFreshness: Set<Freshness>,
-    val dateCount: Int,
-    val openedDateCounted: Boolean = false,
-    val note: String? = null,
-)
+    val batches: List<RowBatch>,
+    val note: String?,
+) {
+    val key = "$productId/$areaId"
+    val batchIds = batches.map { it.batch.id }
+    val quantity = batches.sumOf { it.batch.quantity }
+    val firstQuantity = batches.first().batch.quantity
+    val dateAdded = batches.maxOf { it.batch.dateAdded }
+    val goodUntil = batches.first().goodUntil
+    val daysLeft = batches.first().daysLeft
+    val freshness = batches.first().freshness
+    val batchFreshness = batches.mapTo(HashSet()) { it.freshness }
+    val dateCount = batches.mapNotNull { it.goodUntil?.date }.distinct().size
+    val openedDateCounted = batches.any {
+        when (it.goodUntil?.source) {
+            GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> true
+            else -> false
+        }
+    }
+
+    fun matching(filter: FoodFilter): FoodRow? {
+        val wanted = filter.freshness
+        val lead = filter.reminderLeadDays
+        if (lead == null && (wanted.isEmpty() || wanted.containsAll(batchFreshness))) return this
+        val matching = batches.filter {
+            (wanted.isEmpty() || it.freshness in wanted) && (lead == null || ReminderRules.includes(it.daysLeft, lead))
+        }
+        return if (matching.isEmpty()) null else copy(batches = matching)
+    }
+}
 
 /**
  * The filters of My Fridge.
@@ -118,6 +131,7 @@ data class FoodFilter(
     val category: Category? = null,
     val freshness: Set<Freshness> = emptySet(),
     val query: String = "",
+    val reminderLeadDays: Int? = null,
 )
 
 /** A category in the menu of the categories, with the number of foods that its menu item shows. */
@@ -147,6 +161,7 @@ data class FilteredFoods(
     val allCategoriesCount: Int,
     val expiringCount: Int,
     val expiredCount: Int,
+    val undatedCount: Int,
     val rows: List<FoodRow>,
 )
 
@@ -186,21 +201,23 @@ data class InventoryContent(
     val sample: Boolean,
     val scheduled: Map<CalendarDate, List<CalendarBatch>> = emptyMap(),
 ) {
+    val undatedCount = foods.sumOf { row -> row.batches.count { it.goodUntil == null } }
+
     /**
      * The rows and the counts for [filter]. The search text is compared with the name, the category, the unit, the
      * name of the storage area, and the note. Case has no effect.
      */
-    fun filtered(filter: FoodFilter): FilteredFoods {
+    fun filtered(filter: FoodFilter, categoryLabels: Map<Category, String> = emptyMap()): FilteredFoods {
         val area = areas.firstOrNull { it.id == filter.areaId }
         val inArea = if (area == null) foods else foods.filter { it.areaId == area.id }
         val category = filter.category?.takeIf { wanted -> inArea.any { it.category == wanted } }
         val text = filter.query.trim()
         val found = inArea.filter { row ->
-            text.isEmpty() || listOfNotNull(row.name, row.category.key, row.unit?.key, row.areaName, row.note)
+            text.isEmpty() || listOfNotNull(row.name, row.category.key, categoryLabels[row.category], row.unit?.key, row.areaName, row.note)
                 .any { it.contains(text, ignoreCase = true) }
         }
         // The counts of one filter are for the rows that agree with the search text and with the other filter.
-        val withFreshness = found.filter { row -> filter.freshness.isEmpty() || row.batchFreshness.any { it in filter.freshness } }
+        val withFreshness = found.mapNotNull { it.matching(filter) }
         val withCategory = found.filter { category == null || it.category == category }
         return FilteredFoods(
             areaId = area?.id,
@@ -213,6 +230,7 @@ data class InventoryContent(
             allCategoriesCount = withFreshness.size,
             expiringCount = withCategory.count { Freshness.EXPIRING in it.batchFreshness },
             expiredCount = withCategory.count { Freshness.EXPIRED in it.batchFreshness },
+            undatedCount = withCategory.count { Freshness.NO_EXPIRY_DATE in it.batchFreshness },
             rows = withFreshness.filter { category == null || it.category == category },
         )
     }
@@ -238,7 +256,7 @@ data class InventoryContent(
                 val daysLeft = today.daysUntil(goodUntil.date)
                 CalendarBatch(
                     batch.id, product.id, product.name, product.category, batch.quantity, product.unit,
-                    areaNames.getValue(batch.storageAreaId), goodUntil, daysLeft, Freshness.of(daysLeft),
+                    areaNames.getValue(batch.storageAreaId), goodUntil, daysLeft, Freshness.of(daysLeft), batch.dateType,
                 )
             }
             val attention = dated.filter { it.freshness == Freshness.EXPIRED || it.freshness == Freshness.EXPIRING }
@@ -246,28 +264,17 @@ data class InventoryContent(
             val areaIndex = areas.withIndex().associate { (index, area) -> area.id to index }
             val rows = useFirst.groupBy { it.productId to it.storageAreaId }.map { (key, batches) ->
                 val product = products.getValue(key.first)
-                val first = batches.first()
-                val goodUntil = dates.of(first)
-                val daysLeft = Freshness.daysLeft(today, goodUntil?.date)
-                val goodUntilDates = batches.mapNotNull(dates::of)
                 FoodRow(
-                    key = "${key.first}/${key.second}",
-                    productId = key.first,
-                    batchIds = batches.map(Batch::id),
+                    productId = product.id,
                     name = product.name,
                     category = product.category,
-                    quantity = batches.sumOf(Batch::quantity),
-                    firstQuantity = first.quantity,
                     unit = product.unit,
                     areaId = key.second,
                     areaName = areaNames.getValue(key.second),
-                    dateAdded = batches.maxOf { it.dateAdded },
-                    goodUntil = goodUntil,
-                    daysLeft = daysLeft,
-                    freshness = Freshness.of(daysLeft),
-                    batchFreshness = batches.mapTo(HashSet()) { Freshness.of(Freshness.daysLeft(today, dates.of(it)?.date)) },
-                    dateCount = goodUntilDates.map { it.date }.distinct().size,
-                    openedDateCounted = goodUntilDates.any { it.source in notExpiryDates },
+                    batches = batches.map { batch ->
+                        val date = dates.of(batch)
+                        RowBatch(batch, date, Freshness.daysLeft(today, date?.date))
+                    },
                     note = product.note,
                 )
             }.sortedWith(
@@ -278,11 +285,11 @@ data class InventoryContent(
 
             return InventoryContent(
                 attention = attention.take(ATTENTION_COUNT).map {
-                    AttentionBatch(it.id, it.productId, it.name, it.category, it.quantity, it.unit, it.goodUntil, it.daysLeft, it.freshness)
+                    AttentionBatch(it.id, it.productId, it.name, it.category, it.quantity, it.unit, it.goodUntil, it.daysLeft, it.freshness, it.dateType)
                 },
                 expiredCount = attention.count { it.freshness == Freshness.EXPIRED },
                 expiringCount = attention.count { it.freshness == Freshness.EXPIRING },
-                areas = areas.map { area -> AreaSummary(area.id, area.name, rows.count { it.areaId == area.id }) },
+                areas = areas.map { area -> AreaSummary(area.id, area.name, rows.count { it.areaId == area.id }, area.kind) },
                 foods = rows,
                 foodCount = active.map { it.productId }.distinct().size,
                 sample = sample,
@@ -306,9 +313,6 @@ data class InventoryContent(
             }
             return foods.sortedWith(order)
         }
-
-        /** The sources of a good-until date that is not the expiry date of the batch (rule 5.2). */
-        private val notExpiryDates = setOf(GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED)
 
         private val calendarBatchOrder = compareBy<CalendarBatch, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id }
 

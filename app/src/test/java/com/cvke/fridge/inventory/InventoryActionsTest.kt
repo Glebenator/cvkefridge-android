@@ -102,7 +102,7 @@ class InventoryActionsTest {
         assertEquals(Batch("new-1", product.id, 250_000, "fridge", today, null), after.batches.single { it.productId == product.id })
 
         // A batch for a product in the inventory does not save the product again.
-        val (again, _) = apply(action.copy(productId = "milk", name = "Milk"))
+        val (again, _) = apply(action.copy(productId = "milk", name = "Milk", unit = MeasureUnit.L, foodId = null))
         assertEquals(1, again.bodies.size)
     }
 
@@ -259,9 +259,13 @@ class InventoryActionsTest {
     fun aNewStorageAreaGetsARandomIdentifierAndAnEditKeepsIt() {
         val (_, added) = apply(InventoryAction.SaveStorageArea(null, "Cellar", StorageKind.PANTRY))
         assertEquals("Cellar", Inventory.replay(added).storageAreas.single { it.id == "new-0" }.name)
-        val (_, renamed) = apply(InventoryAction.SaveStorageArea("pantry", "Larder", StorageKind.FRIDGE), added)
+        val change = InventoryAction.SaveStorageArea("pantry", "Larder", StorageKind.FRIDGE)
+        assertEquals(Planned.Refused(RejectionReason.STORAGE_AREA_IN_USE), InventoryActions.plan(change, inventory, today, foods, newId))
+        val (_, renamed) = apply(change.copy(kind = StorageKind.PANTRY), added)
         val pantry = Inventory.replay(renamed).storageAreas.single { it.id == "pantry" }
-        assertEquals("Larder" to StorageKind.FRIDGE, pantry.name to pantry.kind)
+        assertEquals("Larder" to StorageKind.PANTRY, pantry.name to pantry.kind)
+        val (_, edited) = apply(change.copy(id = "new-0"), added)
+        assertEquals(StorageKind.FRIDGE, Inventory.replay(edited).storageAreas.single { it.id == "new-0" }.kind)
     }
 
     @Test

@@ -20,7 +20,9 @@ object QuantityText {
      * has only one of the two. The text has no sign for thousands. The largest quantity is 99999.999.
      */
     fun parse(text: String): TypedQuantity {
-        val trimmed = text.trim().replace(',', '.')
+        val trimmed = text.trim().replace(',', '.').replace('\u066B', '.').map {
+            it.digitToIntOrNull()?.digitToChar() ?: it
+        }.joinToString("")
         if (trimmed.isEmpty()) return TypedQuantity.Error.EMPTY
         if (!number.matches(trimmed) || trimmed.none(Char::isDigit)) return TypedQuantity.Error.NOT_A_NUMBER
         if (trimmed.substringAfter('.', "").length > 3) return TypedQuantity.Error.TOO_MANY_DECIMALS

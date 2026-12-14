@@ -57,6 +57,18 @@ class HistoryContentTest {
     private val content = HistoryContent.of(inventory(*log), today)
 
     @Test
+    fun historyKeepsTheUnitAtTheTimeOfEachAction() {
+        val inventory = inventory(
+            product("p", "Soup", MeasureUnit.PCS),
+            batch("b", "p", 3000),
+            used("b", 1000, "2026-10-01"),
+            product("p", "Soup", MeasureUnit.KG),
+            thrown("b", 1000, "2026-10-02"),
+        )
+        assertEquals(listOf(MeasureUnit.KG, MeasureUnit.PCS), HistoryContent.lines(inventory).map { it.unit })
+    }
+
+    @Test
     fun theEntriesAreNewestFirstWithTheirProducts() {
         // The later date first. On one date, the later change first.
         assertEquals(listOf("c13", "c12", "c11", "c10", "c14", "c9", "c8"), content.lines.map { it.changeId })

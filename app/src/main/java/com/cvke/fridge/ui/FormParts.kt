@@ -37,12 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DisplayMode
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -95,12 +90,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
-import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
-import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.ExpiryInput
@@ -190,86 +183,6 @@ fun NotReady(state: FridgeUiState, onTryAgain: () -> Unit, padding: PaddingValue
             LoadingRow(Modifier.padding(top = 32.dp).testTag("loading"))
         }
     }
-}
-
-/**
- * A field that opens a list of values. It shows the selected value.
- *
- * @param optionTag The test tag of an option.
- * @param footer More items below the values. It gets a function that closes the list.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun <T> SelectField(
-    label: String,
-    value: String,
-    options: List<T>,
-    optionLabel: @Composable (T) -> String,
-    optionTag: (T) -> String,
-    onSelect: (T) -> Unit,
-    tag: String,
-    modifier: Modifier = Modifier,
-    error: String? = null,
-    footer: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
-) {
-    var open by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = {},
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth().testTag(tag),
-            readOnly = true,
-            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
-            supportingText = error?.let { { Text(it) } },
-            isError = error != null,
-            singleLine = true,
-        )
-        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
-                    onClick = {
-                        open = false
-                        onSelect(option)
-                    },
-                    modifier = Modifier.testTag(optionTag(option)),
-                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                )
-            }
-            if (footer != null) {
-                HorizontalDivider()
-                footer { open = false }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun CategorySelectField(category: Category, onSelect: (Category) -> Unit) {
-    SelectField(
-        label = stringResource(R.string.field_category),
-        value = stringResource(category.label()),
-        options = Category.entries,
-        optionLabel = { stringResource(it.label()) },
-        optionTag = { "category_option_${it.key}" },
-        onSelect = onSelect,
-        tag = "field_category",
-    )
-}
-
-@Composable
-internal fun UnitSelectField(unit: MeasureUnit?, modifier: Modifier = Modifier, onSelect: (MeasureUnit?) -> Unit) {
-    SelectField(
-        label = stringResource(R.string.field_unit),
-        value = stringResource(unitName(unit)),
-        options = listOf<MeasureUnit?>(null) + MeasureUnit.entries,
-        optionLabel = { stringResource(unitName(it)) },
-        optionTag = { "unit_option_${it?.key ?: "none"}" },
-        onSelect = onSelect,
-        tag = "field_unit",
-        modifier = modifier,
-    )
 }
 
 @Composable
@@ -507,6 +420,8 @@ fun ExpiryField(
     onDateTypeChange: (DateType?) -> Unit,
     modifier: Modifier = Modifier,
     printedNote: String? = null,
+    addingFood: Boolean = false,
+    awaitingName: Boolean = false,
 ) {
     val pickDate = rememberDatePick(expiry?.date) { onChange(ExpiryInput.Printed(it)) }
     val supporting = when {
@@ -517,22 +432,35 @@ fun ExpiryField(
         input == ExpiryInput.None -> stringResource(R.string.expiry_help_none)
         else -> stringResource(R.string.expiry_help_no_estimate)
     }
+    val value = when {
+        expiry == null -> stringResource(R.string.no_expiry_date)
+        expiry.source == ExpirySource.ESTIMATED -> stringResource(R.string.expiry_estimated, dateText(expiry.date))
+        else -> dateText(expiry.date)
+    }
     Column(modifier) {
-        PickerField(
-            label = stringResource(R.string.field_expiry_date),
-            value = when {
-                expiry == null -> stringResource(R.string.no_expiry_date)
-                expiry.source == ExpirySource.ESTIMATED -> stringResource(R.string.expiry_estimated, dateText(expiry.date))
-                else -> dateText(expiry.date)
-            },
-            onClick = pickDate,
-            tag = "field_expiry",
-            icon = R.drawable.ic_calendar,
-            supportingText = supporting,
-        )
+        if (addingFood) {
+            val hint = when {
+                expiry?.source == ExpirySource.ESTIMATED -> estimateHint
+                expiry == null && input == ExpiryInput.Suggested ->
+                    if (awaitingName) null else stringResource(R.string.add_no_estimate)
+                else -> supporting
+            }
+            AddDate(value, hint, onPick = pickDate, onScan = onScanDate.takeIf { expiry == null })
+        } else {
+            PickerField(
+                label = stringResource(R.string.field_expiry_date),
+                value = value,
+                onClick = pickDate,
+                tag = "field_expiry",
+                icon = R.drawable.ic_calendar,
+                supportingText = supporting,
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onScanDate, Modifier.testTag("expiry_scan")) {
-                ButtonLabel(R.drawable.ic_camera, stringResource(R.string.action_scan_date))
+            if (!addingFood || expiry != null) {
+                TextButton(onClick = onScanDate, Modifier.testTag("expiry_scan")) {
+                    ButtonLabel(R.drawable.ic_camera, stringResource(R.string.action_scan_date))
+                }
             }
             if (expiry != null) {
                 TextButton(onClick = { onChange(ExpiryInput.None) }, Modifier.testTag("expiry_none")) {

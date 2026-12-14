@@ -17,6 +17,14 @@ class QuantityTextTest {
     }
 
     @Test
+    fun localeDecimalsAndLocalDigitsCanBeEditedAndSaved() {
+        assertEquals(TypedQuantity.Value(1500), QuantityText.parse(QuantityText.format(1500, '\u066B')))
+        assertEquals(TypedQuantity.Value(12500), QuantityText.parse("١٢٫٥"))
+        assertEquals(TypedQuantity.Value(12500), QuantityText.parse("１２.５"))
+        assertEquals(TypedQuantity.Value(1000), QuantityText.parse("1,000"))
+    }
+
+    @Test
     fun otherTextHasAReason() {
         assertEquals(TypedQuantity.Error.EMPTY, QuantityText.parse("  "))
         assertEquals(TypedQuantity.Error.NOT_A_NUMBER, QuantityText.parse("two"))

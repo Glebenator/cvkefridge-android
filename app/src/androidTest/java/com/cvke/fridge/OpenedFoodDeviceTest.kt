@@ -117,9 +117,9 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onNode(inBatch("sample-batch-5", "Expires in 2d")).assertIsDisplayed()
 
         rule.onNodeWithTag("later_expiry_1").performClick()
-        waitFor(inBatch("sample-batch-5", "Expires in 3d"))
+        waitFor(inBatch("sample-batch-5", "Your date:"))
         // The new date is not from the package, and the screen does not say so. A chosen date has no date type.
-        rule.onNode(inBatch("sample-batch-5", "Your date")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-5", "Your date:")).assertIsDisplayed()
         assertEquals(ExpiryDate(checkNotNull(today().plusDays(3)), ExpirySource.CHOSEN), batch("sample-batch-5").expiry)
 
         rule.onNodeWithText("Undo").performClick()

@@ -29,7 +29,7 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
      * True when the batches have one item left: a quantity of 1 with no unit, or with a unit that counts items. Then
      * there is no quantity to choose. A quantity of 1 kg, 1 l or 1 cup can be divided, so it is not one item.
      */
-    val oneLeft: Boolean get() = available == 1_000L && (unit == null || unit in COUNTED_UNITS)
+    val oneLeft: Boolean get() = available == firstQuantity && available == 1_000L && (unit == null || unit in COUNTED_UNITS)
 
     /** The quantity in the [text], a problem of the text, or [TooMuch]. */
     fun check(text: String): TakeCheck = when (val typed = QuantityText.parse(text)) {

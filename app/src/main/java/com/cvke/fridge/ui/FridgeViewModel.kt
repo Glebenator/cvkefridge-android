@@ -1,5 +1,6 @@
 package com.cvke.fridge.ui
 
+import com.cvke.fridge.EntryPoint
 import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
@@ -190,6 +191,7 @@ class FridgeViewModel(
     private val cameraCaptures: CameraCaptures,
     private val appearanceStore: DataStore<AppearanceSettings>,
     private val recentStore: DataStore<RecentSettings>,
+    private val refreshWidgets: () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val work: CoroutineDispatcher = Dispatchers.Default,
@@ -221,11 +223,10 @@ class FridgeViewModel(
     /** The reminder settings, or null before the first read. */
     val reminderSettings: StateFlow<ReminderSettings?> = reminders.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _attentionRequestId = MutableStateFlow<Long?>(null)
+    class EntryRequest(val destination: EntryPoint)
 
-    /** The request of a tap on the reminder, or null. */
-    val attentionRequestId: StateFlow<Long?> = _attentionRequestId.asStateFlow()
-    private var showCount = 0L
+    private val _entryRequest = MutableStateFlow<EntryRequest?>(null)
+    val entryRequest = _entryRequest.asStateFlow()
 
     /** The photo of each product that has one. */
     val photos: StateFlow<Map<String, ProductPhoto>> = photoStore.photos
@@ -465,6 +466,7 @@ class FridgeViewModel(
     /** Turns the wallpaper colours on or off. */
     fun setWallpaperColours(on: Boolean) = settingsAction {
         appearanceStore.updateData { it.copy(wallpaperColours = on) }
+        refreshWidgets()
     }
 
     /** Removes the product from the recent foods of the add form, until it is added, used, or thrown away again. */
@@ -575,16 +577,20 @@ class FridgeViewModel(
         postNotice(NoticeMessage.TestReminder(reminders.sendTest()))
     }
 
-    /** A tap on the reminder: My Fridge with the food that is expiring or expired. */
-    fun showAttention() {
-        _attentionRequestId.value = ++showCount
+    fun requestEntry(destination: EntryPoint) {
+        _entryRequest.value = EntryRequest(destination)
     }
 
-    fun showRequestDone(id: Long) = _attentionRequestId.update { if (it == id) null else it }
+    fun showRequestDone(request: EntryRequest) {
+        _entryRequest.compareAndSet(request, null)
+    }
 
     private fun settingsAction(action: suspend () -> Unit) = launchIo(NoticeMessage.SettingsNotSaved, action)
 
-    private fun inventoryChanged(inventory: Inventory) = launchIo { reminders.inventoryChanged(inventory) }
+    private fun inventoryChanged(inventory: Inventory) {
+        refreshWidgets()
+        launchIo { reminders.inventoryChanged(inventory) }
+    }
 
     private suspend fun show(next: Loaded) {
         val ready = buildReady(next)

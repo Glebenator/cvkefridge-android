@@ -143,7 +143,7 @@ data class HistoryContent(
             return inventory.history.asReversed().mapNotNull { entry ->
                 val product = inventory.product(entry.productId) ?: return@mapNotNull null
                 HistoryLine(
-                    entry.changeId, entry.batchId, product.id, product.name, product.category, product.unit,
+                    entry.changeId, entry.batchId, product.id, product.name, product.category, entry.unit,
                     entry.quantity, entry.outcome, entry.date,
                 )
             }.sortedByDescending { it.date }

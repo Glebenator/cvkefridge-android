@@ -178,13 +178,13 @@ class FrozenFoodDeviceTest : DeviceTest() {
         assertEquals("fridge" to today(), batch(id).let { it.storageAreaId to it.thawedDate })
         assertNull(batch(id).frozenDate)
 
-        // The move was a mistake: the form removes the thawed date, and the batch has its expiry date again.
         openEditForm(id)
         rule.onNodeWithTag("frozen_dates_remove").performScrollTo().performClick()
         rule.onAllNodesWithTag("frozen_dates").assertCountEquals(0)
         rule.onNodeWithTag("save").performClick()
         waitFor(hasTestTag("food_screen"))
-        waitFor(inBatch(id, "Expires in 70d, estimated"))
+        waitFor(inBatch(id, "No date set"))
+        assertNull(batch(id).expiry)
         assertNull(batch(id).thawedDate)
         assertEquals(emptyList<Any>(), inventory().rejected)
     }
