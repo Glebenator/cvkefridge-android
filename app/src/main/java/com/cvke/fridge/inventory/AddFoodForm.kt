@@ -1,3 +1,4 @@
+// Keep the product, food form, amount and dates for a new batch.
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.CalendarDate
@@ -10,32 +11,13 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import com.cvke.fridge.lookup.FoodChoice
+import com.cvke.fridge.lookup.FoodMatch
+import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
 import com.cvke.fridge.lookup.ScannedFoods
 import kotlinx.serialization.Serializable
 
-/**
- * What the person typed and selected in the form that adds food. The form is one value, and each change of a field
- * gives a new value.
- *
- * @property foodId The food of the table of foods that gives the expiry estimate, or null.
- * @property categoryChosen True after the person selected the category. A food then does not change it.
- * @property quantity The text of the quantity field.
- * @property areaKept True when a food does not change the storage area: the person selected it, or it is the storage
- *   area of the newest batch of the product.
- * @property startAreaId The storage area of the form when the scan has no storage hint and the food has no usual
- *   storage kind.
- * @property hintKind The storage kind of the storage hint of the scan, or null. It comes before the usual storage
- *   kind of the food, because it is about the scanned product.
- * @property storageText The storage text of the scan, or null. The person cannot change it. The product gets it.
- * @property dateType What the package says about the printed date, or null when it is not known. Only a printed date
- *   has a date type (ADR 0014 in the cvkefridge repository), so the form saves it only with [ExpiryInput.Printed].
- * @property checked True after the person selected "Save" one time. The form then shows the problem of each field.
- * @property barcode The barcode of a scan, or null. The form shows it but does not let the person change it.
- * @property note The text of the note field. A product that the person selected from the suggestions, or with "Add
- *   again", puts its note in the field.
- * @property noteEdited True after the person typed in the note field. The form then does not change the note.
- */
 @Serializable
 data class AddFoodForm(
     val name: String = "",
@@ -57,7 +39,19 @@ data class AddFoodForm(
     val dateType: DateType? = null,
     val unitSpecified: Boolean = false,
     val quantityEdited: Boolean = false,
+    val choices: List<String> = emptyList(),
+    val foodChosen: Boolean = false,
+    val lookup: Lookup? = null,
+    val pendingName: PendingName? = null,
 ) {
+    @Serializable
+    data class Lookup(val tags: List<String>?, val category: Category)
+
+    @Serializable
+    data class PendingName(val text: String, val previousId: String? = null, val chosen: Boolean = false)
+
+    internal data class Match(val food: Food?, val chosen: Boolean, val choices: List<String>)
+
     val keepUnit: Boolean get() = unitSpecified || quantityEdited
 
     fun barcodeConflict(products: List<Product>): Product? {
@@ -66,11 +60,11 @@ data class AddFoodForm(
     }
 
     private fun namedProduct(products: List<Product>): Product? =
-        products.firstOrNull { Names.same(it.name, name) }
+        if (name.isBlank()) null else products.firstOrNull { Names.same(it.name, name) }
 
     fun product(products: List<Product>): Product? {
         val match = namedProduct(products) ?: return null
-        if (foodId != null && foodId != match.foodId) return null
+        if (foodId != match.foodId) return null
         if (categoryChosen && category != match.category) return null
         if (barcode != null && match.barcode != null && ScannedFoods.productWithBarcode(products, barcode) != match) return null
         if (storageText != null && match.storageText != null && storageText != match.storageText) return null
@@ -98,95 +92,119 @@ data class AddFoodForm(
         }.first { candidate -> products.none { Names.same(it.name, candidate) } }
     }
 
-    /** The food that gives the expiry estimate: the food of the product in the inventory, or the food of the form. */
     fun food(products: List<Product>, foods: FoodTable): Food? = (product(products)?.foodId ?: foodId)?.let(foods::food)
 
-    /**
-     * The form after the person typed in the name field. The food of the form stays while the name fits it. A name
-     * that only one food of the table has gets that food. A food gives its category, if the person did not select one.
-     * A change of the food gives the storage area of the food ([withUsualArea]).
-     */
-    fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
-        if (Names.same(text, name)) return copy(name = text)
-        val food = FoodSuggestions.foodForName(text, foods, foodId, name)
-        // A note that came from a selected product goes away with its name.
-        return copy(
-            name = text,
-            foodId = food?.id,
-            category = if (categoryChosen) category else food?.category ?: Category.OTHER,
-            note = if (noteEdited) note else "",
-        ).afterFoodOf(this, foods, areas)
+    private fun choiceOf(text: String, foods: FoodTable): FoodChoice = when {
+        lookup == null -> FoodMatch.named(text, foods)
+        lookup.tags == null -> FoodChoice.None
+        else -> FoodMatch.find(text, lookup.tags, foods)
     }
 
-    /** The form after the person selected a suggestion. A change of the food gives the storage area of the food. */
+    internal fun editingName(text: String): AddFoodForm {
+        if (Names.same(text, name)) return copy(name = text)
+        val previous = pendingName ?: PendingName(text, foodId, foodChosen)
+        return copy(
+            name = text,
+            foodId = null,
+            foodChosen = false,
+            choices = emptyList(),
+            storageAreaId = if (areaKept || hintKind != null) storageAreaId else startAreaId,
+            category = if (categoryChosen) category else lookup?.category ?: Category.OTHER,
+            note = if (noteEdited) note else "",
+            pendingName = if (text.isBlank() || text.length > Names.MAX_FOOD_LENGTH) null else previous.copy(text = text),
+        )
+    }
+
+    internal fun resolve(input: PendingName, foods: FoodTable): Match {
+        val result = choiceOf(input.text, foods)
+        val previous = input.previousId?.let(foods::food)
+        val chosen = previous?.takeIf { food ->
+            input.chosen && (food in result.forms || result.food == food ||
+                (result == FoodChoice.None && FoodMatch.keeps(food, input.text, foods)))
+        }
+        val automatic = result.food ?: previous?.takeIf {
+            lookup == null && !input.chosen && result == FoodChoice.None && FoodMatch.gives(it, input.text, foods)
+        }
+        return Match(chosen ?: automatic, chosen != null, result.forms.map { it.id })
+    }
+
+    internal fun withMatch(match: Match, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
+        copy(
+            foodId = match.food?.id,
+            foodChosen = match.chosen,
+            choices = match.choices,
+            category = if (categoryChosen) category else match.food?.category ?: lookup?.category ?: Category.OTHER,
+            pendingName = null,
+        ).withUsualArea(foods, areas)
+
+    fun withTable(foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
+        val input = pendingName ?: return this
+        return if (foods.foods.isEmpty()) this else withMatch(resolve(input, foods), foods, areas)
+    }
+
+    fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
+        editingName(text).withTable(foods, areas)
+
+    fun withChoice(food: Food, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
+        if (food.id !in choices) return this
+        val chosen = food.takeUnless { foodChosen && foodId == it.id }
+        return withMatch(Match(chosen, chosen != null, choices), foods, areas)
+    }
+
     fun withSuggestion(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm = when (suggestion) {
         is Suggestion.OfProduct -> copy(
             name = suggestion.product.name,
             foodId = suggestion.product.foodId,
+            foodChosen = suggestion.product.foodId != null,
+            choices = emptyList(),
+            pendingName = null,
             category = if (categoryChosen) category else suggestion.product.category,
             unit = if (keepUnit) unit else suggestion.product.unit,
             note = if (noteEdited || barcode != null) note else suggestion.product.note.orEmpty(),
         )
-        is Suggestion.OfFood -> copy(
-            name = suggestion.alias?.replaceFirstChar { it.titlecase() } ?: suggestion.food.name,
-            note = if (noteEdited) note else "",
-            foodId = suggestion.food.id,
-            category = if (categoryChosen) category else suggestion.food.category,
-        )
+        is Suggestion.OfFood -> {
+            val label = suggestion.alias?.replaceFirstChar { it.titlecase() } ?: suggestion.food.name
+            val forms = choiceOf(label, foods).forms
+            copy(
+                name = label,
+                foodId = suggestion.food.id,
+                foodChosen = true,
+                choices = if (suggestion.food in forms) forms.map { it.id } else emptyList(),
+                pendingName = null,
+                note = if (noteEdited) note else "",
+                category = if (categoryChosen) category else suggestion.food.category,
+            )
+        }
     }.afterFoodOf(this, foods, areas)
 
     private fun afterFoodOf(before: AddFoodForm, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
         if (foodId == before.foodId) this else withUsualArea(foods, areas)
 
-    /**
-     * The form with the storage area for its scan and its food: an area of the storage kind of the storage hint, or
-     * of the usual storage kind of the food when the scan has no hint ([areaOfKind]). With no such area, or no kind,
-     * it is the start area. When [areaKept] is true, the form does not change.
-     */
     fun withUsualArea(foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
         if (areaKept) return this
         val kind = hintKind ?: foodId?.let(foods::food)?.usualKind
         return copy(storageAreaId = kind?.let { areaOfKind(it, startAreaId, areas) } ?: startAreaId)
     }
 
-    /**
-     * The storage tips for the form: the storage text of the scan, or of the product in the inventory with this name,
-     * and the general advice for the food of the form. It is null when there is nothing to show.
-     */
     fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? =
         StorageAdvices.of(storageText ?: product(products)?.storageText, food(products, foods))
 
-    /**
-     * The form after the person selected an expiry date. A date that is not a printed date has no date type. A new
-     * printed date keeps the date type: the words on the package give it, and they do not change with the date.
-     */
     fun withExpiry(input: ExpiryInput): AddFoodForm = copy(expiry = input, dateType = dateType.takeIf { input is ExpiryInput.Printed })
 
-    /**
-     * The form with the date that the person accepted on the date scanner, as its printed date. Label words give the
-     * date type. A read with no label words keeps the date type that the person selected.
-     */
     fun withScannedDate(scanned: ScannedDate): AddFoodForm =
         copy(expiry = ExpiryInput.Printed(scanned.date), dateType = scanned.dateType ?: dateType)
 
-    /** The form after the person typed in the note field. */
     fun withNote(text: String): AddFoodForm = copy(note = text, noteEdited = true)
 
-    /** The form after the person selected a storage area. A food then does not change it. */
     fun withArea(id: String): AddFoodForm = copy(storageAreaId = id, areaKept = true)
 
-    /**
-     * The suggestions for the name. A name that is complete has none: the name of a product, or the name or an alias of
-     * the food of the form.
-     */
     fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> {
-        if (product(products) != null) return emptyList()
+        if (pendingName != null || product(products) != null || (foodChosen && foodId in choices)) return emptyList()
         val food = foodId?.let(foods::food)
         if (food != null && (Names.same(food.name, name) || Names.clean(name).lowercase() in food.aliases)) return emptyList()
-        return FoodSuggestions.find(name, products, foods)
+        return FoodSuggestions.find(name, products, foods, exclude = choices)
     }
 
-    /** The estimated date for the food in the storage area, for a batch that is added [today]. */
     fun estimate(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): ExpiryDate? {
         val food = food(products, foods) ?: return null
         val area = areas.firstOrNull { it.id == storageAreaId } ?: return null
@@ -197,12 +215,8 @@ data class AddFoodForm(
 
     fun quantityError(): TypedQuantity.Error? = QuantityText.parse(quantity) as? TypedQuantity.Error
 
-    /**
-     * The action that saves the form, or null when a field has a problem. The note of a new product is the cleaned
-     * text of the note field ([cleanNote]). For a product in the inventory, a note replaces its note, and an empty
-     * note field keeps its note: the add form does not remove a note.
-     */
     fun action(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
+        if (pendingName != null && foods.foods.isNotEmpty()) return null
         if (nameError() != null || barcodeConflict(products) != null || areas.none { it.id == storageAreaId }) return null
         val existing = product(products)
         val targetUnit = if (existing == null) unit else existing.unit
@@ -222,52 +236,34 @@ data class AddFoodForm(
         )
     }
 
-    /**
-     * The form for a product that the person had before: the storage area of its newest batch and its usual quantity,
-     * when they are known, and the estimated date. A date of an earlier batch is never used.
-     *
-     * @param decimalSeparator The decimal sign of the locale, for the quantity text.
-     */
     fun again(values: AgainValues, decimalSeparator: Char): AddFoodForm = copy(
         storageAreaId = if (areaKept) storageAreaId else values.storageAreaId ?: storageAreaId,
         areaKept = areaKept || values.storageAreaId != null,
         quantity = if (keepUnit) quantity else values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
     )
 
-    /** The empty form for the next food. It keeps the storage area. */
     fun next(): AddFoodForm = AddFoodForm(storageAreaId = storageAreaId)
 
     companion object {
         const val DEFAULT_QUANTITY = "1"
 
-        /**
-         * The expiry date of the form after a scan: the printed date of a GS1 2D barcode, or else the estimated date.
-         */
         fun scannedExpiry(scan: Scanned?): ExpiryInput =
             scan?.printedDate?.let(CalendarDate::parse)?.let(ExpiryInput::Printed) ?: ExpiryInput.Suggested
 
-        /**
-         * The date type of the form after a scan: the date type of the printed date of a GS1 2D barcode
-         * ([DateKind.dateType]), or null with no such date.
-         */
         fun scannedDateType(scan: Scanned?): DateType? =
             scan?.printedDateKind?.dateType.takeIf { scannedExpiry(scan) is ExpiryInput.Printed }
 
-        /**
-         * The form after a scan, with the values of the scan. A value that the scan does not have keeps the start
-         * value of the form. The quantity of a package needs its unit. Everything stays editable. The expiry date
-         * starts as the printed date of the barcode ([scannedExpiry]) with its date type ([scannedDateType]), or as
-         * the estimated date.
-         *
-         * @param decimalSeparator The decimal sign of the locale, for the quantity text.
-         */
         fun scanned(scan: Scanned, storageAreaId: String, decimalSeparator: Char): AddFoodForm {
             val unit = scan.unit?.let(MeasureUnit::fromKey)
             val pack = scan.quantity?.takeIf { unit != null }
+            val category = scan.category?.let(Category::fromKey) ?: Category.OTHER
             return AddFoodForm(
                 name = scan.name,
                 foodId = scan.foodId,
-                category = scan.category?.let(Category::fromKey) ?: Category.OTHER,
+                category = category,
+                lookup = if (scan.source == ScanSource.FOUND) Lookup(scan.tags, category) else null,
+                choices = scan.choices,
+                pendingName = scan.pendingName?.let { PendingName(it) },
                 quantity = pack?.let { QuantityText.format(it, decimalSeparator) } ?: DEFAULT_QUANTITY,
                 unit = if (pack != null) unit else MeasureUnit.PCS,
                 unitSpecified = pack != null,
@@ -280,30 +276,20 @@ data class AddFoodForm(
             )
         }
 
-        /**
-         * The form that adds a batch to a product that the person had before ("Add again"). [startArea] is the storage
-         * area when the product has no known storage area.
-         */
         fun again(product: Product, values: AgainValues, startArea: String, decimalSeparator: Char): AddFoodForm =
             AddFoodForm(
                 name = product.name,
                 foodId = product.foodId,
+                foodChosen = product.foodId != null,
                 category = product.category,
                 unit = product.unit,
                 storageAreaId = startArea,
                 note = product.note.orEmpty(),
             ).again(values, decimalSeparator)
 
-        /**
-         * The storage area of a new form: the storage area of the open tab, then the area of the last add, and then the Fridge. A storage area that is not there has no effect.
-         */
         fun startArea(lastUsedId: String?, openTabId: String?, areas: List<StorageArea>): String =
             listOfNotNull(openTabId, lastUsedId).firstOrNull { id -> areas.any { it.id == id } } ?: StorageArea.fridge.id
 
-        /**
-         * The storage area for a food of the usual storage kind [kind]: the start area if it has that kind, then the
-         * fixed area of that kind, and then the first area of that kind. It is null when no area has that kind.
-         */
         fun areaOfKind(kind: StorageKind, startAreaId: String, areas: List<StorageArea>): String? {
             val ofKind = areas.filter { it.kind == kind }
             return (ofKind.firstOrNull { it.id == startAreaId } ?: ofKind.firstOrNull { it.fixed } ?: ofKind.firstOrNull())?.id

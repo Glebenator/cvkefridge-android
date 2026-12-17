@@ -1,18 +1,18 @@
+// Check the order and spelling of the food suggestions.
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.lookup.FoodMatch
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The suggestions of the add form: aliases, common foods, the foods of the person, and a wrong letter. */
 class FoodSuggestionsTest {
-    /** The real table of foods, `spec/foods.json`. The unit tests run in the folder of the `app` module. */
     private val table = FoodTable.decode(File("../spec/foods.json").readText())
 
     private fun ids(query: String, products: List<Product> = emptyList(), foods: FoodTable = table): List<String> =
@@ -34,22 +34,20 @@ class FoodSuggestionsTest {
 
     @Test
     fun aNameComesBeforeAnAliasAndTheSuggestionShowsTheAlias() {
-        // "Cabbage" starts with "ca". "Cheese" only has the alias "camembert", so it comes after the names.
         val found = FoodSuggestions.find("ca", emptyList(), table).filterIsInstance<Suggestion.OfFood>()
         assertTrue(found.map { it.food.name }.take(3).all { it.startsWith("Ca") })
         assertTrue(found.all { it.alias == null })
 
         val camembert = FoodSuggestions.find("camem", emptyList(), table).first() as Suggestion.OfFood
         assertEquals("fk-7" to "camembert", camembert.food.id to camembert.alias)
-        // A name that agrees shows no alias.
+
         assertEquals(null, (FoodSuggestions.find("chee", emptyList(), table).first() as Suggestion.OfFood).alias)
     }
 
     @Test
     fun aCommonFoodComesBeforeTheOtherFoodsAndOnlyTwoFoodsHaveTheSameName() {
-        // Plain milk, not evaporated milk.
         assertEquals("fk-27", ids("milk").first())
-        // Ham from the deli, not canned ham. The table has 21 kinds of ham.
+
         val ham = ids("ham")
         assertEquals("fk-515", ham.first())
         assertEquals(2, ham.count { id -> table.food(id)?.name == "Ham" })
@@ -58,7 +56,6 @@ class FoodSuggestionsTest {
 
     @Test
     fun aFoodThatThePersonHadComesBeforeACommonFood() {
-        // The person had a product that was not cheddar, with the food of soft cheese.
         val brie = Product("p-brie", "Brie de Meaux", Category.DAIRY, null, barcode = null, foodId = "fk-7")
         assertEquals(listOf("fk-7", "fk-3"), ids("chee", listOf(brie)).take(2))
     }
@@ -68,7 +65,7 @@ class FoodSuggestionsTest {
         assertEquals("Chicken", table.food(ids("chiken").first())?.name)
         assertEquals("fk-481", ids("strawbery").first())
         assertTrue(ids("brocoli").contains("fk-276"))
-        // Fewer than 4 characters: no wrong letter is permitted.
+
         assertEquals(emptyList<String>(), ids("xgg"))
     }
 
@@ -82,10 +79,10 @@ class FoodSuggestionsTest {
 
     @Test
     fun anAliasConnectsATypedNameToTheFood() {
-        assertEquals("fk-33", FoodSuggestions.onlyFoodNamed("Yoghurt", table)?.id)
+        assertEquals("fk-33", FoodMatch.named("Yoghurt", table).food?.id)
         val yogurt = checkNotNull(table.food("fk-33"))
-        assertTrue(FoodSuggestions.fits(yogurt, "Greek yoghurt"))
-        assertFalse(FoodSuggestions.fits(yogurt, "Bread"))
+        assertTrue(FoodMatch.keeps(yogurt, "Greek yoghurt", table))
+        assertFalse(FoodMatch.keeps(yogurt, "Bread", table))
     }
 
     @Test
