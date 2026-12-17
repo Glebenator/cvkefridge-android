@@ -41,6 +41,8 @@ CVKE Fridge has three repositories:
 - **Add with a barcode.** See [The scanner and the product lookup](#the-scanner-and-the-product-lookup).
 - **Reminders.** One notification a day, at a time that the person sets, names the food that expires soon. See
   [Reminders](#reminders).
+- **Backup and restore.** Save a local ZIP file from Settings. Review a file before you restore it.
+  See [Local backup and restore](#local-backup-and-restore).
 - **The screen of a food.** A tap on a card opens the product with its batches in the use-first order. The person can
   edit the product (name, category, unit, note) and each batch (quantity, storage area, date added, expiry date), and
   add a batch. Below the batches is the history of the food. The product can have a photo. See [History, add again,
@@ -170,12 +172,12 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   itself for 5 minutes (ADR 0018). A scan in this time opens the form at once with the barcode, and the form says
   that Open Food Facts did not answer. The inventory and the cache still answer. "Try again" sends a request also in
   the pause, and an answer of the server ends the pause. A failure of the connection of the phone starts no pause.
-- **What leaves the phone.** Only the barcode number, in the request to `world.openfoodfacts.org`. The User-Agent is
+- **What the lookup sends.** Only the barcode number, in the request to `world.openfoodfacts.org`. The User-Agent is
   `CVKEFridge-Android/<version>`, with no data about the person. The scanner says this below the camera. A camera
   picture stays in memory for one read. The app writes no names, barcodes, or pictures to logs.
 - **The cache.** A found product goes into `product-lookups.json` in the private files of the app (up to 1000
-  products), with its storage text. "Not found" and a failed lookup do not go into it. Backup is off, so the cache
-  stays on the phone. A product that the cache got before the storage text has none, and its storage hint comes from
+  products), with its storage text. "Not found" and a failed lookup do not go into it. The app excludes this cache
+  from backups. A product that the cache got before the storage text has none, and its storage hint comes from
   its tags.
 - **The HTTP client.** The lookup is one GET request, so the app uses the HTTPS client of Android
   (`HttpsURLConnection`) with timeouts of 10 seconds, and `kotlinx-serialization-json` for the answer. It has no HTTP
@@ -274,7 +276,7 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   `ImageDecoder` turns the picture as its EXIF orientation says and decodes it with its longest edge at 1024 pixels,
   so a very large picture needs little memory. The app writes it as a JPEG (quality 85) with no metadata, so the
   location and the time of the picture do not go into it. The file is `photos/<product>.<random>.jpg` in the private
-  files of the app. Backup is off, so the photos stay on the phone, and the app never sends them. The picker result
+  files of the app. A manual backup includes this JPEG. The app does not upload it. The picker result
   also arrives after Android stopped the app while the picker was open. While the app makes the photo, the screen says
   "Adding the photo". A picture that cannot be read gives a message, and the product keeps its photo.
 - **Change, remove, and delete.** The photo is at the top of the screen of the food, with "Change photo" and "Remove
@@ -296,6 +298,52 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   (`inventory/AddAgain`), and the photo of a product. The `Product` of the core has no photo, as the glossary says it
   can have, so the app keeps the photo in its own folder by the identifier of the product (`photo/PhotoFiles`). A
   photo is not in the change log yet.
+
+## Local backup and restore
+
+Open **Settings** and select **Backup and restore**.
+
+1. Select **Save backup**. Select a local folder in the Android file picker.
+2. Wait for **Backup saved and checked**. Keep the ZIP file intact.
+3. To restore a file, select **Choose backup**. Select a CVKE Fridge ZIP file for Android that you trust.
+4. Check the date and compare the counts. Select **View products** to check the names and quantities on each list.
+5. To keep a copy of the current data, select **Save current data first**. Wait for the check to finish.
+6. Select **Restore backup**. Confirm the replacement only if you want to remove the current records and photos.
+   Select **Cancel** to keep them.
+
+**Keep the file private.** Anyone with the file can read it. It includes the full change log and saved product
+photos. The log includes barcodes, notes, storage areas, batch dates, quantities, history and changes that you undid.
+It can contain earlier values and records that you deleted. The app does not merge two inventories.
+
+Your phone keeps its identifier for new changes, settings, hidden recent foods and reminder schedule.
+The file excludes lookup results from the cache, pending camera pictures, removed photos and drafts.
+The app updates the widget and any visible reminder after a restore. Automatic backup and device transfer stay off.
+The iOS app cannot restore this Android file.
+
+If the app cannot read the current inventory, select **Try again**. The app blocks replacement until the read
+succeeds. You can also restore the file on another Android phone.
+
+If you cancel a save, the file picker can leave an empty or incomplete file. Do not use that file.
+To make a new copy, save again and wait for the app to check it.
+
+### File checks
+
+The Android app writes a ZIP file with `backup.json`, `changes.jsonl` and one `photos/<product>.jpg` for each
+saved photo. The index has the format name, version, creation time, number of changes and SHA-256 digests.
+The digests detect damage. They do not identify who made the file.
+
+The app checks the ZIP structure, sizes, digests, identifiers, replay and JPEGs in a private folder.
+It gives each photo a new local file name. Before replacement, it checks the private files and the current
+inventory again. If the records or photos changed during the review, select the backup again.
+The last file move installs the new log. If the process stops before that move, the app puts the old photos
+back before either store opens. After that move, the new log and photos are both in place.
+
+Version 1 permits 50,000 changes in a log of up to 16 MiB, with up to 512 KiB per line.
+It permits 4,096 JPEGs of up to 4 MiB each. The longest edge is at most 1,024 pixels.
+The log and photos together can use up to 512 MiB. The ZIP file can use up to 520 MiB.
+If a limit prevents a backup, the app stops the operation. It does not remove records to meet a limit.
+Keep enough free space for the ZIP file and the unpacked data during a restore.
+The app replays the full log. A long log with many batch deletions can take more time to check.
 
 ## Reminders
 
@@ -349,7 +397,7 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
 - **Storage.** A typed DataStore (`androidx.datastore:datastore-core`) with a JSON serializer of
   `kotlinx-serialization`, in `reminders.json` in the private files of the app: one small immutable value with its
   defaults and its checks in one tested place, and no protobuf plugin. A missing value gets its default. A damaged
-  file becomes the default settings. Backup is off, so the settings stay on the phone.
+  file becomes the default settings. The app excludes these settings from backups.
 - **Rules for the shared specification.** The shared specification has no rule for reminders yet. The package
   `reminder/` has the smallest rules that work, in plain Kotlin with unit tests. They must go into `spec/` of the
   cvkefridge repository, so that the iOS app sends the same reminders: which batches are in the reminder of a date
@@ -450,9 +498,14 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   Android, closes it with no answer, and turns reminders on through the settings of Android. While it waits for a
   window of Android, it closes a dialog of the system about another app, for example "Play Store keeps stopping". It
   changes the settings and starts the app again, runs the work of the alarm with the real change log, and checks the
-  notification and a tap on it. A test cannot take the notification permission away (Android then stops the test), so
-  the first test needs a new install: remove the debug app before you run the device tests on your own device. Gradle
-  removes the debug app from the device after these tests, with its change log and its photos.
+  notification and a tap on it. It also checks that a restore removes an obsolete notification and keeps the schedule.
+  `BackupDeviceTest` uses Android documents and the app's ZIP reader and writer. Only the file picker returns
+  a test selection. The tests cover a safety copy, cancellation, damaged files, changes during review, and an
+  edit on the receiving phone. Check the system file picker separately with sample data.
+
+  Use a disposable emulator with a new installation. The tests replace the debug inventory and photos.
+  The first reminder test needs an installation with no notification permission. Android stops the test if it
+  removes this permission. Gradle removes the debug app and its data after the tests.
 
   ```sh
   ./gradlew :app:connectedDebugAndroidTest
@@ -487,6 +540,7 @@ scripts/update-spec.py                        Updates or checks the copy in spec
 app/src/main/java/com/cvke/fridge/
   MainActivity.kt                             The only activity, with edge-to-edge display
   FridgeApplication.kt                        The objects that live as long as the app
+  backup/                                     The local ZIP file, the file picker and the checks before a restore
   data/                                       The change log, the identifier of the phone, and the HTTPS client
   history/                                    The list and the summary of the history, in plain Kotlin
   inventory/                                  The actions, the forms, "Add again", and their checks, in plain Kotlin

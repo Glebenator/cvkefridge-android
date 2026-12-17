@@ -59,4 +59,8 @@ sealed interface Screen : NavKey {
     /** The list of the storage areas. */
     @Serializable
     data object StorageAreas : Screen
+
+    /** The saved navigation state never contains an address, a preview or a restore request. */
+    @Serializable
+    data object Backup : Screen
 }

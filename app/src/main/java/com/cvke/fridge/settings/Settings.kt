@@ -10,7 +10,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * How the app looks. The app keeps these settings in one small file with DataStore (see
- * [AppearanceSettingsSerializer]). Backup is off, so they stay on the phone.
+ * [AppearanceSettingsSerializer]). Backups exclude these settings.
  *
  * @property wallpaperColours True when the colour scheme comes from the wallpaper of the phone on Android 12 and later
  *   (ADR 0007 and ADR 0008 in the cvkefridge repository). False gives the scheme from the green of FridgeFriend, as on

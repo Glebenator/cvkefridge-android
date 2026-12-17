@@ -93,9 +93,8 @@ class ProductLookup(
  * The products that a lookup found, on the phone, so that the second scan of a barcode needs no connection. Only a
  * product that was found goes into the cache. "Not found" and a failed lookup do not go into it.
  *
- * The cache is one JSON file in the private files of the app. Backup is off, so it stays on the phone. A write makes a
- * new file and then replaces the old file. The cache is not necessary for the inventory: when the file cannot be read
- * or written, the app continues without the cache.
+ * The cache is one private JSON file. Backups exclude it. A write makes a new file and then replaces the old file.
+ * If the app cannot read or write the file, it continues without the cache.
  *
  * @param maxSize The largest number of products. A new product then replaces the product that was saved first.
  */

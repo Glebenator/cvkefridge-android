@@ -32,6 +32,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.cvke.fridge.EntryPoint
 import com.cvke.fridge.R
+import com.cvke.fridge.backup.BackupPicker
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.photo.PreparedPhoto
@@ -66,6 +67,7 @@ fun FridgeApp(
     viewModel: FridgeViewModel,
     pickPhoto: ActivityResultContract<Unit, Uri?>,
     takePhoto: ActivityResultContract<Uri, Boolean>,
+    backupPicker: BackupPicker,
     scanReads: Flow<ScanRead> = emptyFlow(),
 ) {
     val notice by viewModel.notice.collectAsStateWithLifecycle()
@@ -86,6 +88,8 @@ fun FridgeApp(
     // stop when the screen turns.
     val scanning = backStack.any { it is Screen.Scan }
     LaunchedEffect(scanning) { if (!scanning) viewModel.cancelLookup() }
+    val inBackup = Screen.Backup in backStack
+    LaunchedEffect(inBackup) { if (!inBackup) viewModel.backup.reset() }
     fun follow(request: FridgeViewModel.EntryRequest) {
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         when (val destination = request.destination) {
@@ -133,7 +137,11 @@ fun FridgeApp(
                     onOpenFood = ::open,
                     onAddAgain = { open(Screen.AddFood(productId = it)) },
                     onManageAreas = { open(Screen.StorageAreas) },
+                    onBackup = { open(Screen.Backup) },
                 )
+            }
+            entry<Screen.Backup> { screen ->
+                BackupScreen(viewModel, backupPicker, onBack = { close(screen) })
             }
             entry<Screen.AddFood> { screen ->
                 AddFoodScreen(

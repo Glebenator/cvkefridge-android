@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
                     app.appearance,
                     app.recent,
                     app::refreshWidgets,
+                    app.backup,
                 )
             }
         }
@@ -55,13 +56,16 @@ class MainActivity : ComponentActivity() {
         }
         val pickPhoto = app.photoPicker()
         val takePhoto = app.photoCamera()
+        val backupPicker = app.backupPicker()
         val scanReads = app.scanReadsWithoutCamera()
         setContent {
             // The colours wait for the small settings file, so the screen does not change its colours after the start.
             val appearance by viewModel.appearance.collectAsStateWithLifecycle()
             val settings = appearance ?: return@setContent
             CompositionLocalProvider(LocalPhotoLoader provides app.photoLoader) {
-                CvkeFridgeTheme(wallpaperColours = settings.wallpaperColours) { FridgeApp(viewModel, pickPhoto, takePhoto, scanReads) }
+                CvkeFridgeTheme(wallpaperColours = settings.wallpaperColours) {
+                    FridgeApp(viewModel, pickPhoto, takePhoto, backupPicker, scanReads)
+                }
             }
         }
     }

@@ -116,7 +116,7 @@ import kotlinx.serialization.json.Json
 @Composable
 fun SubScreen(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     snackbar: SnackbarHostState?,
     tag: String,
     modifier: Modifier = Modifier,
@@ -131,7 +131,7 @@ fun SubScreen(
             TopAppBar(
                 title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onBack, Modifier.testTag("back")) {
+                    if (onBack != null) IconButton(onBack, Modifier.testTag("back")) {
                         Icon(
                             painterResource(if (close) R.drawable.ic_close else R.drawable.ic_arrow_back),
                             contentDescription = stringResource(if (close) R.string.action_close else R.string.action_back),

@@ -65,8 +65,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * The settings, a tab of the navigation bar (ADR 0008 in the cvkefridge repository): the reminders, and on Android 12
- * and later the wallpaper colours.
+ * Settings has controls for reminders, wallpaper colours and the local backup.
  *
  * The switch turns reminders on with the explanation of the notification permission before Android asks (see
  * [NotificationAccessHost]). While reminders are on, the screen has the time, the lead time, and the date of the next
@@ -84,6 +83,7 @@ import java.time.ZoneId
 fun SettingsScreen(
     viewModel: FridgeViewModel,
     insets: PaddingValues,
+    onBackup: () -> Unit,
 ) {
     val settings = viewModel.reminderSettings.collectAsStateWithLifecycle().value
     val appearance = viewModel.appearance.collectAsStateWithLifecycle().value
@@ -145,6 +145,14 @@ fun SettingsScreen(
                         tag = "wallpaper_colours_switch",
                     )
                 }
+                SectionTitle(stringResource(R.string.settings_data), Modifier.padding(top = 16.dp))
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.backup_title)) },
+                    supportingContent = { Text(stringResource(R.string.backup_setting_body)) },
+                    trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onBackup).testTag("settings_backup"),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
             }
         }
     }

@@ -9,12 +9,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import com.cvke.fridge.backup.BackupPicker
+import com.cvke.fridge.backup.LocalBackup
 import com.cvke.fridge.core.BeforeDateTips
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.PhoneId
 import com.cvke.fridge.data.PlatformHttpTransport
+import com.cvke.fridge.data.RestoreFiles
 import com.cvke.fridge.lookup.HttpTransport
 import com.cvke.fridge.lookup.OpenFoodFactsClient
 import com.cvke.fridge.lookup.ProductLookup
@@ -55,8 +58,12 @@ open class FridgeApplication : Application() {
         widgetScope.launch { AttentionWidget.refresh(this@FridgeApplication) }
     }
 
-    /** The change log in the private files of the app. Backup is off, so it stays on the phone. */
-    val changeLog: ChangeLogStore by lazy { ChangeLogStore(File(filesDir, "changes.jsonl")) }
+    private val inventoryFiles by lazy { RestoreFiles(filesDir) }
+
+    /** The widget, reminders and screens all recover an interrupted restore before reading. */
+    val changeLog: ChangeLogStore by lazy { ChangeLogStore(inventoryFiles.log, prepare = inventoryFiles::prepare) }
+
+    val backup: LocalBackup by lazy { LocalBackup(inventoryFiles, changeLog, photos, contentResolver, "$packageName.photos") }
 
     /** The identifier of this phone, in the private files of the app. */
     val phoneId: PhoneId by lazy { PhoneId(File(filesDir, "phone-id")) }
@@ -74,8 +81,7 @@ open class FridgeApplication : Application() {
     }
 
     /**
-     * The daily reminder. Its settings are in a typed DataStore file in the private files of the app. Backup is off, so
-     * they stay on the phone.
+     * The app keeps the daily reminder settings on this phone. A manual backup excludes this DataStore file.
      */
     val reminders: Reminders by lazy {
         Reminders(
@@ -87,12 +93,9 @@ open class FridgeApplication : Application() {
         )
     }
 
-    /**
-     * The photos of the products, in the folder `photos` of the private files of the app. Backup is off, so they stay
-     * on the phone.
-     */
+    /** A manual backup includes the saved photos. A photo in a draft stays in the cache. */
     val photos: PhotoStore by lazy {
-        PhotoStore(File(filesDir, "photos"), preparedDirectory = File(cacheDir, "prepared-photos"))
+        PhotoStore(inventoryFiles.photos, preparedDirectory = File(cacheDir, "prepared-photos"), prepareFiles = inventoryFiles::prepare)
     }
 
     /**
@@ -105,8 +108,7 @@ open class FridgeApplication : Application() {
     }
 
     /**
-     * How the app looks, in a typed DataStore file in the private files of the app. Backup is off, so the settings
-     * stay on the phone.
+     * The app keeps the appearance settings on this phone. A manual backup excludes this DataStore file.
      */
     val appearance: DataStore<AppearanceSettings> by lazy {
         dataStore("appearance.json", AppearanceSettingsSerializer)
@@ -136,6 +138,8 @@ open class FridgeApplication : Application() {
 
     /** The source of a picture for a product photo: the photo picker of Android. */
     open fun photoPicker(): ActivityResultContract<Unit, Uri?> = PickPhoto()
+
+    open fun backupPicker(): BackupPicker = BackupPicker()
 
     /**
      * Takes a picture for a product photo with the camera app of the phone. The input is the address of the file for

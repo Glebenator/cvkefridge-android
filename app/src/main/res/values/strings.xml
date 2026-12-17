@@ -557,7 +557,7 @@
         <item quantity="other">%1$d batches of %2$s deleted</item>
     </plurals>
 
-    <!-- The photo of a product. It stays on the phone. -->
+    <!-- A saved product photo also goes into a manual backup. -->
     <string name="photo_take">Take a photo</string>
     <string name="later_expiry_title">Still good?</string>
     <string name="later_expiry_day">+1 day</string>
@@ -575,7 +575,7 @@
     <string name="photo_choose">Choose a photo</string>
     <string name="field_photo">Photo</string>
     <string name="photo_camera_title">Take a photo with the camera</string>
-    <string name="photo_camera_body">To take a photo of the food, CVKE Fridge needs the camera. The photo stays on your phone. The app does not send it. Next, Android asks if CVKE Fridge can use the camera.</string>
+    <string name="photo_camera_body">CVKE Fridge needs the camera to take a photo of the food. The app saves the photo on your phone and includes it in backups you make. Next, Android asks for camera access.</string>
     <string name="photo_camera_blocked_body">Android does not ask again. To take a photo, open the settings of the app, select Permissions, and allow the camera. You can also choose a photo.</string>
     <string name="photo_change">Change photo</string>
     <string name="photo_remove">Remove photo</string>
@@ -622,7 +622,7 @@
 
     <!-- The camera permission. The explanation comes before Android asks. -->
     <string name="camera_ask_title">Scan barcodes with the camera</string>
-    <string name="camera_ask_body">CVKE Fridge uses the camera to read barcodes and printed dates, and to take a photo of a food when you ask. The pictures stay on your phone. The app does not send them.</string>
+    <string name="camera_ask_body">CVKE Fridge uses the camera to read barcodes and printed dates and to take food photos when you ask. The app includes saved food photos in backups you make.</string>
     <string name="camera_allow">Allow the camera</string>
     <string name="camera_denied_title">Camera access is off</string>
     <string name="camera_denied_body">To scan a barcode, allow the camera. You can also type the barcode, or add the food by hand.</string>
@@ -730,8 +730,62 @@
     <string name="settings">Settings</string>
     <string name="settings_reminders">Reminders</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="settings_data">Your data</string>
     <string name="wallpaper_colours">Wallpaper colours</string>
     <string name="wallpaper_colours_body">Turn off to use warm, neutral colours.</string>
+
+    <!-- The manual Android backup. The file name uses a date and time that file managers can sort. -->
+    <string name="backup_title">Backup and restore</string>
+    <string name="backup_setting_body">Save your inventory to a file or restore it from a backup.</string>
+    <string name="backup_filename" translatable="false">CVKE Fridge %1$s.zip</string>
+    <string name="backup_create_title">Create a backup</string>
+    <string name="backup_contents">Save your inventory, storage areas, history and photos in one ZIP file. The full change log includes barcodes, notes and deleted records.</string>
+    <string name="backup_privacy">Anyone with the file can read it. Keep it in a private place.</string>
+    <string name="backup_save">Save backup</string>
+    <string name="backup_restore_title">Restore a backup</string>
+    <string name="backup_choose_body">Choose a CVKE Fridge ZIP file for Android that you trust. Keep the ZIP file intact. You can check the contents before you restore it.</string>
+    <string name="backup_choose">Choose backup</string>
+    <string name="backup_preferences">Your settings and reminders stay on this phone.</string>
+    <string name="backup_blocked">The app cannot read the current inventory. To protect your data, backup and restore are unavailable until it loads.</string>
+    <string name="backup_checking">Checking the backup…</string>
+    <string name="backup_saving">Saving and checking the backup…</string>
+    <string name="backup_restoring">Restoring your inventory…</string>
+    <string name="backup_photo_progress">%1$s of %2$s photos</string>
+    <string name="backup_saved">Backup saved and checked.</string>
+    <string name="backup_safety_saved">The app saved and checked a copy of your current data.</string>
+    <string name="backup_restored">Inventory, history and photos restored.</string>
+    <string name="backup_no_picker">The file picker is unavailable. Enable the Files app and try again.</string>
+    <string name="backup_save_failed">The app could not save and check the file. Check the free space and try a new file. Your inventory has not changed.</string>
+    <string name="backup_save_cancelled">Save cancelled. The new file can be incomplete. Do not use it to restore your data.</string>
+    <string name="backup_invalid">The app could not read or verify this backup. Choose an intact CVKE Fridge ZIP file. Your inventory has not changed.</string>
+    <string name="backup_too_large">This backup is too large for this version of the app. Your inventory has not changed.</string>
+    <string name="backup_unsupported">This version of CVKE Fridge cannot read the backup format. Check for an app update. Your inventory has not changed.</string>
+    <string name="backup_changed">Your records or photos changed during the review. Choose the backup again to compare the latest data.</string>
+    <string name="backup_restore_failed">The app could not restore the backup. Your current data is safe. Check the free space and try again.</string>
+    <string name="backup_review_title">Review backup</string>
+    <string name="backup_created">Saved on %1$s at %2$s</string>
+    <string name="backup_this_phone">This phone</string>
+    <string name="backup_file">Backup</string>
+    <string name="backup_products">Products</string>
+    <string name="backup_view_products">View products</string>
+    <string name="backup_no_products">No products</string>
+    <string name="backup_batches">Active batches</string>
+    <string name="backup_areas">Custom storage areas</string>
+    <string name="backup_history">History entries</string>
+    <string name="backup_photos">Photos</string>
+    <string name="backup_changes">Log records</string>
+    <string name="backup_compare">%1$s. This phone, %2$s. Backup, %3$s.</string>
+    <string name="backup_phone_count">This phone · %1$s</string>
+    <string name="backup_file_count">Backup · %1$s</string>
+    <string name="backup_replace_warning">Restoring this file replaces your inventory, history and photos. You will lose changes made after the backup.</string>
+    <string name="backup_safety">Save current data first</string>
+    <string name="backup_review_restore">Restore backup</string>
+    <string name="backup_confirm_title">Replace current data?</string>
+    <string name="backup_confirm_body">The backup will replace all food records, history and photos on this phone. You cannot undo this action.</string>
+    <string name="backup_clear_body">This backup is empty. It will remove all food records, history and photos from this phone. You cannot undo this action.</string>
+    <string name="backup_confirm">Replace data</string>
+    <string name="backup_empty_confirm_title">Restore this backup?</string>
+    <string name="backup_empty_confirm_body">The app will restore the food records, history and photos from this file.</string>
 
     <!-- The reminder settings. -->
     <string name="reminders_switch">Expiry reminders</string>

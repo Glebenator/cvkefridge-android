@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cvke.fridge.backup.LocalBackup
+import com.cvke.fridge.backup.PhotoProgress
+import com.cvke.fridge.backup.PreparedRestore
 import com.cvke.fridge.core.BeforeDateTips
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Change
@@ -48,6 +51,7 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -192,12 +196,17 @@ class FridgeViewModel(
     private val appearanceStore: DataStore<AppearanceSettings>,
     private val recentStore: DataStore<RecentSettings>,
     private val refreshWidgets: () -> Unit,
+    private val backupStore: LocalBackup,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val work: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val _state = MutableStateFlow<FridgeUiState>(FridgeUiState.Loading)
     val state: StateFlow<FridgeUiState> = _state.asStateFlow()
+
+    internal val backup = BackupActions(viewModelScope, backupStore, ::restore) {
+        _state.value = FridgeUiState.LoadFailed
+    }
 
     private val _notice = MutableStateFlow<Notice?>(null)
 
@@ -320,7 +329,7 @@ class FridgeViewModel(
                     if (tips == null) tips = fileOperation({ NO_TIPS }) { readBeforeDateTips() }
                     inventoryChanged(inventory)
                     // No message with "Undo" can bring back a product of an earlier log.
-                    cleanPhotos(inventory)
+                    cleanPhotos()
                     show(Loaded(changes, inventory, table, origin))
                 }
             }
@@ -385,15 +394,12 @@ class FridgeViewModel(
      */
     fun noticeShown(id: Long) {
         _notice.update { if (it?.id == id) null else it }
-        viewModelScope.launch {
-            // The lock lets an undo of the message write first.
-            val inventory = mutex.withLock { loaded?.inventory } ?: return@launch
-            cleanPhotos(inventory)
-        }
+        cleanPhotos()
     }
 
     /** The person selected the button of the message: "Undo" or "Try again". */
     fun noticeAction(notice: Notice) {
+        if (_notice.value?.id != notice.id) return
         notice.undo?.let(::perform)
         notice.retry?.let(::perform)
         notice.restorePhoto?.let { removed -> viewModelScope.launch { photoStore.restore(removed) } }
@@ -481,8 +487,29 @@ class FridgeViewModel(
         postNotice(NoticeMessage.PhotoRemoved, restorePhoto = removed)
     }
 
-    private fun cleanPhotos(inventory: Inventory) = launchIo {
-        photoStore.clean(inventory.products.mapTo(HashSet()) { it.id })
+    private fun cleanPhotos() = launchIo {
+        // A cleanup queued before a restore must use the inventory that is live when it runs.
+        mutex.withLock {
+            val inventory = loaded?.inventory ?: return@withLock
+            photoStore.clean(inventory.products.mapTo(HashSet()) { it.id })
+        }
+    }
+
+    /** Prepare the screen before the commit. A failed read or calculation leaves both stores alone. */
+    private suspend fun restore(preview: PreparedRestore, progress: PhotoProgress) = mutex.withLock {
+        val log = preview.backup.log
+        val table = foods ?: readFoods().also { foods = it }
+        if (tips == null) tips = fileOperation({ NO_TIPS }) { readBeforeDateTips() }
+        val next = Loaded(log.changes, log.inventory, table, phoneId.get())
+        val ready = buildReady(next)
+        withContext(NonCancellable) {
+            backupStore.install(preview, progress)
+            _notice.value = null
+            _formWrite.value = FormWrite.Idle
+            loaded = next
+            _state.value = ready
+            inventoryChanged(next.inventory)
+        }
     }
 
     /**

@@ -3,6 +3,7 @@ package com.cvke.fridge.photo
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The photos of the products: one JPEG file for each product in a [directory] of the private files of the app (see
- * [PhotoFiles]). Backup is off, so the photos stay on the phone. The store keeps no reference to the picture that the
+ * [PhotoFiles]). A manual backup includes the saved photos. The store keeps no reference to the picture that the
  * person selected: [save] writes a copy, and the copy is the photo.
  *
  * The add form can have a photo before the product exists. [prepare] writes such a photo into [preparedDirectory], and
@@ -31,6 +32,7 @@ class PhotoStore(
     private val newToken: () -> String = { UUID.randomUUID().toString() },
     private val preparedDirectory: File = File(directory.parentFile, directory.name + "-prepared"),
     private val now: () -> Long = System::currentTimeMillis,
+    private val prepareFiles: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private var read = false
@@ -41,6 +43,20 @@ class PhotoStore(
 
     /** Reads the folder, one time. */
     suspend fun read() = mutex.withLock { readOnce() }
+
+    /** Get the current photo paths while saves and removals wait for [operation] to finish. */
+    internal suspend fun <T> withPhotos(operation: suspend (Map<String, ProductPhoto>) -> T): T = mutex.withLock {
+        readOnce()
+        withContext(io) { operation(_photos.value) }
+    }
+
+    /** Publish only the photo paths of a successful replacement. Each path has a new token for the image cache. */
+    internal suspend fun replaceAll(names: Map<String, String>, install: (Map<String, ProductPhoto>) -> Unit) =
+        withPhotos { current ->
+            val next = names.mapValues { ProductPhoto(File(directory, it.value).path) }
+            install(current)
+            _photos.value = next
+        }
 
     /**
      * Writes a new photo of the product, and deletes the photo that it had. [encode] writes the JPEG. A write that
@@ -167,13 +183,14 @@ class PhotoStore(
     /** The file of a prepared photo, only when it is in the folder of the prepared photos. */
     private fun PreparedPhoto.file(folder: File): File? = File(path).takeIf { it.parentFile?.canonicalPath == folder.canonicalPath }
 
-    private suspend fun readOnce() {
-        if (read) return
-        val found = withContext(io) {
-            val files = directory.listFiles()?.map { PhotoFile(it.name, it.lastModified()) }.orEmpty()
-            PhotoFiles.current(files).mapValues { ProductPhoto(File(directory, it.value).path) }
-        }
-        _photos.value = found
+    private suspend fun readOnce() = withContext(io) {
+        // A failed restore can need another attempt to put the old folder back, also after the first read.
+        prepareFiles()
+        if (read) return@withContext
+        val entries = directory.listFiles()
+        if (entries == null && !Files.notExists(directory.toPath())) throw IOException("Cannot read the photo folder")
+        val files = entries?.map { PhotoFile(it.name, it.lastModified()) }.orEmpty()
+        _photos.value = PhotoFiles.current(files).mapValues { ProductPhoto(File(directory, it.value).path) }
         read = true
     }
 }

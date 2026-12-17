@@ -244,6 +244,47 @@ class ReminderDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun restoreClearsAnObsoleteNotificationAndKeepsTheSchedule() {
+        allowNotifications()
+        val empty = TestBackupFiles.newDocument(app)
+        try {
+            runBlocking {
+                changeLog.replace(emptyList())
+                app.backup.save(empty, null)
+            }
+            start(SampleInventory.changes(today()))
+            runBlocking {
+                app.reminders.setTime(625)
+                app.reminders.setEnabled(true)
+                app.reminders.sendTest()
+            }
+            rule.waitUntil(TIMEOUT_MILLIS) { reminder() != null }
+            val before = settings()
+            assertTrue(before.enabled)
+            TestBackupFiles.open.uri = empty
+            rule.onNodeWithTag("tab_settings").performClick()
+            waitFor(hasTestTag("settings_backup"))
+            rule.onNodeWithTag("settings_backup").performScrollTo().performClick()
+            waitFor(hasTestTag("backup_choose"))
+            rule.onNodeWithTag("backup_choose").performScrollTo().performClick()
+            waitFor(hasTestTag("backup_preview"))
+            rule.onNodeWithTag("backup_restore").performScrollTo().performClick()
+            val warning = hasText(app.getString(R.string.backup_clear_body))
+            waitFor(warning)
+            rule.onNode(warning).assertIsDisplayed()
+            rule.onNodeWithTag("backup_confirm").performClick()
+            waitFor(hasText(app.getString(R.string.backup_restored)))
+            rule.waitUntil(TIMEOUT_MILLIS) { reminder() == null }
+            assertTrue(inventory().products.isEmpty())
+            assertEquals(before, settings())
+            assertTrue(granted())
+        } finally {
+            TestBackupFiles.open.uri = null
+            app.contentResolver.delete(empty, null, null)
+        }
+    }
+
+    @Test
     fun settingsChangeAndStayAfterARestartOfTheApp() {
         allowNotifications()
         start(SampleInventory.changes(today()))

@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.graphics.createBitmap
 import androidx.test.runner.AndroidJUnitRunner
+import com.cvke.fridge.backup.BackupPicker
 import com.cvke.fridge.lookup.HttpResponse
 import com.cvke.fridge.lookup.HttpTransport
 import com.cvke.fridge.scan.ScanRead
@@ -37,6 +38,8 @@ class DeviceTestApplication : FridgeApplication() {
     override fun photoPicker(): ActivityResultContract<Unit, Uri?> = TestPhotoPicker
 
     override fun photoCamera(): ActivityResultContract<Uri, Boolean> = TestPhotoCamera
+
+    override fun backupPicker() = BackupPicker(TestBackupFiles.create, TestBackupFiles.open)
 
     override fun scanReadsWithoutCamera(): Flow<ScanRead> = TestScanReads.reads
 }
