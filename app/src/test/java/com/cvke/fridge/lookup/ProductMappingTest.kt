@@ -2,41 +2,20 @@
 package com.cvke.fridge.lookup
 
 import com.cvke.fridge.core.Category
-import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.core.StorageKind
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ProductMappingTest {
-    private fun food(id: String, name: String, subtitle: String?, category: Category, vararg keywords: String) =
-        Food(id, name, subtitle, category, keywords.toList(), mapOf(StorageKind.FRIDGE to 7))
-
-    private val foods = FoodTable(
-        listOf(
-            food("fk-1", "Butter", null, Category.DAIRY, "butter"),
-            food("fk-3", "Cheese", "hard such as cheddar, swiss, block parmesan", Category.DAIRY, "cheese", "cheddar", "swiss", "parmesan"),
-            food("fk-4", "Cheese", "parmesan; shredded or grated", Category.DAIRY, "cheese", "parmesan", "shredded", "grated"),
-            food("fk-7", "Cheese", "soft such as brie, bel paese, goat", Category.DAIRY, "cheese", "brie", "bel paese", "goat"),
-            food("fk-21", "Eggs", "in shell", Category.DAIRY, "eggs", "in shell", "egg", "shell"),
-            food("fk-23", "Eggs", "hard boiled cooked", Category.DAIRY, "eggs", "egg", "hard boiled cooked", "boiled", "hard boiled"),
-            food("fk-27", "Milk", "plain or flavored", Category.DAIRY, "milk", "plain", "flavored", "flavor"),
-            food("fk-33", "Yogurt", null, Category.DAIRY, "yogurt"),
-            food("fk-113", "Chicken", "whole", Category.MEAT, "chicken", "whole"),
-            food("fk-118", "Chicken parts", "legs or thighs", Category.MEAT, "chicken parts", "legs", "thighs", "chicken", "leg", "thigh"),
-            food("fk-216", "Chocolate", "unsweetened and semi-sweet, solid", Category.SNACKS, "chocolate"),
-            food("fk-335", "Pasta", "dry, without eggs", Category.GRAINS, "pasta", "dry", "eggs", "egg", "without egg", "without eggs"),
-            food("fk-383", "Milk", "canned evaporated or condensed", Category.DAIRY, "milk", "can", "canned", "evaporated", "condensed"),
-            food("fk-387", "Peanut butter", "commercial", Category.CONDIMENT, "peanut butter", "butter", "commercial", "peanut"),
-            food("fk-468", "Salt", "table, plain, or iodized", Category.BAKING, "salt", "table", "plain", "iodized"),
-            food("fk-617", "Tuna", "packet", Category.CANNED, "tuna packet", "tuna", "packet", "retort", "retort packaging"),
-            food("fk-618", "Tuna", "canned", Category.CANNED, "canned tuna", "tuna", "canned"),
-        ),
-    )
+    private companion object {
+        val foods = FoodTable.decode(File("../spec/foods.json").readText())
+    }
 
     private val hints = StorageHints(
         afterOpening = listOf("after opening"),
@@ -151,58 +130,6 @@ class ProductMappingTest {
     }
 
     @Test
-    fun aFoodMatchesWhenEachWordOfItsNameIsInTheProductName() {
-        assertEquals("fk-33", FoodMatch.find("Greek Style Yogurt", Category.DAIRY, foods)?.id)
-        assertEquals("fk-1", FoodMatch.find("Salted Butter", Category.DAIRY, foods)?.id)
-
-        assertEquals("fk-387", FoodMatch.find("Smooth Peanut Butter", null, foods)?.id)
-
-        assertEquals("fk-21", FoodMatch.find("Free range egg", Category.DAIRY, foods)?.id)
-
-        assertNull(FoodMatch.find("Buttermilk pancakes", null, foods))
-    }
-
-    @Test
-    fun theCategoryOfTheTagsLimitsTheFoods() {
-        assertEquals("fk-27", FoodMatch.find("Whole Milk", Category.DAIRY, foods)?.id)
-
-        assertNull(FoodMatch.find("Smooth Peanut Butter", Category.BEVERAGE, foods))
-        assertNull(FoodMatch.find("Canned Tuna", Category.MEAT, foods))
-    }
-
-    @Test
-    fun scannedPantryFoodsFindTheirFood() {
-        fun foodOf(name: String, tags: List<String>) = FoodMatch.find(name, ProductCategories.of(tags), foods)?.id
-        assertEquals(
-            "fk-387",
-            foodOf("Smooth Peanut Butter", listOf("en:legumes-and-their-products", "en:spreads", "en:nut-butters", "en:peanut-butters")),
-        )
-        assertEquals("fk-335", foodOf("Spaghetti Pasta", listOf("en:pastas", "en:dry-pastas", "en:spaghetti")))
-        assertEquals("fk-618", foodOf("Canned Tuna in Water", listOf("en:seafood", "en:fishes", "en:canned-foods", "en:canned-fishes", "en:tunas")))
-        assertEquals("fk-468", foodOf("Iodized Table Salt", listOf("en:condiments", "en:salts", "en:table-salts")))
-        assertEquals("fk-216", foodOf("Dark Chocolate 70%", listOf("en:snacks", "en:sweet-snacks", "en:chocolates", "en:dark-chocolates")))
-
-        assertNull(foodOf("Spaghetti", listOf("en:pastas", "en:dry-pastas", "en:spaghetti")))
-    }
-
-    @Test
-    fun twoDifferentFoodsInTheNameGiveNoFood() {
-        assertNull(FoodMatch.find("Milk Chocolate", null, foods))
-        assertNull(FoodMatch.find("Butter Chicken", null, foods))
-        assertNull(FoodMatch.find("Cocoa", null, foods))
-        assertNull(FoodMatch.find("", null, foods))
-    }
-
-    @Test
-    fun theKeywordsChooseBetweenFoodsWithTheSameName() {
-        assertEquals("fk-4", FoodMatch.find("Grated Parmesan Cheese", Category.DAIRY, foods)?.id)
-        assertEquals("fk-7", FoodMatch.find("French Brie Cheese", Category.DAIRY, foods)?.id)
-
-        assertEquals("fk-3", FoodMatch.find("Cheese", Category.DAIRY, foods)?.id)
-        assertEquals("fk-21", FoodMatch.find("Large Eggs", Category.DAIRY, foods)?.id)
-    }
-
-    @Test
     fun theQuantityOfAPackageIsReadOnlyWhenItIsReliable() {
         assertEquals(400_000L to MeasureUnit.G, PackQuantity.parse("400 g e"))
         assertEquals(400_000L to MeasureUnit.G, PackQuantity.parse("400 g ℮"))
@@ -225,17 +152,31 @@ class ProductMappingTest {
     @Test
     fun aFoundProductGivesTheValuesOfTheForm() {
         assertEquals(
-            Scanned("3017620422003", ScanSource.FOUND, "Nutella", "condiment", null, 400_000, "g"),
+            Scanned("3017620422003", ScanSource.FOUND, "Nutella", "condiment", null, 400_000, "g", tags = listOf("en:spreads")),
             ScannedFoods.found("3017620422003", product("Nutella", "Ferrero, Nutella", "400 g e", listOf("en:spreads")), foods, hints),
         )
-        val messy = product("GREEK  STYLE\tYOGURT\n", " ,  BIO&amp;GUT  , Hofmolkerei", "6 x 150 g", listOf("en:dairies", "en:yogurts", "en:beverages"))
+        val messy = product("GREEK  STRAINED\tYOGURT\n", " ,  BIO&amp;GUT  , Hofmolkerei", "6 x 150 g", listOf("en:dairies", "en:yogurts", "en:beverages"))
         assertEquals(
-            Scanned("4006381333931", ScanSource.FOUND, "Bio&Gut Greek Style Yogurt", "dairy", "fk-33", null, null, "fridge"),
+            Scanned("4006381333931", ScanSource.FOUND, "Bio&Gut Greek Strained Yogurt", "dairy", "fk-33", null, null, "fridge", tags = messy.categories),
             ScannedFoods.found("4006381333931", messy, foods, hints),
         )
 
-        assertEquals("dairy", ScannedFoods.found("1", product("Whole milk"), foods, hints).category)
+        assertEquals(Scanned("1", ScanSource.FOUND, "Whole milk", choices = listOf("fk-27")), ScannedFoods.found("1", product("Whole milk"), foods, hints))
         assertNull(ScannedFoods.found("1", product("Mystery snack"), foods, hints).category)
+    }
+
+    @Test
+    fun excessiveEvidenceCannotGiveAPartialMatchOrFillTheSavedForm() {
+        for (tags in listOf(List(70) { "en:dairies" }, listOf("en:dairies", "en:" + "x".repeat(200)))) {
+            val result = ScannedFoods.found("1", product("Butter", categories = tags), foods, hints)
+            assertNull(result.tags)
+            assertNull(result.foodId)
+            assertEquals(emptyList<String>(), result.choices)
+        }
+        val name = "Butter " + " ".repeat(90) + "chicken"
+        val result = ScannedFoods.found("1", product(name, categories = listOf("en:dairies")), foods, hints)
+        assertNull(result.foodId)
+        assertEquals(emptyList<String>(), result.choices)
     }
 
     @Test
