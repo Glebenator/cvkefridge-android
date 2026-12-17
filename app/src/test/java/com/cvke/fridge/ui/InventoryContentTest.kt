@@ -59,22 +59,24 @@ class InventoryContentTest {
     )
 
     @Test
-    fun attentionHasTheExpiredAndTheExpiringBatchesInTheUseFirstOrder() {
-        assertEquals(listOf("b3", "b1"), sample.attention.map { it.id })
-        assertEquals(listOf(Freshness.EXPIRED, Freshness.EXPIRING), sample.attention.map { it.freshness })
-        assertEquals(listOf(-1, 1), sample.attention.map { it.daysLeft })
+    fun attentionHasTheExpiredBatchesAndTheBatchesOfTheNextDaysInTheUseFirstOrder() {
+        assertEquals(listOf("b3", "b1", "b5"), sample.attention.map { it.id })
+        assertEquals(listOf(Freshness.EXPIRED, Freshness.EXPIRING, Freshness.FRESH), sample.attention.map { it.freshness })
+        assertEquals(listOf(-1, 1, 3), sample.attention.map { it.daysLeft })
         assertEquals(1, sample.expiredCount)
         assertEquals(1, sample.expiringCount)
     }
 
     @Test
-    fun attentionStopsAtFiveBatchesAndTheCountsAreForAllBatches() {
+    fun attentionStopsAfterTheLastDayOfTheStripAndHasAllBatchesBeforeIt() {
         val many = content(
             product("milk", "Milk"),
             *(1..7).map { batch("b$it", "milk", "fridge", "2026-11-01", if (it <= 3) "2026-11-0$it" else "2026-11-11") }.toTypedArray(),
+            batch("b8", "milk", "fridge", "2026-11-01", "2026-11-17"),
+            batch("b9", "milk", "fridge", "2026-11-01", "2026-11-18"),
         )
-        assertEquals(InventoryContent.ATTENTION_COUNT, many.attention.size)
-        assertEquals(listOf("b1", "b2", "b3", "b4", "b5"), many.attention.map { it.id })
+        assertEquals(listOf("b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"), many.attention.map { it.id })
+        assertEquals(InventoryContent.WEEK_LAST_DAY, many.attention.last().daysLeft)
         assertEquals(3, many.expiredCount)
         assertEquals(4, many.expiringCount)
     }

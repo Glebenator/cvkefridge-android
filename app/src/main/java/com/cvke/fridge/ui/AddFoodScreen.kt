@@ -157,7 +157,7 @@ fun AddFoodScreen(
     val areas = ready.inventory.storageAreas
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
-    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    val separator = remember(locale) { DecimalFormatSymbols.getInstance(locale).decimalSeparator }
     val token = rememberSaveable { UUID.randomUUID().toString() }
     var form by rememberSaveable(stateSaver = AddFoodFormSaver) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)

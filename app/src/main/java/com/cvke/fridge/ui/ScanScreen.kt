@@ -14,7 +14,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +66,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -229,7 +229,13 @@ fun ScanScreen(
             padding = padding,
             cameraArea = { wide ->
                 if (access == CameraAccess.GRANTED) {
-                    CameraView(camera, idle, BARCODE_TEXTS, windowHeightRatio = 0.55f)
+                    CameraView(
+                        camera = camera,
+                        reading = idle,
+                        texts = BARCODE_TEXTS,
+                        windowHeightRatio = 0.55f,
+                        showHint = idle && snackbar.currentSnackbarData == null,
+                    )
                 } else {
                     AccessMessage(access, requestCamera, BARCODE_TEXTS)
                 }
@@ -378,7 +384,13 @@ internal fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
  * @param windowHeightRatio The height of the scan window for its width: a barcode is higher than a line of text.
  */
 @Composable
-internal fun CameraView(camera: ScanCamera<*>, reading: Boolean, texts: CameraTexts, windowHeightRatio: Float) {
+internal fun CameraView(
+    camera: ScanCamera<*>,
+    reading: Boolean,
+    texts: CameraTexts,
+    windowHeightRatio: Float,
+    showHint: Boolean = reading,
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(camera, owner) { camera.run(context.applicationContext, owner) }
@@ -415,8 +427,8 @@ internal fun CameraView(camera: ScanCamera<*>, reading: Boolean, texts: CameraTe
             )
         }
         ScanWindow(windowHeightRatio)
-        // While the reader does not read (a lookup, or a date to confirm), the hint has nothing to say.
-        if (reading) Surface(
+        // While the reader does not read or a snackbar is showing at the bottom, hide the hint so they do not overlap.
+        if (showHint) Surface(
             Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 480.dp),
             shape = MaterialTheme.shapes.large,
             color = scheme.inverseSurface,
@@ -459,24 +471,32 @@ private fun DisplayRotation(onRotation: (Int) -> Unit) {
 @Composable
 private fun ScanWindow(heightRatio: Float) {
     val scheme = MaterialTheme.colorScheme
-    Canvas(Modifier.fillMaxSize()) {
-        val width = minOf(size.width * 0.8f, 340.dp.toPx())
-        val height = minOf(width * heightRatio, size.height * 0.5f)
-        val window = RoundRect(
-            left = (size.width - width) / 2,
-            top = (size.height - height) / 2,
-            right = (size.width + width) / 2,
-            bottom = (size.height + height) / 2,
-            cornerRadius = CornerRadius(16.dp.toPx()),
-        )
-        val outside = Path().apply {
-            fillType = PathFillType.EvenOdd
-            addRect(Rect(Offset.Zero, Size(size.width, size.height)))
-            addRoundRect(window)
-        }
-        drawPath(outside, scheme.scrim.copy(alpha = 0.45f))
-        drawPath(Path().apply { addRoundRect(window) }, scheme.primaryContainer, style = Stroke(3.dp.toPx()))
-    }
+    val outsideColor = scheme.scrim.copy(alpha = 0.45f)
+    val frameColor = scheme.primaryContainer
+    Spacer(
+        Modifier.fillMaxSize().drawWithCache {
+            val width = minOf(size.width * 0.8f, 340.dp.toPx())
+            val height = minOf(width * heightRatio, size.height * 0.5f)
+            val window = RoundRect(
+                left = (size.width - width) / 2,
+                top = (size.height - height) / 2,
+                right = (size.width + width) / 2,
+                bottom = (size.height + height) / 2,
+                cornerRadius = CornerRadius(16.dp.toPx()),
+            )
+            val outside = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(Rect(Offset.Zero, Size(size.width, size.height)))
+                addRoundRect(window)
+            }
+            val frame = Path().apply { addRoundRect(window) }
+            val stroke = Stroke(3.dp.toPx())
+            onDrawBehind {
+                drawPath(outside, outsideColor)
+                drawPath(frame, frameColor, style = stroke)
+            }
+        },
+    )
 }
 
 /** The explanation of the camera permission, or the reason why the camera is off, with the action that helps. */

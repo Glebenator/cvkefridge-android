@@ -33,6 +33,7 @@ import com.cvke.fridge.reminder.TestReminderResult
 import com.cvke.fridge.scan.ScanRead
 import com.cvke.fridge.ui.theme.Motion
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
 /**
@@ -62,20 +63,9 @@ fun FridgeApp(
     takePhoto: ActivityResultContract<Uri, Boolean>,
     scanReads: Flow<ScanRead> = emptyFlow(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
-    val notice by viewModel.notice.collectAsStateWithLifecycle()
-    val lookup by viewModel.lookup.collectAsStateWithLifecycle()
-    val reminders by viewModel.reminderSettings.collectAsStateWithLifecycle()
     val showRequest by viewModel.showRequest.collectAsStateWithLifecycle()
-    val photos by viewModel.photos.collectAsStateWithLifecycle()
-    val photoImports by viewModel.photoImports.collectAsStateWithLifecycle()
-    val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
-    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
-    val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
-    val scannedDates by viewModel.scannedDates.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    NoticeSnackbar(notice, snackbar, onAction = viewModel::noticeAction, onShown = viewModel::noticeShown)
+    NoticeSnackbar(viewModel.notice, snackbar, onAction = viewModel::noticeAction, onShown = viewModel::noticeShown)
 
     val backStack = rememberNavBackStack(Screen.Tabs)
     fun open(screen: Screen) {
@@ -104,6 +94,9 @@ fun FridgeApp(
         predictivePopTransitionSpec = { back },
         entryProvider = entryProvider<NavKey> {
             entry<Screen.Tabs> {
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val photos by viewModel.photos.collectAsStateWithLifecycle()
+                val reminders by viewModel.reminderSettings.collectAsStateWithLifecycle()
                 TabsScreen(
                     state = state,
                     photos = photos,
@@ -122,6 +115,7 @@ fun FridgeApp(
                     showRequest = showRequest,
                     onShowRequestDone = viewModel::showRequestDone,
                     settings = { insets ->
+                        val appearance by viewModel.appearance.collectAsStateWithLifecycle()
                         SettingsScreen(
                             settings = reminders,
                             appearance = appearance,
@@ -137,6 +131,12 @@ fun FridgeApp(
                 )
             }
             entry<Screen.AddFood> { screen ->
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
+                val photos by viewModel.photos.collectAsStateWithLifecycle()
+                val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
+                val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
+                val scannedDates by viewModel.scannedDates.collectAsStateWithLifecycle()
                 AddFoodScreen(
                     screen = screen,
                     state = state,
@@ -173,6 +173,7 @@ fun FridgeApp(
                 )
             }
             entry<Screen.Scan> { screen ->
+                val lookup by viewModel.lookup.collectAsStateWithLifecycle()
                 ScanScreen(
                     lookup = lookup,
                     snackbar = snackbar,
@@ -196,6 +197,9 @@ fun FridgeApp(
                 )
             }
             entry<Screen.Food> { screen ->
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val photos by viewModel.photos.collectAsStateWithLifecycle()
+                val photoImports by viewModel.photoImports.collectAsStateWithLifecycle()
                 FoodDetailScreen(
                     screen = screen,
                     state = state,
@@ -216,6 +220,8 @@ fun FridgeApp(
                 )
             }
             entry<Screen.EditProduct> { screen ->
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
                 EditProductScreen(
                     screen = screen,
                     state = state,
@@ -228,6 +234,9 @@ fun FridgeApp(
                 )
             }
             entry<Screen.EditBatch> { screen ->
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
+                val scannedDates by viewModel.scannedDates.collectAsStateWithLifecycle()
                 EditBatchScreen(
                     screen = screen,
                     state = state,
@@ -244,6 +253,8 @@ fun FridgeApp(
                 )
             }
             entry<Screen.StorageAreas> { screen ->
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val formWrite by viewModel.formWrite.collectAsStateWithLifecycle()
                 StorageAreasScreen(
                     state = state,
                     formWrite = formWrite,
@@ -278,7 +289,13 @@ private fun screenChange(towardsEnd: Boolean): ContentTransform {
  * on the screen.
  */
 @Composable
-private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onAction: (Notice) -> Unit, onShown: (Long) -> Unit) {
+private fun NoticeSnackbar(
+    notices: StateFlow<Notice?>,
+    snackbar: SnackbarHostState,
+    onAction: (Notice) -> Unit,
+    onShown: (Long) -> Unit,
+) {
+    val notice = notices.collectAsStateWithLifecycle().value
     val text = notice?.let { noticeText(it.message) }
     val label = when {
         notice?.undo != null || notice?.restorePhoto != null -> stringResource(R.string.action_undo)

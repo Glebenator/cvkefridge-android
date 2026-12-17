@@ -95,4 +95,10 @@ class FoodSuggestionsTest {
         val c = Food("c", "Beetroot", null, Category.PRODUCE, emptyList(), emptyMap())
         assertEquals(listOf("b", "a", "c"), ids("be", foods = FoodTable(listOf(a, b, c))))
     }
+
+    @Test
+    fun supplementaryUnicodeWordsMatchInProducts() {
+        val product = Product("p-uni", "Brand \uD801\uDC37\uD801\uDC2F", Category.OTHER, null, barcode = null, foodId = null)
+        assertEquals(listOf("p-uni"), ids("\uD801\uDC37\uD801\uDC2F", products = listOf(product), foods = FoodTable(emptyList())))
+    }
 }

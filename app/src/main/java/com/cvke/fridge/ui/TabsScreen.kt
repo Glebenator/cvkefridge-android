@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -38,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -47,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.core.StorageArea
@@ -160,6 +164,7 @@ fun TabsScreen(
                         onAddFood = ::addFood,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
+                        onPerform = onPerform,
                         onTryAgain = onTryAgain,
                         reminders = reminders,
                         onTurnOnReminders = onTurnOnReminders,
@@ -216,7 +221,7 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
             onClick = { onSelect(entry) },
             icon = { Icon(painterResource(if (selected) entry.selectedIcon else entry.icon), contentDescription = null) },
             modifier = Modifier.testTag(entry.tag),
-            label = { Text(stringResource(entry.label)) },
+            label = { Text(stringResource(entry.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         )
     }
     val add = stringResource(R.string.action_add)
@@ -224,14 +229,35 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
         NavigationBar {
             Item(Tab.HOME)
             Item(Tab.MY_FRIDGE)
-            // The place of the add button. Its name is in the place of the name of a tab.
-            Box(Modifier.weight(1f).align(Alignment.Bottom), contentAlignment = Alignment.BottomCenter) {
-                Text(
-                    add,
-                    Modifier.padding(bottom = 16.dp).clearAndSetSemantics {},
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // The place of the add button. Tapping the label area also triggers Add, while semantics stay exclusively
+            // on the FAB so TalkBack does not announce a duplicate unlabelled button.
+            Box(
+                Modifier
+                    .weight(1f)
+                    .align(Alignment.Bottom)
+                    .clickable(
+                        enabled = addReady,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onAdd,
+                    )
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = addReady,
+                    enter = fadeIn(tween(Motion.ENTER_MILLIS)),
+                    exit = fadeOut(tween(Motion.EXIT_MILLIS)),
+                ) {
+                    Text(
+                        add,
+                        Modifier.padding(bottom = 16.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Item(Tab.HISTORY)
             Item(Tab.SETTINGS)

@@ -24,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -163,12 +164,12 @@ fun rememberPhotoSources(
 
 /** "Take a photo" and "Choose a photo", for a product with no photo. With no camera, only "Choose a photo". */
 @Composable
-fun PhotoButtons(sources: PhotoSources, modifier: Modifier = Modifier) {
+fun PhotoButtons(sources: PhotoSources, modifier: Modifier = Modifier, muted: Boolean = false) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (sources.canTake) {
-            PhotoButton(R.drawable.ic_camera, R.string.photo_take, "photo_take", sources.take)
+            PhotoButton(R.drawable.ic_camera, R.string.photo_take, "photo_take", sources.take, muted = muted)
         }
-        PhotoButton(R.drawable.ic_image_plus, R.string.photo_choose, "photo_choose", sources.choose)
+        PhotoButton(R.drawable.ic_image_plus, R.string.photo_choose, "photo_choose", sources.choose, muted = muted)
     }
 }
 
@@ -177,9 +178,9 @@ fun PhotoButtons(sources: PhotoSources, modifier: Modifier = Modifier) {
 fun ChangePhotoButton(sources: PhotoSources) {
     var open by remember { mutableStateOf(false) }
     Box {
-        PhotoButton(R.drawable.ic_image_edit, R.string.photo_change, "photo_change") {
+        PhotoButton(R.drawable.ic_image_edit, R.string.photo_change, "photo_change", onClick = {
             if (sources.canTake) open = true else sources.choose()
-        }
+        })
         DropdownMenu(open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.photo_take)) },
@@ -205,8 +206,13 @@ fun ChangePhotoButton(sources: PhotoSources) {
 
 /** A text button of a photo, with its icon. */
 @Composable
-fun PhotoButton(@DrawableRes icon: Int, @StringRes label: Int, tag: String, onClick: () -> Unit) {
-    TextButton(onClick, Modifier.testTag(tag), contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+fun PhotoButton(@DrawableRes icon: Int, @StringRes label: Int, tag: String, onClick: () -> Unit, muted: Boolean = false) {
+    val colors = if (muted) {
+        ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        ButtonDefaults.textButtonColors()
+    }
+    TextButton(onClick, Modifier.testTag(tag), colors = colors, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
         Icon(painterResource(icon), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(stringResource(label))

@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -113,6 +113,7 @@ fun MyFridgeScreen(
     val startInset = insets.calculateStartPadding(direction)
     val endInset = insets.calculateEndPadding(direction)
     val side = PaddingValues(start = startInset + 16.dp, end = endInset + 16.dp)
+    val edges = PaddingValues(start = startInset, end = endInset)
     var sortKey by rememberSaveable { mutableStateOf(SortKey.EXPIRY) }
     var ascending by rememberSaveable { mutableStateOf(SortKey.EXPIRY.ascendingFirst) }
 
@@ -170,25 +171,25 @@ fun MyFridgeScreen(
             LazyColumn(
                 Modifier.widthIn(max = Size.contentMax).fillMaxSize().testTag("my_fridge_screen"),
                 state = list,
-                // The space at the bottom keeps the last card clear of the add button.
+                // The space at the bottom keeps the last row clear of the add button.
                 contentPadding = PaddingValues(top = 12.dp, bottom = Size.addButtonsClearance),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "header") {
+                item(key = "header", contentType = "header") {
                     Column {
                         if (content?.sample == true) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
                         SearchField(filter.query, onChange = { onFilterChange(filter.copy(query = it)) }, Modifier.padding(side))
-                        if (view != null) FilterRow(view, filter, onFilterChange, Modifier.padding(side).padding(top = 4.dp))
+                        if (view != null) FilterRow(view, filter, onFilterChange, Modifier.padding(side).padding(top = 4.dp, bottom = 4.dp))
+                        if (rows.isNotEmpty()) EditorialDivider(Modifier.padding(side))
                     }
                 }
                 when {
-                    state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(onTryAgain, Modifier.padding(side)) }
-                    view == null -> item(key = "loading") { ListMessage(stringResource(R.string.loading), "loading") }
+                    state is FridgeUiState.LoadFailed -> item(key = "failed", contentType = "failed") { LoadFailed(onTryAgain, Modifier.padding(side)) }
+                    view == null -> item(key = "loading", contentType = "loading") { LoadingState(Modifier.padding(side)) }
                     // All storage areas have no food, or the storage area of the tab has no food.
-                    view.areaFoodCount == 0 -> item(key = "none") {
+                    view.areaFoodCount == 0 -> item(key = "none", contentType = "none") {
                         EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
                     }
-                    rows.isEmpty() -> item(key = "no_match") {
+                    rows.isEmpty() -> item(key = "no_match", contentType = "no_match") {
                         ListMessage(stringResource(R.string.list_no_match), "list_no_match") {
                             // The search field has its own button to clear the text.
                             if (view.category != null || filter.freshness.isNotEmpty()) {
@@ -199,14 +200,17 @@ fun MyFridgeScreen(
                             }
                         }
                     }
-                    else -> items(rows, key = { it.key }) { row ->
-                        FoodCard(
-                            row,
-                            photos[row.productId],
-                            onOpen = { onOpenFood(row.productId) },
-                            onAction = { act(row, it) },
-                            Modifier.padding(side),
-                        )
+                    else -> itemsIndexed(rows, key = { _, row -> row.key }, contentType = { _, _ -> "food" }) { index, row ->
+                        Column(Modifier.padding(edges)) {
+                            if (index > 0) EditorialDivider(Modifier.padding(start = 72.dp, end = 16.dp))
+                            FoodCard(
+                                row,
+                                photos[row.productId],
+                                onOpen = { onOpenFood(row.productId) },
+                                onAction = { act(row, it) },
+                                showArea = view.areaId == null,
+                            )
+                        }
                     }
                 }
             }

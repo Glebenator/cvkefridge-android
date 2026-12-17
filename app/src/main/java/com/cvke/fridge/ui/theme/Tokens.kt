@@ -106,6 +106,8 @@ data class StatusColors(
     val warningContainer: Color,
     /** Text and icons on [warningContainer]. */
     val onWarningContainer: Color,
+    /** Expired: subtle tinted surface that keeps strong separation from errorContainer buttons. */
+    val expiredSurface: Color,
 )
 
 internal val LightStatus = StatusColors(
@@ -113,6 +115,7 @@ internal val LightStatus = StatusColors(
     warning = Color(0xFF835500),
     warningContainer = Color(0xFFFFDDB5),
     onWarningContainer = Color(0xFF2A1800),
+    expiredSurface = Color(0xFFFDECEB),
 )
 
 internal val DarkStatus = StatusColors(
@@ -120,6 +123,7 @@ internal val DarkStatus = StatusColors(
     warning = Color(0xFFFFB955),
     warningContainer = Color(0xFF633F00),
     onWarningContainer = Color(0xFFFFDDB5),
+    expiredSurface = Color(0xFF2E1214),
 )
 
 /** Fixed sizes. */

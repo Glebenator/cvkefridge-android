@@ -29,9 +29,63 @@ object FoodSuggestions {
     /** The shortest text that can agree with a word that has one wrong letter. */
     private const val MIN_TYPO_LENGTH = 4
 
-    private val notWord = Regex("[^\\p{L}\\p{N}]+")
+    private fun words(text: String): List<String> {
+        val low = text.lowercase()
+        val result = ArrayList<String>()
+        var start = -1
+        var i = 0
+        while (i < low.length) {
+            val codePoint = Character.codePointAt(low, i)
+            val step = Character.charCount(codePoint)
+            if (isWordCodePoint(codePoint)) {
+                if (start < 0) start = i
+            } else if (start >= 0) {
+                result.add(low.substring(start, i))
+                start = -1
+            }
+            i += step
+        }
+        if (start >= 0) result.add(low.substring(start))
+        return result
+    }
 
-    private fun words(text: String): List<String> = text.lowercase().split(notWord).filter { it.isNotEmpty() }
+    // Checks each word in lowercase text without building a list of substrings.
+    private inline fun anyWord(text: String, predicate: (start: Int, length: Int) -> Boolean): Boolean {
+        var start = -1
+        var i = 0
+        while (i < text.length) {
+            val codePoint = Character.codePointAt(text, i)
+            val step = Character.charCount(codePoint)
+            if (isWordCodePoint(codePoint)) {
+                if (start < 0) start = i
+            } else if (start >= 0) {
+                if (predicate(start, i - start)) return true
+                start = -1
+            }
+            i += step
+        }
+        return start >= 0 && predicate(start, text.length - start)
+    }
+
+    private fun isWordCodePoint(codePoint: Int): Boolean = when (Character.getType(codePoint).toByte()) {
+        Character.UPPERCASE_LETTER,
+        Character.LOWERCASE_LETTER,
+        Character.TITLECASE_LETTER,
+        Character.MODIFIER_LETTER,
+        Character.OTHER_LETTER,
+        Character.DECIMAL_DIGIT_NUMBER,
+        Character.LETTER_NUMBER,
+        Character.OTHER_NUMBER -> true
+        else -> false
+    }
+
+    private fun startsWithAt(source: String, offset: Int, length: Int, prefix: String): Boolean {
+        if (length < prefix.length) return false
+        for (i in prefix.indices) {
+            if (source[offset + i] != prefix[i]) return false
+        }
+        return true
+    }
 
     /**
      * How well a text agrees with a food or a product.
@@ -55,22 +109,54 @@ object FoodSuggestions {
      */
     private fun rank(text: String, name: String, aliases: List<String>, keywords: List<String>): Match? {
         val lowName = name.lowercase()
-        val nameWords = words(lowName)
         if (lowName == text) return Match(0)
         aliases.firstOrNull { it == text }?.let { return Match(0, it) }
         if (lowName.startsWith(text)) return Match(1)
         aliases.firstOrNull { it.startsWith(text) }?.let { return Match(2, it) }
-        if (nameWords.any { it.startsWith(text) }) return Match(3)
-        aliases.firstOrNull { alias -> words(alias).any { it.startsWith(text) } }?.let { return Match(4, it) }
+        if (anyWord(lowName) { start, len -> startsWithAt(lowName, start, len, text) }) return Match(3)
+        aliases.firstOrNull { alias -> anyWord(alias) { start, len -> startsWithAt(alias, start, len, text) } }?.let { return Match(4, it) }
         if (keywords.any { it.lowercase().startsWith(text) }) return Match(5)
         if (text.length < MIN_TYPO_LENGTH || ' ' in text) return null
-        if ((nameWords + keywords.flatMap(::words)).any { closeTo(text, it) }) return Match(6)
-        return aliases.firstOrNull { alias -> words(alias).any { closeTo(text, it) } }?.let { Match(6, it) }
+        if (anyWord(lowName) { start, len -> closeTo(text, lowName, start, len) }) return Match(6)
+        if (keywords.any { keyword -> val low = keyword.lowercase(); anyWord(low) { start, len -> closeTo(text, low, start, len) } }) {
+            return Match(6)
+        }
+        return aliases.firstOrNull { alias -> anyWord(alias) { start, len -> closeTo(text, alias, start, len) } }?.let { Match(6, it) }
     }
 
-    /** True when the [word], or its start, has one change from the [text]. */
-    private fun closeTo(text: String, word: String): Boolean =
-        changes(text, word) <= 1 || (word.length > text.length && changes(text, word.take(text.length)) <= 1)
+    /** True when the word at [wordStart] with [wordLength], or its start, has one change from the [text]. */
+    private fun closeTo(text: String, source: String, wordStart: Int, wordLength: Int): Boolean =
+        atMostOneChange(text, source, wordStart, wordLength) ||
+            (wordLength > text.length && atMostOneChange(text, source, wordStart, text.length))
+
+    // Finds whether two strings differ by at most one added, removed, changed, or swapped letter.
+    private fun atMostOneChange(a: String, b: String, bStart: Int, bLength: Int): Boolean {
+        val aLength = a.length
+        val diff = aLength - bLength
+        if (diff > 1 || diff < -1) return false
+        val limit = minOf(aLength, bLength)
+        var i = 0
+        while (i < limit && a[i] == b[bStart + i]) i++
+        if (i == limit) return true
+        return when (diff) {
+            0 -> {
+                if (regionEqual(a, i + 1, b, bStart + i + 1, aLength - i - 1)) return true
+                i + 1 < aLength &&
+                    a[i] == b[bStart + i + 1] &&
+                    a[i + 1] == b[bStart + i] &&
+                    regionEqual(a, i + 2, b, bStart + i + 2, aLength - i - 2)
+            }
+            1 -> regionEqual(a, i + 1, b, bStart + i, bLength - i)
+            else -> regionEqual(a, i, b, bStart + i + 1, aLength - i)
+        }
+    }
+
+    private fun regionEqual(a: String, aOffset: Int, b: String, bOffset: Int, length: Int): Boolean {
+        for (k in 0 until length) {
+            if (a[aOffset + k] != b[bOffset + k]) return false
+        }
+        return true
+    }
 
     /** The number of letters to add, remove, change, or swap with the next letter to make [b] from [a]. */
     internal fun changes(a: String, b: String): Int {

@@ -15,15 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -49,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -127,11 +127,11 @@ fun StorageAreasScreen(
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 Modifier.widthIn(max = Size.contentMax).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                items(rows, key = { it.first.id }) { (area, count) ->
-                    AreaCard(
+                itemsIndexed(rows, key = { _, pair -> pair.first.id }, contentType = { _, _ -> "area" }) { index, (area, count) ->
+                    if (index > 0) EditorialDivider(Modifier.padding(horizontal = 16.dp))
+                    AreaRow(
                         area = area,
                         foodCount = count,
                         onEdit = { form = StorageAreaForm.of(area) },
@@ -142,19 +142,22 @@ fun StorageAreasScreen(
                     )
                 }
                 if (rows.none { !it.first.fixed }) {
-                    item(key = "none") {
+                    item(key = "none", contentType = "none") {
                         Text(
                             stringResource(R.string.storage_areas_none),
-                            Modifier.padding(top = 8.dp).testTag("no_created_areas"),
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("no_created_areas"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
-                item(key = "add") {
-                    FilledTonalButton(onClick = { form = StorageAreaForm.of(null) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_area")) {
-                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                item(key = "add", contentType = "add") {
+                    FilledTonalButton(
+                        onClick = { form = StorageAreaForm.of(null) },
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().testTag("add_area"),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(stringResource(R.string.storage_area_add))
                     }
                 }
@@ -164,62 +167,66 @@ fun StorageAreasScreen(
 }
 
 /**
- * One storage area: its name, its storage kind, and its number of foods. A fixed storage area says so and has no
- * actions. The others open the edit dialog with a tap, and their menu has "Edit" and "Delete".
+ * One storage area: its name, its storage kind, and its number of foods, directly on `surface`. A fixed storage area
+ * says so and has no actions. The others open the edit dialog with a tap, and their menu has "Edit" and "Delete".
  */
 @Composable
-private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+private fun AreaRow(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     val separator = stringResource(R.string.meta_separator)
     val detail = listOfNotNull(
         stringResource(area.kind.label()),
         pluralStringResource(R.plurals.item_count, foodCount, foodCount),
         if (area.fixed) stringResource(R.string.storage_area_fixed) else null,
     ).joinToString(" $separator ")
-    Card(
-        modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-    ) {
-        // The list item is one item for screen readers. The tap and the tag of the card are on it.
-        ListItem(
-            modifier = (if (area.fixed) Modifier else Modifier.clickable(onClick = onEdit)).testTag("area_card_${area.id}"),
-            headlineContent = { Text(area.name) },
-            supportingContent = { Text(detail) },
-            trailingContent = if (area.fixed) null else {
-                { AreaMenu(area, onEdit, onDelete) }
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
-    }
+    ListItem(
+        modifier = modifier.then(if (area.fixed) Modifier else Modifier.clickable(onClick = onEdit)).testTag("area_card_${area.id}"),
+        headlineContent = { Text(area.name) },
+        supportingContent = { Text(detail) },
+        trailingContent = if (area.fixed) null else {
+            { AreaMenu(area, onEdit, onDelete) }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
 }
 
 @Composable
 private fun AreaMenu(area: StorageArea, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    // Create the menu and its scroll state on the first tap.
+    var mounted by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("area_menu_${area.id}")) {
+        IconButton(
+            onClick = {
+                mounted = true
+                open = true
+            },
+            Modifier.testTag("area_menu_${area.id}"),
+        ) {
             Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.food_more_actions, area.name))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_edit)) },
-                onClick = {
-                    open = false
-                    onEdit()
-                },
-                modifier = Modifier.testTag("menu_edit_area"),
-                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
-            )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_delete)) },
-                onClick = {
-                    open = false
-                    onDelete()
-                },
-                modifier = Modifier.testTag("menu_delete_area"),
-            )
+        if (mounted) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_edit)) },
+                    onClick = {
+                        open = false
+                        onEdit()
+                    },
+                    modifier = Modifier.testTag("menu_edit_area"),
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_delete), color = scheme.error) },
+                    onClick = {
+                        open = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag("menu_delete_area"),
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_trash), contentDescription = null, tint = scheme.error) },
+                )
+            }
         }
     }
 }
@@ -285,7 +292,9 @@ private fun StorageAreaDialog(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
+                                .clip(MaterialTheme.shapes.small)
                                 .selectable(selected = form.kind == kind, role = Role.RadioButton, onClick = { onChange(form.copy(kind = kind)) })
+                                .padding(horizontal = 4.dp)
                                 .testTag("kind_${kind.key}"),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,

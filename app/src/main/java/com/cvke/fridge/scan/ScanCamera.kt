@@ -18,6 +18,9 @@ import androidx.camera.lifecycle.awaitInstance
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import com.cvke.fridge.core.CalendarDate
+import com.cvke.fridge.inventory.DateCandidate
+import com.cvke.fridge.inventory.DateOrder
+import com.cvke.fridge.inventory.PrintedDates
 import com.cvke.fridge.lookup.Barcodes
 import com.cvke.fridge.lookup.ScannedCode
 import com.google.android.gms.tasks.Task
@@ -31,12 +34,14 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.util.Size as PixelSize
 import java.util.TimeZone
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +96,7 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
 
     private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
     private val paused = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
 
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
 
@@ -194,6 +200,8 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
 
     /** Stops the reader. Call it one time, when the scanner goes away. */
     fun close() {
+        closed.set(true)
+        paused.set(true)
         analysis.clearAnalyzer()
         reader.close()
         analysisThread.shutdown()
@@ -202,16 +210,24 @@ class ScanCamera<T>(private val reader: FrameReader<T>, resolution: PixelSize, p
     @androidx.annotation.OptIn(ExperimentalGetImage::class)
     private fun analyze(proxy: ImageProxy) {
         val image = proxy.image
-        if (paused.get() || image == null) {
+        if (closed.get() || paused.get() || image == null) {
             proxy.close()
             return
         }
-        reader.read(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
-            .addOnSuccessListener { result -> if (!paused.get()) onRead(result) }
-            // The next picture comes when this one is closed.
-            .addOnCompleteListener { proxy.close() }
+        val task = try {
+            reader.read(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
+        } catch (_: Exception) {
+            proxy.close()
+            return
+        }
+        task
+            .addOnSuccessListener { result -> if (!closed.get() && !paused.get()) onRead(result) }
+            // The next picture comes when this one is closed. Run directly on the completion thread.
+            .addOnCompleteListener(Runnable::run) { proxy.close() }
     }
 }
+
+private val framePostExecutor: Executor = Dispatchers.Default.asExecutor()
 
 /**
  * The barcode reader of the scanner. It reads the barcodes of retail packages (EAN-13, EAN-8, UPC-A, UPC-E) and the
@@ -225,24 +241,29 @@ class BarcodeFrameReader(private val today: () -> CalendarDate = ::deviceToday) 
     private val scanner = retailBarcodeReader()
 
     override fun read(image: InputImage): Task<List<ScannedCode>> =
-        scanner.process(image).continueWith { task -> task.result.mapNotNull { it.scannedCode(today()) } }
+        scanner.process(image).continueWith(framePostExecutor) { task -> task.result.mapNotNull { it.scannedCode(today()) } }
 
     override fun close() = scanner.close()
 }
 
 /**
- * The text recogniser of the date scanner, for the Latin alphabet. It gives the lines of text near the middle of the
- * picture, where the scan window is, from the top to the bottom. The lines near the edges are often other text of the
- * package.
+ * The date reader of the date scanner, for the Latin alphabet. It reads the lines of text near the middle of the
+ * picture, where the scan window is, and finds the printed date candidates off the main thread.
  */
-class TextFrameReader : FrameReader<List<String>> {
+class DateFrameReader(
+    private val order: () -> DateOrder,
+    private val today: () -> CalendarDate = ::deviceToday,
+) : FrameReader<List<DateCandidate>> {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
-    override fun read(image: InputImage): Task<List<String>> {
+    override fun read(image: InputImage): Task<List<DateCandidate>> {
         val turned = image.rotationDegrees % 180 != 0
         val width = if (turned) image.height else image.width
         val height = if (turned) image.width else image.height
-        return recognizer.process(image).continueWith { task -> linesNearTheMiddle(task.result, width, height) }
+        return recognizer.process(image).continueWith(framePostExecutor) { task ->
+            val lines = linesNearTheMiddle(task.result, width, height)
+            if (lines.isEmpty()) emptyList() else PrintedDates.read(lines, today(), order())
+        }
     }
 
     override fun close() = recognizer.close()

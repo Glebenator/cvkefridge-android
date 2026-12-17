@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -224,19 +223,21 @@ fun BrandSpinner(modifier: Modifier = Modifier, size: Dp = 20.dp) {
  * A fade to [color] over the last 40 dp of a row that scrolls sideways, at each edge where the row continues. Put it
  * before `horizontalScroll` in the modifier chain.
  */
-fun Modifier.fadingEdges(state: ScrollState, color: Color, width: Dp = 40.dp): Modifier = drawWithContent {
-    drawContent()
+fun Modifier.fadingEdges(state: ScrollState, color: Color, width: Dp = 40.dp): Modifier = drawWithCache {
     val fade = width.toPx()
     val clear = color.copy(alpha = 0f)
-    val rtl = layoutDirection == LayoutDirection.Rtl
-    fun edge(left: Boolean) {
-        val x = if (left) 0f else size.width - fade
-        drawRect(
-            Brush.horizontalGradient(if (left) listOf(color, clear) else listOf(clear, color), startX = x, endX = x + fade),
-            topLeft = Offset(x, 0f),
-            size = Size(fade, size.height),
-        )
+    val leftBrush = Brush.horizontalGradient(listOf(color, clear), startX = 0f, endX = fade)
+    val rightX = size.width - fade
+    val rightBrush = Brush.horizontalGradient(listOf(clear, color), startX = rightX, endX = size.width)
+    val edgeSize = Size(fade, size.height)
+    onDrawWithContent {
+        drawContent()
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        if (if (rtl) state.canScrollForward else state.canScrollBackward) {
+            drawRect(leftBrush, topLeft = Offset.Zero, size = edgeSize)
+        }
+        if (if (rtl) state.canScrollBackward else state.canScrollForward) {
+            drawRect(rightBrush, topLeft = Offset(rightX, 0f), size = edgeSize)
+        }
     }
-    if (state.canScrollForward) edge(left = rtl)
-    if (state.canScrollBackward) edge(left = !rtl)
 }

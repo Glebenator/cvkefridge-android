@@ -6,6 +6,7 @@ import com.cvke.fridge.core.ChangeCodec
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -22,42 +23,94 @@ class ChangeLogStore(file: File, private val io: CoroutineDispatcher = Dispatche
     private val file = AtomicFile(file)
     private val mutex = Mutex()
 
+    // SHA-256 of the last validated log bytes so append can skip decoding when the file has not changed.
+    private var lastValidHash: ByteArray? = null
+
     /**
      * All changes, in the order of the file. A log that does not exist is empty.
      *
      * @throws IOException when the file cannot be read.
      * @throws IllegalArgumentException when a line is not a change.
      */
-    suspend fun read(): List<Change> = mutex.withLock { withContext(io) { readLines() } }
+    suspend fun read(): List<Change> = mutex.withLock {
+        withContext(io) {
+            val bytes = readBytes()
+            val lines = decodeLines(bytes)
+            lastValidHash = sha256(bytes)
+            lines
+        }
+    }
 
     /** Adds the changes to the end of the log. */
     suspend fun append(changes: List<Change>) {
         if (changes.isEmpty()) return
-        mutex.withLock { withContext(io) { write(readLines() + changes) } }
+        mutex.withLock {
+            withContext(io) {
+                val existing = readBytes()
+                val existingHash = sha256(existing)
+                // Validate the existing log when it was not read before or changed on disk.
+                val validated = lastValidHash != null && existingHash.contentEquals(lastValidHash)
+                val added = encodeLines(changes)
+                val next = if (validated) {
+                    concatLines(existing, added)
+                } else {
+                    encodeLines(decodeLines(existing) + changes)
+                }
+                writeBytes(next)
+                lastValidHash = sha256(next)
+            }
+        }
     }
 
     /** Replaces the log with the changes. An empty list removes the log. */
     suspend fun replace(changes: List<Change>) = mutex.withLock {
-        withContext(io) { if (changes.isEmpty()) file.delete() else write(changes) }
-    }
-
-    private fun readLines(): List<Change> {
-        val text = try {
-            file.readFully().decodeToString()
-        } catch (_: FileNotFoundException) {
-            return emptyList()
+        withContext(io) {
+            if (changes.isEmpty()) {
+                file.delete()
+                lastValidHash = sha256(ByteArray(0))
+            } else {
+                val bytes = encodeLines(changes)
+                writeBytes(bytes)
+                lastValidHash = sha256(bytes)
+            }
         }
-        return text.lineSequence().filter { it.isNotBlank() }.map(ChangeCodec::decode).toList()
     }
 
-    private fun write(changes: List<Change>) {
+    private fun readBytes(): ByteArray = try {
+        file.readFully()
+    } catch (_: FileNotFoundException) {
+        ByteArray(0)
+    }
+
+    private fun decodeLines(bytes: ByteArray): List<Change> {
+        if (bytes.isEmpty()) return emptyList()
+        return bytes.decodeToString().lineSequence().filter { it.isNotBlank() }.map(ChangeCodec::decode).toList()
+    }
+
+    private fun writeBytes(bytes: ByteArray) {
         val stream = file.startWrite()
         try {
-            stream.write(changes.joinToString(separator = "") { ChangeCodec.encode(it) + "\n" }.encodeToByteArray())
+            stream.write(bytes)
             file.finishWrite(stream)
         } catch (failure: IOException) {
             file.failWrite(stream)
             throw failure
         }
     }
+
+    private fun concatLines(existing: ByteArray, added: ByteArray): ByteArray {
+        if (existing.isEmpty()) return added
+        val needsNewline = existing.last() != '\n'.code.toByte()
+        val combined = ByteArray(existing.size + (if (needsNewline) 1 else 0) + added.size)
+        existing.copyInto(combined)
+        var offset = existing.size
+        if (needsNewline) combined[offset++] = '\n'.code.toByte()
+        added.copyInto(combined, destinationOffset = offset)
+        return combined
+    }
+
+    private fun encodeLines(changes: List<Change>): ByteArray =
+        changes.joinToString(separator = "") { ChangeCodec.encode(it) + "\n" }.encodeToByteArray()
+
+    private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 }

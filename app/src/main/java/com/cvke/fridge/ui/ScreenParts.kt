@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -21,12 +23,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
+import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.SliceComposition
 
 // FridgeFriend has no parts for these two cases. It shows its own sample as real food, and it hides a failed load.
@@ -46,6 +53,44 @@ fun SampleNote(modifier: Modifier = Modifier) {
     )
 }
 
+/** Quiet editorial hairline divider shared across flat lists and sections. */
+@Composable
+fun EditorialDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f))
+}
+
+/** Shared editorial section heading for flat screen sections. */
+@Composable
+fun EditorialSectionHeader(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Text(
+        text,
+        modifier.semantics { heading() },
+        color = color,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+    )
+}
+
+/** Shared loading line with the brand spinner. */
+@Composable
+fun LoadingState(modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("loading"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BrandSpinner()
+        Text(
+            stringResource(R.string.loading),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
 /**
  * An empty state: the slice of the house brand above the [title]. It is for a screen or a group with no food, not
  * for a search or a filter with no result. The [action] is below the title.
@@ -58,7 +103,13 @@ fun EmptyState(title: String, tag: String, modifier: Modifier = Modifier, action
     ) {
         SliceComposition()
         Spacer(Modifier.height(16.dp))
-        Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+        Text(
+            title,
+            Modifier.widthIn(max = 320.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
         action()
     }
 }

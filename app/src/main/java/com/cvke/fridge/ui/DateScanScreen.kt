@@ -25,7 +25,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,15 +64,16 @@ import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.DateOrder
 import com.cvke.fridge.inventory.PrintedDates
 import com.cvke.fridge.inventory.ScannedDate
+import com.cvke.fridge.scan.DateFrameReader
 import com.cvke.fridge.scan.ScanCamera
 import com.cvke.fridge.scan.ScanDebouncer
 import com.cvke.fridge.scan.ScanRead
-import com.cvke.fridge.scan.TextFrameReader
 import com.cvke.fridge.scan.deviceToday
 import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import android.util.Size as PixelSize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -109,26 +109,29 @@ fun DateScanScreen(
     val reading = result == null && !entering
     val locale = LocalConfiguration.current.locales[0]
     val order = remember(locale) { dateOrder(locale) }
+    val currentOrder = remember { AtomicReference(order) }
+    SideEffect { currentOrder.set(order) }
 
     val haptics = LocalHapticFeedback.current
     val debouncer = remember { ScanDebouncer(windowMillis = 2_000) }
     LaunchedEffect(reading) { if (reading) debouncer.ignore(lastKey, SystemClock.elapsedRealtime()) }
-    val onLines by rememberUpdatedState { lines: List<String> ->
-        if (reading) {
-            val found = PrintedDates.read(lines, deviceToday(), order)
+    val onCandidates by rememberUpdatedState { found: List<DateCandidate> ->
+        if (reading && found.isNotEmpty()) {
             val key = found.joinToString(" ") { it.date.text }
-            if (found.isNotEmpty() && debouncer.read(key, SystemClock.elapsedRealtime()) != null) {
+            if (debouncer.read(key, SystemClock.elapsedRealtime()) != null) {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 lastKey = key
                 result = found
             }
         }
     }
-    val camera = remember { ScanCamera(TextFrameReader(), TEXT_PICTURE) { onLines(it) } }
+    val camera = remember { ScanCamera(DateFrameReader(currentOrder::get), TEXT_PICTURE) { onCandidates(it) } }
     DisposableEffect(camera) { onDispose { camera.close() } }
     SideEffect { camera.isPaused = !reading }
     LaunchedEffect(readsWithoutCamera) {
-        readsWithoutCamera.collect { read -> if (read is ScanRead.Lines) onLines(read.lines) }
+        readsWithoutCamera.collect { read ->
+            if (read is ScanRead.Lines) onCandidates(PrintedDates.read(read.lines, deviceToday(), currentOrder.get()))
+        }
     }
     val torchAvailable by camera.hasTorch.collectAsStateWithLifecycle()
     val torchOn by camera.torchOn.collectAsStateWithLifecycle()
@@ -222,12 +225,19 @@ private fun DateResult(candidates: List<DateCandidate>, onUse: (ScannedDate) -> 
             color = scheme.onSurface,
             style = MaterialTheme.typography.titleMedium,
         )
-        if (!one) {
+        if (one) {
+            CandidateDetails(candidates.single(), index = 0, hero = true)
+        } else {
             Text(stringResource(R.string.date_result_many_body), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
     }
-    candidates.forEachIndexed { index, candidate ->
-        CandidateCard(candidate, index, onUse = if (one) null else ({ onUse(ScannedDate(candidate.date, candidate.kind.dateType)) }))
+    if (!one) {
+        Column(Modifier.fillMaxWidth()) {
+            candidates.forEachIndexed { index, candidate ->
+                if (index > 0) EditorialDivider()
+                CandidateRow(candidate, index) { onUse(ScannedDate(candidate.date, candidate.kind.dateType)) }
+            }
+        }
     }
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -244,43 +254,60 @@ private fun DateResult(candidates: List<DateCandidate>, onUse: (ScannedDate) -> 
     }
 }
 
-/**
- * One date that the camera read: the date in the long format of the locale, the read text, the label, and the notes.
- * With [onUse], a tap on the card uses the date.
- */
+/** Single-date confirmation block directly on the panel (no non-clickable card border). */
 @Composable
-private fun CandidateCard(candidate: DateCandidate, index: Int, onUse: (() -> Unit)?) {
-    val scheme = MaterialTheme.colorScheme
-    val useLabel = stringResource(R.string.date_result_use_description)
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        ListItem(
-            headlineContent = { Text(longDateText(candidate.date), style = MaterialTheme.typography.titleMedium) },
-            modifier = Modifier
-                .then(if (onUse != null) Modifier.clickable(onClickLabel = useLabel, role = Role.Button, onClick = onUse) else Modifier)
-                .testTag("date_candidate_$index"),
-            supportingContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.date_result_read, candidate.text))
-                    if (candidate.kind != DateKind.UNKNOWN) {
-                        Text(stringResource(R.string.date_result_label, stringResource(candidate.kind.label())), Modifier.testTag("date_kind"))
-                    }
-                    if (candidate.monthOnly) Text(stringResource(R.string.date_result_month_only))
-                    if (candidate.yearAssumed) Text(stringResource(R.string.date_result_year_assumed))
-                    if (candidate.longAgo) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                            Icon(painterResource(R.drawable.ic_alert), contentDescription = null, Modifier.size(18.dp), tint = scheme.error)
-                            Text(
-                                pluralStringResource(R.plurals.date_result_long_ago, PrintedDates.LONG_AGO_DAYS, PrintedDates.LONG_AGO_DAYS),
-                                Modifier.testTag("date_long_ago"),
-                                color = scheme.error,
-                            )
-                        }
-                    }
-                }
-            },
-            trailingContent = onUse?.let { { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) } },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+private fun CandidateDetails(candidate: DateCandidate, index: Int, hero: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("date_candidate_$index"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            longDateText(candidate.date),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = if (hero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
         )
+        CandidateMeta(candidate)
+    }
+}
+
+/** One clickable candidate in the multi-date list directly on the panel. */
+@Composable
+private fun CandidateRow(candidate: DateCandidate, index: Int, onUse: () -> Unit) {
+    val useLabel = stringResource(R.string.date_result_use_description)
+    ListItem(
+        headlineContent = { Text(longDateText(candidate.date), style = MaterialTheme.typography.titleMedium) },
+        modifier = Modifier
+            .clickable(onClickLabel = useLabel, role = Role.Button, onClick = onUse)
+            .testTag("date_candidate_$index"),
+        supportingContent = { CandidateMeta(candidate) },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+private fun CandidateMeta(candidate: DateCandidate) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.date_result_read, candidate.text), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (candidate.kind != DateKind.UNKNOWN) {
+            Text(
+                stringResource(R.string.date_result_label, stringResource(candidate.kind.label())),
+                Modifier.testTag("date_kind"),
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (candidate.monthOnly) Text(stringResource(R.string.date_result_month_only), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (candidate.yearAssumed) Text(stringResource(R.string.date_result_year_assumed), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (candidate.longAgo) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                Icon(painterResource(R.drawable.ic_alert), contentDescription = null, Modifier.size(18.dp), tint = scheme.error)
+                Text(
+                    pluralStringResource(R.plurals.date_result_long_ago, PrintedDates.LONG_AGO_DAYS, PrintedDates.LONG_AGO_DAYS),
+                    Modifier.testTag("date_long_ago"),
+                    color = scheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
     }
 }
 

@@ -27,6 +27,19 @@ import com.cvke.fridge.inventory.TypedQuantity
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 import java.math.BigDecimal
 import java.text.NumberFormat
+import java.util.Locale
+
+private class LocaleNumberFormat(val locale: Locale, val format: NumberFormat)
+
+// Do not use one NumberFormat on more than one thread. Each thread keeps one decimal format for the locale.
+private val decimalFormats = ThreadLocal<LocaleNumberFormat>()
+
+private fun decimalNumberFormat(locale: Locale): NumberFormat {
+    val cached = decimalFormats.get()
+    if (cached != null && cached.locale == locale) return cached.format
+    return NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }
+        .also { decimalFormats.set(LocaleNumberFormat(locale, it)) }
+}
 
 /** A whole number in the format of the locale. */
 @Composable
@@ -41,7 +54,7 @@ fun numberFormat(): (Int) -> String {
 fun quantityText(quantity: Long, unit: MeasureUnit?): String {
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(quantity, locale) {
-        NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 3 }.format(BigDecimal.valueOf(quantity, 3))
+        decimalNumberFormat(locale).format(BigDecimal.valueOf(quantity, 3))
     }
     // The plural form for one is for exactly 1. A quantity with a fraction uses the form for many.
     val count = if (quantity == 1000L) 1 else 2

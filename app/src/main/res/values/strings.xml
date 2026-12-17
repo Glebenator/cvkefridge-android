@@ -13,21 +13,58 @@
     <string name="greeting_afternoon">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
     <string name="home_title">Your Kitchen</string>
-    <string name="hero_label">Total items</string>
+    <!-- The unit beside the total count in the Home summary line. -->
+    <plurals name="home_items_unit">
+        <item quantity="one">item</item>
+        <item quantity="other">items</item>
+    </plurals>
     <!-- Shows in the place of a number that is not loaded. -->
     <string name="hero_no_value">—</string>
-    <string name="metric_expiring">Expiring</string>
-    <string name="metric_expired">Expired</string>
-    <!-- For screen readers: what a tap on "Expiring" or "Expired" does. -->
+    <!-- Words after a count in the Home summary line, e.g. "1 expired", "3 expiring". -->
+    <plurals name="home_stat_expiring">
+        <item quantity="one">expiring</item>
+        <item quantity="other">expiring</item>
+    </plurals>
+    <plurals name="home_stat_expired">
+        <item quantity="one">expired</item>
+        <item quantity="other">expired</item>
+    </plurals>
+    <!-- For screen readers: what a tap on a Home summary stat does. -->
     <string name="metric_show">Show in My Fridge</string>
-    <string name="attention_title">Needs attention</string>
     <string name="attention_view_all">View all</string>
     <string name="attention_none_title">All fresh</string>
     <!-- %1$d is the number of days in which a batch is "expiring". -->
     <plurals name="attention_none_body">
-        <item quantity="one">Nothing has expired, and nothing expires in the next day.</item>
-        <item quantity="other">Nothing has expired, and nothing expires in the next %1$d days.</item>
+        <item quantity="one">Nothing has expired, and nothing expires today or tomorrow.</item>
+        <item quantity="other">Nothing has expired, and nothing expires today or in the next %1$d days.</item>
     </plurals>
+    <!-- The week calendar and urgency groups on Home. -->
+    <plurals name="week_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <!-- %1$s is the start date and %2$s is the end date, e.g. "Nov 20 – Nov 26". -->
+    <string name="week_range">%1$s – %2$s</string>
+    <!-- %1$s is the day name ("Today", "Monday") and %2$s is the short date ("Nov 20"). -->
+    <string name="week_day_full">%1$s, %2$s</string>
+    <!-- For screen readers: a calendar day and its item count. -->
+    <string name="week_day_description">%1$s, %2$s</string>
+    <string name="week_today">Today</string>
+    <string name="week_tomorrow">Tomorrow</string>
+    <string name="week_show_all_week">Show all</string>
+    <string name="bucket_expired">Expired</string>
+    <string name="bucket_expiring">Expiring</string>
+    <string name="bucket_later_this_week">Later this week</string>
+    <string name="home_mark_used">Mark as used</string>
+    <!-- %1$d is the number of batches expiring later this week. -->
+    <plurals name="bucket_show_all_later">
+        <item quantity="one">Show %1$d item later this week</item>
+        <item quantity="other">Show all %1$d later this week</item>
+    </plurals>
+    <string name="bucket_show_fewer">Show fewer</string>
+    <string name="week_nothing_today">Nothing expires today.</string>
+    <!-- %1$s is the name of a day, for example "Saturday". -->
+    <string name="week_nothing">Nothing expires on %1$s.</string>
 
     <!-- About -->
     <string name="about">About</string>
@@ -668,8 +705,8 @@
     <string name="time_input_clock">Select the time on a clock</string>
 
     <!-- The offer of reminders on Home. %1$s is a time, for example "9:00 AM". -->
-    <string name="reminders_offer_title">Get a reminder before food expires</string>
-    <string name="reminders_offer_body">One notification a day at %1$s names the food that expires soon. You can change the time in Settings.</string>
+    <string name="reminders_offer_title">Expiry reminders</string>
+    <string name="reminders_offer_body">Daily at %1$s</string>
     <string name="action_turn_on">Turn on</string>
     <string name="action_not_now">Not now</string>
     <string name="action_continue">Continue</string>

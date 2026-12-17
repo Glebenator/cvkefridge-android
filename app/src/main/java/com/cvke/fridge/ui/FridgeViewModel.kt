@@ -48,6 +48,8 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -314,8 +316,12 @@ class FridgeViewModel(
                         // table, and get the table when it is read.
                         _state.value = ready(Loaded(changes, inventory, FoodTable(emptyList()), origin).also { loaded = it })
                     }
-                    val table = known ?: readFoods().also { foods = it }
-                    if (tips == null) tips = readTips()
+                    val table = coroutineScope {
+                        val foodsTask = if (known == null) async { readFoods() } else null
+                        val tipsTask = if (tips == null) async { readTips() } else null
+                        tipsTask?.await()?.let { tips = it }
+                        known ?: checkNotNull(foodsTask).await().also { foods = it }
+                    }
                     inventoryChanged(inventory)
                     // No message with "Undo" can bring back a product of an earlier log.
                     cleanPhotos(inventory)

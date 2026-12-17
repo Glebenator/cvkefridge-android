@@ -102,6 +102,7 @@ import com.cvke.fridge.ui.theme.Size
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * A screen above the tabs: a top app bar with the [title] and a button that goes back, the [content], and the
@@ -508,12 +509,37 @@ private val firstDay = checkNotNull(CalendarDate.of(1970, 1, 1))
 /** The instant of the start of the date in UTC. The Material date picker uses this value for a date. */
 private fun utcMillis(date: CalendarDate): Long = firstDay.daysUntil(date) * 86_400_000L
 
+private class LocaleDateFormat(val locale: Locale, val format: DateTimeFormatter)
+
+// DateTimeFormatter is immutable and safe across threads. Keep one format for the active locale.
+@Volatile
+private var mediumDateFormat: LocaleDateFormat? = null
+
+@Volatile
+private var fullDateFormat: LocaleDateFormat? = null
+
+internal fun mediumDateFormatter(locale: Locale): DateTimeFormatter {
+    val cached = mediumDateFormat
+    if (cached != null && cached.locale == locale) return cached.format
+    return DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).also {
+        mediumDateFormat = LocaleDateFormat(locale, it)
+    }
+}
+
+private fun fullDateFormatter(locale: Locale): DateTimeFormatter {
+    val cached = fullDateFormat
+    if (cached != null && cached.locale == locale) return cached.format
+    return DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).also {
+        fullDateFormat = LocaleDateFormat(locale, it)
+    }
+}
+
 /** A date in the medium format of the locale, for example "18 Nov 2026". */
 @Composable
 fun dateText(date: CalendarDate): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(date, locale) {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(LocalDate.of(date.year, date.month, date.day))
+        mediumDateFormatter(locale).format(LocalDate.of(date.year, date.month, date.day))
     }
 }
 
@@ -522,7 +548,7 @@ fun dateText(date: CalendarDate): String {
 fun longDateText(date: CalendarDate): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(date, locale) {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(LocalDate.of(date.year, date.month, date.day))
+        fullDateFormatter(locale).format(LocalDate.of(date.year, date.month, date.day))
     }
 }
 

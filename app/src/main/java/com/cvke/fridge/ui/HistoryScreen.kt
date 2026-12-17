@@ -19,18 +19,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -82,7 +80,6 @@ import com.cvke.fridge.history.HistoryPeriod
 import com.cvke.fridge.history.HistorySummary
 import com.cvke.fridge.history.OutcomeTotal
 import com.cvke.fridge.history.QuantityTotal
-import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.Size
 
 /**
@@ -125,11 +122,12 @@ fun HistoryScreen(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 Modifier.widthIn(max = Size.contentMax).fillMaxSize().testTag("history_screen"),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                // The space at the bottom keeps the last entry clear of the raised add button.
+                contentPadding = PaddingValues(top = 8.dp, bottom = Size.addButtonsClearance),
             ) {
                 when {
                     state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(onTryAgain, Modifier.padding(side)) }
-                    history == null -> item(key = "loading") { HistoryLoading(Modifier.padding(side)) }
+                    history == null -> item(key = "loading") { LoadingState(Modifier.padding(side)) }
                     history.lines.isEmpty() -> item(key = "empty") {
                         Column(Modifier.padding(side)) {
                             if (ready?.content?.sample == true) SampleNote()
@@ -148,7 +146,7 @@ fun HistoryScreen(
                         item(key = "summary") {
                             Column(Modifier.padding(side)) {
                                 if (ready?.content?.sample == true) SampleNote(Modifier.padding(bottom = 12.dp))
-                                SummaryCard(history.summary(period), period, photos, onPeriodChange = { period = it })
+                                SummarySection(history.summary(period), period, photos, onOpenFood = onOpenFood, onPeriodChange = { period = it })
                             }
                         }
                         stickyHeader(key = "filter") { FilterButtons(filter, onSelect = { filter = it }, Modifier.padding(side)) }
@@ -170,16 +168,21 @@ fun HistoryScreen(
                                 )
                             }
                         }
-                        items(rows, key = { it.key }, contentType = { it is HistoryItem.Day }) { row ->
+                        itemsIndexed(rows, key = { _, row -> row.key }, contentType = { _, row -> row is HistoryItem.Day }) { index, row ->
                             when (row) {
                                 is HistoryItem.Day -> DayHeader(row, Modifier.padding(side))
-                                is HistoryItem.Entry -> HistoryEntry(
-                                    row,
-                                    photos[row.line.productId],
-                                    onOpen = { onOpenFood(row.line.productId) },
-                                    onAddAgain = { onAddAgain(row.line.productId) },
-                                    Modifier.padding(edges),
-                                )
+                                is HistoryItem.Entry -> {
+                                    val prevIsEntry = index > 0 && rows[index - 1] is HistoryItem.Entry
+                                    Column(Modifier.padding(edges)) {
+                                        if (prevIsEntry) EditorialDivider(Modifier.padding(start = 72.dp, end = 16.dp))
+                                        HistoryEntry(
+                                            row,
+                                            photos[row.line.productId],
+                                            onOpen = { onOpenFood(row.line.productId) },
+                                            onAddAgain = { onAddAgain(row.line.productId) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -230,116 +233,95 @@ fun outcomeColor(outcome: Outcome): Color = when (outcome) {
     Outcome.THROWN_AWAY -> MaterialTheme.colorScheme.tertiary
 }
 
-@Composable
-private fun HistoryLoading(modifier: Modifier = Modifier) {
-    Row(
-        modifier.padding(top = 32.dp).testTag("loading"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BrandSpinner()
-        Text(stringResource(R.string.loading), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
 /**
- * The summary of a period: the number of batches that were used and that were thrown away, each with its quantities,
- * and the foods that were thrown away most often. The button at the top changes the period. The two numbers are side
- * by side. With large text they do not fit, and the second is below the first.
+ * The summary of a period directly on `surface`: the number of batches used and thrown away, each with its quantities,
+ * and clickable rows for the foods thrown away most often.
  */
 @Composable
-private fun SummaryCard(
+private fun SummarySection(
     summary: HistorySummary,
     period: HistoryPeriod,
     photos: Map<String, ProductPhoto>,
+    onOpenFood: (productId: String) -> Unit,
     onPeriodChange: (HistoryPeriod) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Card(
-        modifier.fillMaxWidth().testTag("history_summary"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.history_summary_title),
-                    Modifier.weight(1f).semantics { heading() },
-                    color = scheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                PeriodButton(period, onPeriodChange)
+    Column(modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("history_summary")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.history_summary_title),
+                Modifier.weight(1f).semantics { heading() },
+                color = scheme.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            PeriodButton(period, onPeriodChange)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (summary.isEmpty) {
+            Text(
+                stringResource(R.string.history_summary_none),
+                Modifier.testTag("summary_none"),
+                color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            return
+        }
+        BoxWithConstraints {
+            val sideBySide = maxWidth / LocalDensity.current.fontScale >= 264.dp
+            val used = @Composable { item: Modifier ->
+                OutcomeNumber(Outcome.USED, summary.used, R.plurals.history_batches_used, item.testTag("summary_used"))
             }
-            Spacer(Modifier.height(8.dp))
-            if (summary.isEmpty) {
-                Text(
-                    stringResource(R.string.history_summary_none),
-                    Modifier.padding(end = 8.dp).testTag("summary_none"),
-                    color = scheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                return@Column
+            val thrownAway = @Composable { item: Modifier ->
+                OutcomeNumber(Outcome.THROWN_AWAY, summary.thrownAway, R.plurals.history_batches_thrown_away, item.testTag("summary_thrown_away"))
             }
-            BoxWithConstraints(Modifier.padding(end = 8.dp)) {
-                val sideBySide = maxWidth / LocalDensity.current.fontScale >= 264.dp
-                val used = @Composable { item: Modifier ->
-                    OutcomeNumber(Outcome.USED, summary.used, R.plurals.history_batches_used, item.testTag("summary_used"))
+            if (sideBySide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    used(Modifier.weight(1f))
+                    thrownAway(Modifier.weight(1f))
                 }
-                val thrownAway = @Composable { item: Modifier ->
-                    OutcomeNumber(Outcome.THROWN_AWAY, summary.thrownAway, R.plurals.history_batches_thrown_away, item.testTag("summary_thrown_away"))
-                }
-                if (sideBySide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        used(Modifier.weight(1f))
-                        thrownAway(Modifier.weight(1f))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        used(Modifier.fillMaxWidth())
-                        thrownAway(Modifier.fillMaxWidth())
-                    }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    used(Modifier.fillMaxWidth())
+                    thrownAway(Modifier.fillMaxWidth())
                 }
             }
-            if (summary.mostThrownAway.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(end = 8.dp, top = 16.dp, bottom = 12.dp), color = scheme.outlineVariant)
-                Text(
-                    stringResource(R.string.history_most_thrown_away),
-                    Modifier.semantics { heading() },
-                    color = scheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                summary.mostThrownAway.forEach { product ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp, end = 8.dp)
-                            .semantics(mergeDescendants = true) {}
-                            .testTag("most_thrown_away_${product.productId}"),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ProductTile(
-                            photos[product.productId],
-                            product.category,
-                            scheme.secondaryContainer,
-                            scheme.onSecondaryContainer,
-                            size = 32.dp,
-                        )
-                        Text(
-                            product.name,
-                            Modifier.weight(1f),
-                            color = scheme.onSurface,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            pluralStringResource(R.plurals.history_batch_count, product.batchCount, product.batchCount),
-                            color = scheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+        }
+        if (summary.mostThrownAway.isNotEmpty()) {
+            EditorialDivider(Modifier.padding(top = 16.dp, bottom = 12.dp))
+            EditorialSectionHeader(stringResource(R.string.history_most_thrown_away), Modifier.padding(bottom = 4.dp))
+            summary.mostThrownAway.forEach { product ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { onOpenFood(product.productId) }
+                        .padding(vertical = 6.dp)
+                        .semantics(mergeDescendants = true) {}
+                        .testTag("most_thrown_away_${product.productId}"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProductTile(
+                        photos[product.productId],
+                        product.category,
+                        scheme.surfaceContainerHigh,
+                        scheme.onSurfaceVariant,
+                        size = 32.dp,
+                    )
+                    Text(
+                        product.name,
+                        Modifier.weight(1f),
+                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        pluralStringResource(R.plurals.history_batch_count, product.batchCount, product.batchCount),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
         }
@@ -413,19 +395,22 @@ private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Uni
 @Composable
 private fun FilterButtons(filter: HistoryFilter, onSelect: (HistoryFilter) -> Unit, modifier: Modifier = Modifier) {
     Surface(color = MaterialTheme.colorScheme.surface) {
-        SingleChoiceSegmentedButtonRow(
-            modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).height(IntrinsicSize.Min).testTag("history_filter"),
-        ) {
-            HistoryFilter.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == filter,
-                    onClick = { onSelect(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index, HistoryFilter.entries.size),
-                    // With large text, a label can have two lines. The three buttons then have the same height.
-                    modifier = Modifier.fillMaxHeight().testTag("history_filter_${option.name.lowercase()}"),
-                    label = { Text(stringResource(option.label()), textAlign = TextAlign.Center) },
-                )
+        Column {
+            SingleChoiceSegmentedButtonRow(
+                modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).height(IntrinsicSize.Min).testTag("history_filter"),
+            ) {
+                HistoryFilter.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = option == filter,
+                        onClick = { onSelect(option) },
+                        shape = SegmentedButtonDefaults.itemShape(index, HistoryFilter.entries.size),
+                        // With large text, a label can have two lines. The three buttons then have the same height.
+                        modifier = Modifier.fillMaxHeight().testTag("history_filter_${option.name.lowercase()}"),
+                        label = { Text(stringResource(option.label()), textAlign = TextAlign.Center) },
+                    )
+                }
             }
+            EditorialDivider()
         }
     }
 }
@@ -481,7 +466,7 @@ private fun HistoryEntry(
                 Text("$quantity $separator $outcome")
             }
         },
-        leadingContent = { ProductTile(photo, line.category, scheme.secondaryContainer, scheme.onSecondaryContainer) },
+        leadingContent = { ProductTile(photo, line.category, scheme.surfaceContainerHigh, scheme.onSurfaceVariant) },
         trailingContent = {
             IconButton(onClick = onAddAgain, Modifier.testTag("add_again_${line.changeId}")) {
                 Icon(

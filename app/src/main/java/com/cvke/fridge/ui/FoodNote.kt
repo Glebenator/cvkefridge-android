@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -14,8 +15,6 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,8 +35,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
@@ -45,9 +42,9 @@ import com.cvke.fridge.inventory.Notes
 import kotlinx.coroutines.delay
 
 /**
- * The note of a product on the screen of the food. A product with a note shows it in a card, and a tap on the card
- * edits it. A product with no note has "Add a note". The person edits the note in place: "Save" saves it, and "Cancel"
- * keeps the note as it was. A note with only spaces is removed.
+ * The note of a product on the screen of the food. A product with a note shows it flat on the surface, and a tap edits
+ * it. A product with no note has a quiet "Add a note" button. The person edits the note in place: "Save" saves it, and
+ * "Cancel" keeps the note as it was. A note with only spaces is removed.
  *
  * @param productId The product. The text field starts again for another product.
  * @param onSave Saves the cleaned note, or null for no note. It is not called when the note did not change.
@@ -98,30 +95,24 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                 }
             }
         }
-        note != null -> Card(
+        note != null -> Column(
             modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.medium)
                 .clickable(onClickLabel = stringResource(R.string.food_edit_note)) {
                     draft = note
                     editing = true
                 }
+                .padding(vertical = 8.dp)
                 .testTag("food_note"),
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.food_note),
-                        Modifier.weight(1f).semantics { heading() },
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Icon(painterResource(R.drawable.ic_edit), contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                }
-                Text(note, color = scheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                EditorialSectionHeader(stringResource(R.string.food_note), Modifier.weight(1f))
+                Icon(painterResource(R.drawable.ic_edit), contentDescription = null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
             }
+            Text(note, color = scheme.onSurface, style = MaterialTheme.typography.bodyLarge)
         }
         else -> TextButton(
             onClick = {
@@ -129,6 +120,8 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                 editing = true
             },
             modifier.testTag("food_add_note"),
+            colors = ButtonDefaults.textButtonColors(contentColor = scheme.onSurfaceVariant),
+            contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
         ) {
             Icon(painterResource(R.drawable.ic_pencil_plus), contentDescription = null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))

@@ -131,13 +131,15 @@ enum class SortKey(val ascendingFirst: Boolean) {
  * What the two screens show, calculated from the inventory and the date of today. The days left, the freshness, and the
  * use-first order come from the good-until date of each batch (rule 5.2 of the shared specification).
  *
- * @property attention The first expired and expiring batches, in the use-first order.
+ * @property attention The expired batches, and the batches with a good-until date from [today] to [WEEK_LAST_DAY] days
+ * later, in the use-first order. Home shows them in a strip of days.
  * @property expiredCount The number of all expired batches.
  * @property expiringCount The number of all expiring batches.
  * @property areas All storage areas: Fridge, Freezer, and then the others by name.
  * @property foods One row for each food in each storage area, in the order of [areas] and then by name.
  * @property foodCount The number of products with an active batch.
  * @property sample True when a change in the log comes from the sample of the debug build.
+ * @property today The date that the days left are counted from.
  */
 data class InventoryContent(
     val attention: List<AttentionBatch>,
@@ -147,6 +149,7 @@ data class InventoryContent(
     val foods: List<FoodRow>,
     val foodCount: Int,
     val sample: Boolean,
+    val today: CalendarDate,
 ) {
     /**
      * The rows and the counts for [filter]. The search text is compared with the name, the category, the unit, the
@@ -180,8 +183,8 @@ data class InventoryContent(
     }
 
     companion object {
-        /** The largest number of batches that Home shows. */
-        const val ATTENTION_COUNT = 5
+        /** The last day of the week overview on Home, in days after today. The calendar shows today and the 6 days after it. */
+        const val WEEK_LAST_DAY = 6
 
         /** The content for [today]. [foods] gives the opened days for the good-until date. */
         fun of(inventory: Inventory, today: CalendarDate, foods: FoodTable, sample: Boolean = false): InventoryContent {
@@ -197,7 +200,7 @@ data class InventoryContent(
                 val product = products.getValue(batch.productId)
                 val daysLeft = today.daysUntil(goodUntil.date)
                 val freshness = Freshness.of(daysLeft)
-                if (freshness != Freshness.EXPIRED && freshness != Freshness.EXPIRING) return@mapNotNull null
+                if (daysLeft > WEEK_LAST_DAY) return@mapNotNull null
                 AttentionBatch(batch.id, product.id, product.name, product.category, batch.quantity, product.unit, goodUntil, daysLeft, freshness)
             }
 
@@ -236,13 +239,14 @@ data class InventoryContent(
             )
 
             return InventoryContent(
-                attention = useFirst.take(ATTENTION_COUNT),
+                attention = useFirst,
                 expiredCount = useFirst.count { it.freshness == Freshness.EXPIRED },
                 expiringCount = useFirst.count { it.freshness == Freshness.EXPIRING },
                 areas = areas.map { area -> AreaSummary(area.id, area.name, rows.count { it.areaId == area.id }) },
                 foods = rows,
                 foodCount = active.map { it.productId }.distinct().size,
                 sample = sample,
+                today = today,
             )
         }
 

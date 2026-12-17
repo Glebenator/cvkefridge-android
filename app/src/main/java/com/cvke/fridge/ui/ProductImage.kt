@@ -38,8 +38,10 @@ val LocalPhotoLoader = staticCompositionLocalOf<PhotoLoader?> { null }
 fun rememberPhoto(photo: ProductPhoto?, width: Int, height: Int): ImageBitmap? {
     val loader = LocalPhotoLoader.current
     if (photo == null || loader == null || width <= 0 || height <= 0) return null
-    var bitmap by remember(photo, width, height) { mutableStateOf(loader.cached(photo, width, height)) }
-    LaunchedEffect(photo, width, height) { if (bitmap == null) bitmap = loader.load(photo, width, height) }
+    var bitmap by remember(loader, photo, width, height) { mutableStateOf(loader.cached(photo, width, height)) }
+    if (bitmap == null) {
+        LaunchedEffect(loader, photo, width, height) { bitmap = loader.load(photo, width, height) }
+    }
     return bitmap
 }
 

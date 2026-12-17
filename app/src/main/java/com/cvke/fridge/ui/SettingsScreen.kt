@@ -1,6 +1,7 @@
 package com.cvke.fridge.ui
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,17 +22,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -72,8 +73,6 @@ import com.cvke.fridge.settings.AppearanceSettings
 import com.cvke.fridge.ui.theme.Size
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /**
  * The settings, a tab of the navigation bar (ADR 0008 in the cvkefridge repository): the reminders, and on Android 12
@@ -140,14 +139,12 @@ fun SettingsScreen(
                     onTurnOn = { onSetRemindersOn(true) },
                     onNotAllowed = {},
                 ) { access, turnOn, fix ->
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.reminders_switch)) },
-                        supportingContent = { Text(stringResource(R.string.reminders_switch_body)) },
-                        trailingContent = { Switch(checked = settings.enabled, onCheckedChange = null) },
-                        modifier = Modifier
-                            .toggleable(settings.enabled, role = Role.Switch) { on -> if (on) turnOn() else onSetRemindersOn(false) }
-                            .testTag("reminders_switch"),
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    SwitchItem(
+                        title = stringResource(R.string.reminders_switch),
+                        body = stringResource(R.string.reminders_switch_body),
+                        checked = settings.enabled,
+                        onChange = { on -> if (on) turnOn() else onSetRemindersOn(false) },
+                        tag = "reminders_switch",
                     )
                     if (settings.enabled) {
                         if (access != NotificationAccess.ALLOWED) AccessProblem(access, fix, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -159,7 +156,8 @@ fun SettingsScreen(
                     }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    SectionTitle(stringResource(R.string.settings_appearance), Modifier.padding(top = 16.dp))
+                    EditorialDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    SectionTitle(stringResource(R.string.settings_appearance))
                     SwitchItem(
                         title = stringResource(R.string.wallpaper_colours),
                         body = stringResource(R.string.wallpaper_colours_body),
@@ -218,21 +216,22 @@ private fun AccessProblem(access: NotificationAccess, onFix: () -> Unit, modifie
         NotificationAccess.ALLOWED -> return
     }
     val action = if (access == NotificationAccess.ASK || access == NotificationAccess.DENIED) R.string.action_allow_notifications else R.string.camera_open_settings
-    Card(
+    Surface(
         modifier.fillMaxWidth().testTag("notification_access_problem"),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(scheme.errorContainer, scheme.onErrorContainer),
+        color = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(R.drawable.ic_bell_off), contentDescription = null)
+                Icon(painterResource(R.drawable.ic_bell_off), contentDescription = null, tint = scheme.error)
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
             }
-            // The button has the error colours of the scheme, so it belongs to the card.
-            Button(
+            OutlinedButton(
                 onClick = onFix,
                 modifier = Modifier.align(Alignment.End).testTag("notification_access_fix"),
-                colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
+                border = BorderStroke(1.dp, scheme.error.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
             ) { Text(stringResource(action)) }
         }
     }
@@ -257,11 +256,11 @@ private fun NextReminder(settings: ReminderSettings, modifier: Modifier = Modifi
     val text = when (date) {
         today -> stringResource(R.string.reminders_next_today, time)
         today.plusDays(1) -> stringResource(R.string.reminders_next_tomorrow, time)
-        else -> stringResource(R.string.reminders_next_date, DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(date), time)
+        else -> stringResource(R.string.reminders_next_date, mediumDateFormatter(locale).format(date), time)
     }
-    Column(modifier.semantics(mergeDescendants = true) {}.testTag("reminders_next"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.reminders_next_note), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    Column(modifier.semantics(mergeDescendants = true) {}.testTag("reminders_next"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.reminders_next_note), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -314,10 +313,12 @@ private fun LeadDialog(selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> 
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .clip(MaterialTheme.shapes.small)
                             .selectable(selected = days == choice, role = Role.RadioButton) {
                                 choice = days
                                 onSelect(days)
                             }
+                            .padding(horizontal = 4.dp)
                             .testTag("lead_$days"),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,

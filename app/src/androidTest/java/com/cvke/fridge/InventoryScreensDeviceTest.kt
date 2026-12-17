@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -48,16 +49,42 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onNode(hasTestTag("metric_expiring") and hasText("3")).assertIsDisplayed()
         rule.onNode(hasTestTag("metric_expired") and hasText("1")).assertIsDisplayed()
 
-        // The expired batch is first. Its card says that the date is an estimate.
-        rule.onNodeWithText("Needs attention").performScrollTo().assertIsDisplayed()
-        // The row of cards scrolls sideways in a screen that scrolls down. Bring the row into view first.
-        rule.onNodeWithTag("attention_list").performScrollTo()
+        // Home shows the frameless 7-day calendar strip and the editorial urgency groups aligned with Freshness:
+        // expired, expiring (0..2 days), and later this week (3..6 days). A 2-day batch belongs to Expiring.
+        rule.onNodeWithTag("week_strip").performScrollTo().assertIsDisplayed()
         rule.onNode(
-            hasTestTag("attention_sample-batch-1") and hasText("Chicken thighs") and hasText("Expired yesterday, estimated"),
+            hasTestTag("attention_sample-batch-1") and hasText("Chicken thighs") and hasText("Expired yesterday, estimated", substring = true),
         ).performScrollTo().assertIsDisplayed()
-        rule.onNode(hasTestTag("attention_sample-batch-5") and hasText("Expires in 2d")).performScrollTo().assertIsDisplayed()
-        // A fresh batch is not on Home.
-        rule.onAllNodesWithTag("attention_sample-batch-6").assertCountEquals(0)
+        rule.onNode(hasTestTag("attention_sample-batch-2") and hasText("Baby spinach")).performScrollTo().assertIsDisplayed()
+        rule.onNode(
+            hasTestTag("attention_sample-batch-5") and hasAnyAncestor(hasTestTag("bucket_expiring")) and hasText("Greek yoghurt"),
+        ).performScrollTo().assertIsDisplayed()
+
+        // The button of an expired batch records all of it as thrown away. The Past date banner then goes, and "Undo"
+        // brings it back.
+        rule.onNodeWithTag("take_sample-batch-1", useUnmergedTree = true).performClick()
+        waitFor(hasText("600 g of Chicken thighs thrown away"))
+        waitFor(hasTestTag("metric_expired") and hasText("0"))
+        rule.onAllNodesWithTag("bucket_past_date").assertCountEquals(0)
+        rule.onNodeWithText("Undo").performClick()
+        waitFor(hasTestTag("attention_sample-batch-1"))
+
+        // Taking an upcoming batch with a divisible or multi-unit quantity opens the quantity dialog.
+        rule.onNodeWithTag("take_sample-batch-2", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("take_dialog").assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onAllNodesWithTag("take_dialog").assertCountEquals(0)
+
+        // Tapping a day on the calendar filters to that day. Tapping "Show all" returns to the urgency groups.
+        rule.onNodeWithTag("day_2").performScrollTo().performClick()
+        rule.onNodeWithTag("day_2").assertIsSelected()
+        rule.onNode(hasTestTag("attention_sample-batch-5") and hasText("Greek yoghurt")).performScrollTo().assertIsDisplayed()
+        rule.onAllNodesWithTag("attention_sample-batch-1").assertCountEquals(0)
+        rule.onNodeWithTag("week_clear_day").performScrollTo().performClick()
+        rule.onNodeWithTag("day_2").assertIsNotSelected()
+        rule.onNodeWithTag("attention_sample-batch-1").performScrollTo().assertIsDisplayed()
+        // A batch with a date after the 7-day window is not on Home.
+        rule.onAllNodesWithTag("attention_sample-batch-4").assertCountEquals(0)
 
         // The number of expiring batches opens My Fridge with the food that is expiring.
         rule.onNodeWithTag("metric_expiring").performScrollTo().performClick()
@@ -74,10 +101,8 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onNodeWithTag("filter_expiring").assertIsNotSelected()
         rule.onNodeWithText("Chicken thighs").assertIsDisplayed()
 
-        // "View all" opens My Fridge with no filter. On a small screen, the button is clear of the two buttons that add
-        // food when the row of cards below it is in view.
+        // "View all" opens My Fridge with no filter.
         rule.onNodeWithTag("tab_home").performClick()
-        rule.onNodeWithTag("attention_list").performScrollTo()
         rule.onNodeWithTag("view_all").performScrollTo().performClick()
         rule.onNodeWithTag("my_fridge_screen").assertIsDisplayed()
         rule.onNodeWithTag("filter_expiring").assertIsNotSelected()
