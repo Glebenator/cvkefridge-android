@@ -1,3 +1,4 @@
+// Convert the package name, tags and quantity to values for the add form.
 package com.cvke.fridge.lookup
 
 import com.cvke.fridge.core.Category
@@ -7,9 +8,7 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.inventory.Names
 import java.math.BigDecimal
 
-/** Turn Open Food Facts fields into editable values for the add form. */
 object ProductNames {
-    /** Add the first brand if it fits and the name does not already include a brand. */
     fun of(product: LookedUpProduct): String {
         val name = clean(product.name)
         val brands = product.brands.orEmpty().split(',').map(::clean).filter { it.isNotEmpty() }
@@ -30,16 +29,16 @@ object ProductNames {
         return if (letters.length > 3 && letters.none(Char::isLowerCase)) capitalizeWords(plain) else plain
     }
 
-    /** "COCA-COLA ZERO" becomes "Coca-Cola Zero". */
     private fun capitalizeWords(text: String): String = buildString {
         text.forEachIndexed { index, char ->
-            val startsWord = index == 0 || !text[index - 1].isLetter()
+            val possessive = char == 'S' && index >= 2 && text[index - 1] in "'’" &&
+                text[index - 2].isLetter() && text.getOrNull(index + 1)?.isLetter() != true
+            val startsWord = index == 0 || (!text[index - 1].isLetter() && !possessive)
             append(if (startsWord) char.titlecaseChar() else char.lowercaseChar())
         }
     }
 }
 
-/** The first matching tag wins, so canned tuna is canned and pizza with cheese is a meal (ADR 0017). */
 object ProductCategories {
     private val rules: List<Pair<Category, Set<String>>> = listOf(
         Category.CANNED to setOf("en:canned-foods"),
@@ -58,25 +57,12 @@ object ProductCategories {
         Category.PRODUCE to setOf("en:fruits", "en:vegetables", "en:fruit-based-foods", "en:vegetables-based-foods"),
     )
 
-    /** The category of the tags, or null when no rule matches. Case has no effect. */
     fun of(tags: List<String>): Category? {
         val all = tags.mapTo(HashSet()) { it.lowercase() }
         return rules.firstOrNull { (_, ruleTags) -> ruleTags.any { it in all } }?.first
     }
 }
 
-/**
- * Finds the food of the table of foods that a product name clearly names, for the expiry estimate.
- *
- * 1. A food is a candidate when each word of its name is a word of the product name. A word with an "s" at the end is
- *    the same as the word without it ("Eggs" and "egg").
- * 2. When the category tags give a category, only the foods of that category are candidates. "Milk chocolate" is
- *    then not milk.
- * 3. The candidates with the most words in their name stay ("Peanut butter" before "Butter").
- * 4. When these candidates have different names, the name is not clear, and there is no food.
- * 5. When they have the same name, the food with the most other words of the product name in its subtitle and its
- *    keywords is the result. With equal numbers, the first food in the table, which is the usual form of the food.
- */
 object FoodMatch {
     fun words(text: String): List<String> = Names.words(text)
 
@@ -96,7 +82,7 @@ object FoodMatch {
         val most = candidates.maxOfOrNull { it.second.size } ?: return null
         val best = candidates.filter { it.second.size == most }
         if (best.distinctBy { (food, _) -> Names.clean(food.name).lowercase() }.size > 1) return null
-        // maxBy keeps the first food in table order on a tie.
+
         return best.maxBy { (food, name) ->
             val other = (food.keywords + listOfNotNull(food.subtitle)).flatMap(::stems).toSet() - name
             other.count { it in words }
@@ -104,15 +90,9 @@ object FoodMatch {
     }
 }
 
-/** The quantity of a package, from its text on Open Food Facts. */
 object PackQuantity {
     private val pattern = Regex("""^(\d{1,5})(?:[.,](\d{1,2}))?\s*(kg|g|gr|ml|cl|dl|l|lt)\.?(?:\s*[e℮])?$""", RegexOption.IGNORE_CASE)
 
-    /**
-     * The quantity in thousandths and the unit, when the text is one number and one unit of weight or volume, for
-     * example "400 g", "1,5 L", or "70 cl" (700 ml). Other texts are not reliable, and the result is null: more than
-     * one package ("6 x 330 ml"), other units ("12 oz"), and numbers with 3 decimals ("1.000 g" can be 1 g or 1000 g).
-     */
     fun parse(text: String): Pair<Long, MeasureUnit>? {
         val match = pattern.matchEntire(text.trim()) ?: return null
         val (whole, fraction, unitText) = match.destructured
@@ -130,6 +110,5 @@ object PackQuantity {
         return thousandths.longValueExact() to unit
     }
 
-    /** The largest quantity of a form: 99999.999. */
     private val MAX_THOUSANDTHS = BigDecimal(99_999_999)
 }
