@@ -93,7 +93,7 @@ internal class PairingFile(private val file: File) {
 }
 
 internal class HouseholdKeys(
-    private val signing: SigningKeys = AndroidSigningKeys,
+    private val signing: SigningKeys = AndroidSigningKeys(),
     file: () -> File,
 ) {
     private val settings by lazy { PairingFile(file()) }
@@ -153,19 +153,18 @@ internal interface SigningKeys {
     fun erase()
 }
 
-private object AndroidSigningKeys : SigningKeys {
-    private const val PROVIDER = "AndroidKeyStore"
-    private const val ALIAS = "com.cvke.fridge.household"
+internal class AndroidSigningKeys(private val alias: String = "com.cvke.fridge.household") : SigningKeys {
+    private val provider = "AndroidKeyStore"
 
-    private fun keystore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
+    private fun keystore() = KeyStore.getInstance(provider).apply { load(null) }
 
     override fun generate(): PhoneIdentity {
-        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setCertificateSubject(X500Principal("CN=Phone"))
-            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_NONE)
             .build()
-        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, PROVIDER).apply {
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, provider).apply {
             initialize(spec)
             generateKeyPair()
         }
@@ -174,10 +173,10 @@ private object AndroidSigningKeys : SigningKeys {
 
     override fun identity(): PhoneIdentity {
         val store = keystore()
-        val privateKey = store.getKey(ALIAS, null) as? PrivateKey ?: throw PairingLost()
-        val certificate = store.getCertificate(ALIAS) as? X509Certificate ?: throw PairingLost()
+        val privateKey = store.getKey(alias, null) as? PrivateKey ?: throw PairingLost()
+        val certificate = store.getCertificate(alias) as? X509Certificate ?: throw PairingLost()
         return PhoneIdentity(privateKey, certificate)
     }
 
-    override fun erase() = keystore().deleteEntry(ALIAS)
+    override fun erase() = keystore().deleteEntry(alias)
 }
