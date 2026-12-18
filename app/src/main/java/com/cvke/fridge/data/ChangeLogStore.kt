@@ -83,6 +83,16 @@ class ChangeLogStore(
 
     suspend fun replace(changes: List<Change>) = locked { write(changes) }
 
+    internal suspend fun installMerge(
+        expected: List<Change>,
+        changes: List<Change>,
+        commit: (() -> Unit) -> Unit,
+    ) = locked {
+        if (readLines() != expected) throw InventoryChanged()
+        require(changes.size > expected.size)
+        write(changes, commit)
+    }
+
     private inline fun <T> readFile(operation: (InputStream) -> T): T = try {
         val input = try {
             file.inputStream()
@@ -111,7 +121,7 @@ class ChangeLogStore(
         changes
     }
 
-    private fun write(changes: List<Change>) {
+    private fun write(changes: List<Change>, commit: (() -> Unit) -> Unit = { it() }) {
         if (changes.isEmpty()) {
             Files.deleteIfExists(temporary.toPath())
             Files.deleteIfExists(file.toPath())
@@ -125,7 +135,7 @@ class ChangeLogStore(
                 writer.flush()
                 stream.fd.sync()
             }
-            Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            commit { Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING) }
         } catch (failure: IOException) {
             temporary.delete()
             throw failure
