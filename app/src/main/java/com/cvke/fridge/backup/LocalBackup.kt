@@ -108,12 +108,13 @@ class LocalBackup internal constructor(
         }
     }
 
-    internal suspend fun install(preview: PreparedRestore, progress: PhotoProgress = { _, _ -> }) = exclusive {
+    internal suspend fun install(preview: PreparedRestore, progress: PhotoProgress, beforeInstall: suspend () -> Unit) = exclusive {
         val checked = preview.backup
         checked.verify(progress)
         changeLog.withUnchangedLog(preview.phoneDigest) {
             photoStore.replaceAll(checked.photoNames) { photos ->
                 preview.checkPhotos(photos)
+                beforeInstall()
                 files.install(checked.folder)
             }
         }

@@ -70,6 +70,8 @@ fun FridgeApp(
     LaunchedEffect(inReceipt) { if (!inReceipt) viewModel.closeReceipt() }
     val inBackup = Screen.Backup in backStack
     LaunchedEffect(inBackup) { if (!inBackup) viewModel.backup.reset() }
+    val protectEdits = backStack.any { it != Screen.Tabs }
+    LaunchedEffect(protectEdits) { viewModel.sharing.protectEdits(protectEdits) }
     fun follow(request: FridgeViewModel.EntryRequest) {
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         when (val destination = request.destination) {

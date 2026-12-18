@@ -17,8 +17,15 @@ import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.data.ChangeLogStore
+import com.cvke.fridge.data.InventoryChanged
 import com.cvke.fridge.data.PhoneId
 import com.cvke.fridge.history.HistoryContent
+import com.cvke.fridge.household.HouseholdKeys
+import com.cvke.fridge.household.HouseholdLog
+import com.cvke.fridge.household.HouseholdSharing
+import com.cvke.fridge.household.PhoneLink
+import com.cvke.fridge.household.ShareSession
+import com.cvke.fridge.household.SharedInventory
 import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.BatchSplits
 import com.cvke.fridge.inventory.FoodCatalog
@@ -56,6 +63,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -141,7 +149,7 @@ internal class ReceiptSession(val openAreaId: String?) {
     }
 }
 
-class FridgeViewModel(
+class FridgeViewModel internal constructor(
     private val changeLog: ChangeLogStore,
     private val phoneId: PhoneId,
     readFoods: suspend () -> FoodTable,
@@ -157,6 +165,9 @@ class FridgeViewModel(
     private val recentStore: DataStore<RecentSettings>,
     private val refreshWidgets: () -> Unit,
     private val backupStore: LocalBackup,
+    householdKeys: HouseholdKeys,
+    hasLocalAccess: () -> Boolean,
+    homeWifi: () -> PhoneLink,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val work: CoroutineDispatcher = Dispatchers.Default,
@@ -235,6 +246,44 @@ class FridgeViewModel(
     private var tips: BeforeDateTips? = null
     private var storageHints: StorageHints? = null
     private var noticeCount = 0L
+    private var remoteRevision = 0L
+    internal val sharing = HouseholdSharing(
+        viewModelScope, householdKeys, hasLocalAccess, homeWifi, SharedInventory(::sharedChanges, ::installSharedChanges),
+    )
+
+    private suspend fun sharedChanges(): List<Change> = mutex.withLock {
+        val current = loaded ?: throw InventoryChanged()
+        if (_state.value !is FridgeUiState.Ready || current.loadingFoods) throw InventoryChanged()
+        current.changes
+    }
+
+    private suspend fun installSharedChanges(expected: List<Change>, log: HouseholdLog, session: ShareSession) {
+        withContext(Dispatchers.Main.immediate) {
+            mutex.withLock {
+                val current = loaded ?: throw InventoryChanged()
+                if (current.changes !== expected || _state.value !is FridgeUiState.Ready) throw InventoryChanged()
+                val next = Loaded(log.changes, log.inventory, current.foods, current.origin)
+                val ready = buildReady(next)
+                val transfer = currentCoroutineContext()
+                withContext(NonCancellable) {
+                    changeLog.installMerge(expected, next.changes) { move ->
+                        transfer.ensureActive()
+                        session.commit(move)
+                    }
+                    remoteRevision++
+                    _notice.update { if (it?.undo != null || it?.retry != null) null else it }
+                    loaded = next
+                    _state.value = ready
+                    inventoryChanged(next.inventory)
+                    cleanPhotos()
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        sharing.close()
+    }
 
     private fun postNotice(
         message: NoticeMessage,
@@ -295,6 +344,7 @@ class FridgeViewModel(
 
     fun perform(action: InventoryAction, formToken: String? = null, photo: PreparedPhoto? = null) {
         if (formToken != null && !_formWrite.beginSave(formToken)) return
+        val revision = remoteRevision
         viewModelScope.launch {
             fun fail(message: NoticeMessage = NoticeMessage.SaveFailed) {
                 if (formToken != null) {
@@ -305,6 +355,7 @@ class FridgeViewModel(
             }
 
             val (plan, undo) = mutex.withLock {
+                if (remoteRevision != revision) return@launch fail(NoticeMessage.StockChanged)
                 val current = loaded ?: return@launch fail()
                 val planned = withContext(work) { InventoryActions.plan(action, current.inventory, today(), current.foods, newId) }
                 when (planned) {
@@ -327,6 +378,7 @@ class FridgeViewModel(
                 }
                 show(next)
                 inventoryChanged(next.inventory)
+                sharing.changed()
                 planned to if (planned.undoable) InventoryAction.Undo(added.map(Change::id)) else null
             }
 
@@ -335,7 +387,7 @@ class FridgeViewModel(
                 if (id != null) adoptPhoto(id, photo)
             }
             if (formToken != null) _formWrite.value = FormWrite.Saved(formToken)
-            plan.message?.let { postNotice(it, undo) }
+            plan.message?.let { postNotice(it, undo.takeIf { revision == remoteRevision }) }
         }
     }
 
@@ -429,7 +481,10 @@ class FridgeViewModel(
         val next = Loaded(log.changes, log.inventory, table, phoneId.get())
         val ready = buildReady(next)
         withContext(NonCancellable) {
-            backupStore.install(preview, progress)
+            backupStore.install(preview, progress) {
+                withContext(Dispatchers.Main.immediate) { sharing.beforeRestore() }
+            }
+            remoteRevision++
             _notice.value = null
             _formWrite.value = FormWrite.Idle
             loaded = next

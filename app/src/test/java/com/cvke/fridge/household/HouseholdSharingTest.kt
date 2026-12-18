@@ -1,0 +1,310 @@
+// Check disclosure, access changes, foreground work, key loss and recovery without a LAN.
+package com.cvke.fridge.household
+
+import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.Change
+import com.cvke.fridge.core.ChangeBody
+import com.cvke.fridge.core.Product
+import java.io.Closeable
+import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class HouseholdSharingTest {
+    @get:Rule
+    val files = TemporaryFolder()
+
+    private val wifi = WifiApproval(15, 120, "192.168.4.20", 24)
+    private val address = "192.168.4.21"
+    private val access = AtomicBoolean(false)
+    private val routeReads = AtomicInteger()
+    private val link = TestLink()
+    private val file by lazy { File(files.root, "household") }
+    private val signing = TestSigningKeys()
+    private val keys by lazy { HouseholdKeys(signing) { file } }
+    private val product = Product("carrots", "Carrots", Category.PRODUCE, null, null, null)
+    private val entry = Change("purchase", 2, "other", ChangeBody.ProductSaved(product))
+
+    @Volatile
+    private var changes = emptyList<Change>()
+    private val stock = SharedInventory({ changes }) { _, log, session -> session.commit { changes = log.changes } }
+
+    private class TestSigningKeys : SigningKeys {
+        var key: PhoneIdentity? = null
+        override fun identity() = key ?: throw PairingLost()
+        override fun generate() = PhoneFixtures.first.also { key = it }
+        override fun erase() {
+            key = null
+        }
+    }
+
+    private inner class TestLink : PhoneLink {
+        override var approval = wifi
+        val attempts = AtomicInteger()
+        val listening = AtomicInteger()
+        val watched = AtomicInteger()
+        var readyToApply = CompletableDeferred<Unit>()
+        var waitAtApply: CompletableDeferred<Unit>? = null
+
+        @Volatile
+        var lost: (() -> Unit)? = null
+        override fun active() = access.get()
+        override fun observe(lost: () -> Unit): Closeable {
+            watched.incrementAndGet()
+            this.lost = lost
+            return Closeable {
+                this.lost = null
+                watched.decrementAndGet()
+            }
+        }
+
+        override fun peer(text: String): Inet4Address = WifiAddress.parse(text)?.takeIf {
+            WifiAddress(WifiAddress.parse(approval.local)!!, approval.prefix).accepts(it)
+        } ?: throw InvalidAddress()
+
+        override suspend fun connect(peer: Inet4Address, session: ShareSession, action: suspend (Socket) -> Unit) {
+            assertEquals(address, peer.hostAddress)
+            attempts.incrementAndGet()
+            val source = listOf(entry)
+            val remote = SharedInventory({
+                readyToApply.complete(Unit)
+                waitAtApply?.await()
+                source
+            }) { _, _, _ -> error("The peer already has the only change") }
+            val result = PhoneFixtures.loopback(
+                { PhoneConnection(PhoneFixtures.second, false, ShareSession()).sync(it, PhoneFixtures.first.certificate, remote) },
+                action,
+            )
+            result.second?.let { throw it }
+            result.first?.let { throw it }
+        }
+
+        override suspend fun listen(
+            peer: Inet4Address?,
+            session: ShareSession,
+            ready: () -> Unit,
+            action: suspend (Socket) -> Unit,
+        ) {
+            listening.incrementAndGet()
+            try {
+                ready()
+                awaitCancellation()
+            } finally {
+                listening.decrementAndGet()
+            }
+        }
+    }
+
+    private suspend fun paired() {
+        val identity = keys.generate(ShareSession())
+        keys.save(PairedPhone(identity, PhoneFixtures.second.certificate, wifi, address), ShareSession())
+    }
+
+    private fun CoroutineScope.controller() = HouseholdSharing(this, keys, access::get, {
+        routeReads.incrementAndGet()
+        link
+    }, stock)
+
+    private suspend fun HouseholdSharing.waitFor(status: SharingStatus) = withTimeout(10_000) {
+        state.first { it.status == status }
+    }
+
+    private suspend fun stopped() = withTimeout(3000) {
+        while (link.watched.get() != 0 || link.listening.get() != 0) delay(5)
+    }
+
+    @Test
+    fun onlyDifferentPrivateHostsOnThisSubnetAreEligible() {
+        val local = WifiAddress(WifiAddress.parse(wifi.local)!!, wifi.prefix)
+        assertTrue(local.accepts(WifiAddress.parse(address)!!))
+        for (text in listOf("192.168.4.0", "192.168.4.255", "192.168.4.20", "192.168.5.20", "10.0.2.16")) {
+            assertFalse(local.accepts(WifiAddress.parse(text)!!))
+        }
+        for (text in listOf(
+            "127.0.0.1", "169.254.3.4", "0.0.0.0", "8.8.8.8", "224.0.0.1", "::1", "phone.local", "10.1", "10.0.0.256",
+            "010.0.0.1", "10.0.0.1:80", "172.32.0.1", "10.0.0.-1", "192.168.1.1/24",
+        )) assertNull(WifiAddress.parse(text))
+        assertFalse(local.accepts(InetAddress.getLoopbackAddress()))
+    }
+
+    @Test
+    fun soloUseAndPermissionDenialNeverOpenASocketOrReadTheRoute() = runBlocking {
+        val app = controller()
+        try {
+            app.open()
+            app.waitFor(SharingStatus.OFF)
+            app.setup()
+            app.waitFor(SharingStatus.ACCESS)
+            assertEquals(0, routeReads.get())
+            assertEquals(0, link.attempts.get())
+            assertFalse(file.exists())
+            access.set(true)
+            app.setup()
+            app.waitFor(SharingStatus.SETUP)
+            assertEquals(0, link.watched.get())
+            app.join("wrong")
+            app.waitFor(SharingStatus.ADDRESS)
+            app.host()
+            app.waitFor(SharingStatus.LISTENING)
+            assertEquals(1, link.listening.get())
+            app.cancel()
+            app.waitFor(SharingStatus.OFF)
+            stopped()
+            assertFalse(file.exists())
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
+    fun editsAndResumeTriggerSyncButIdleAndBackgroundDoNotPoll() = runBlocking {
+        paired()
+        access.set(true)
+        val app = controller()
+        try {
+            app.open()
+            app.waitFor(SharingStatus.SYNCED)
+            assertEquals(listOf(entry), changes)
+            repeat(8) { app.changed() }
+            app.waitFor(SharingStatus.SYNCING)
+            app.waitFor(SharingStatus.SYNCED)
+            delay(950)
+            assertEquals(2, link.attempts.get())
+            app.protectEdits(true)
+            stopped()
+            app.changed()
+            app.protectEdits(false)
+            app.waitFor(SharingStatus.SYNCED)
+            assertEquals(3, link.attempts.get())
+            app.pause()
+            app.waitFor(SharingStatus.PAUSED)
+            stopped()
+            app.close()
+            app.open()
+            app.waitFor(SharingStatus.PAUSED)
+            assertTrue(keys.load()!!.paused)
+            app.retry()
+            app.waitFor(SharingStatus.SYNCED)
+            app.close()
+            stopped()
+            app.changed()
+            delay(550)
+            assertEquals(4, link.attempts.get())
+            app.open()
+            app.waitFor(SharingStatus.SYNCED)
+            app.unpair()
+            app.waitFor(SharingStatus.OFF)
+            stopped()
+            assertNull(keys.load())
+            assertNull(signing.key)
+            assertEquals(listOf(entry), changes)
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
+    fun changedNetworkBootOrPermissionRequiresANewDecision() = runBlocking {
+        paired()
+        val app = controller()
+        try {
+            app.open()
+            assertTrue(app.waitFor(SharingStatus.ACCESS).paired)
+            access.set(true)
+            link.approval = wifi.copy(boot = 16)
+            app.retry()
+            app.waitFor(SharingStatus.REVIEW_WIFI)
+            assertEquals(0, link.attempts.get())
+            link.approval = wifi.copy(handle = 121)
+            app.approveWifi(address)
+            app.waitFor(SharingStatus.REVIEW_WIFI)
+            assertEquals(0, link.attempts.get())
+            app.approveWifi(address)
+            app.waitFor(SharingStatus.SYNCED)
+            assertEquals(1, link.attempts.get())
+            access.set(false)
+            app.open()
+            app.waitFor(SharingStatus.ACCESS)
+            stopped()
+            app.changed()
+            assertEquals(1, link.attempts.get())
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
+    fun restoreUnpairAndNetworkLossEachCancelAnInFlightTransfer() = runBlocking {
+        for (reason in listOf("restore", "unpair", "lost")) {
+            paired()
+            access.set(true)
+            val started = link.attempts.get()
+            val release = CompletableDeferred<Unit>()
+            link.readyToApply = CompletableDeferred()
+            link.waitAtApply = release
+            val app = controller()
+            try {
+                app.open()
+                withTimeout(5000) {
+                    while (link.attempts.get() == started) delay(5)
+                    link.readyToApply.await()
+                }
+                when (reason) {
+                    "restore" -> app.beforeRestore()
+                    "unpair" -> app.unpair()
+                    else -> link.lost!!.invoke()
+                }
+                release.complete(Unit)
+                app.waitFor(if (reason == "lost") SharingStatus.WIFI else SharingStatus.OFF)
+                stopped()
+                assertEquals(emptyList<Change>(), changes)
+                if (reason == "lost") assertNotNull(keys.load()) else assertNull(keys.load())
+            } finally {
+                app.close()
+            }
+        }
+    }
+
+    @Test
+    fun aDifferentSigningKeyOrDamagedSettingsCannotResumeTheOldPairing() = runBlocking {
+        paired()
+        val valid = file.readBytes()
+        signing.key = PhoneFixtures.stranger
+        assertThrows(PairingLost::class.java) { runBlocking { keys.load() } }
+        signing.key = PhoneFixtures.first
+        for (damaged in listOf(valid.copyOf(valid.size - 1), valid + 1.toByte(), ByteArray(8192))) {
+            file.writeBytes(damaged)
+            assertThrows(PairingLost::class.java) { runBlocking { keys.load() } }
+        }
+        val app = controller()
+        try {
+            app.open()
+            app.waitFor(SharingStatus.PAIR_AGAIN)
+            assertEquals(0, routeReads.get())
+            app.unpair()
+            app.waitFor(SharingStatus.OFF)
+            assertNull(keys.load())
+        } finally {
+            app.close()
+        }
+    }
+}
