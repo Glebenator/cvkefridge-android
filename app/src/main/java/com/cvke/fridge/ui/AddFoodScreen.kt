@@ -84,6 +84,8 @@ import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal const val NAME_DELAY_MS = 60L
+
 @Composable
 fun AddFoodScreen(
     viewModel: FridgeViewModel,

@@ -30,39 +30,43 @@ data class ProductForm(
     val checked: Boolean = false,
     val categoryChosen: Boolean = false,
 ) {
-    internal data class Match(val id: String?, val category: Category?, val error: NameError?)
+    internal data class Match(val name: String, val id: String?, val category: Category?, val error: NameError?)
 
-    private fun foodId(text: String, product: Product, foods: FoodTable): String? {
+    private fun foodId(text: String, product: Product, foods: FoodTable, checkActive: () -> Unit): String? {
         if (Names.same(product.name, text)) return product.foodId
-        val identified = FoodMatch.named(text, foods)
+        val identified = FoodMatch.named(text, foods, checkActive)
         if (identified != FoodChoice.None) return identified.food?.id
         return product.foodId?.let(foods::food)?.takeIf { FoodMatch.gives(it, text, foods) }?.id
     }
 
-    internal fun resolve(product: Product, products: List<Product>, foods: FoodTable): Match {
+    internal fun resolve(
+        product: Product, products: FoodSuggestions.Products, foods: FoodTable, checkActive: () -> Unit = {},
+    ): Match {
+        checkActive()
         val previous = product.foodId?.let(foods::food)
-        val id = foodId(name, product, foods)
+        val id = foodId(name, product, foods, checkActive)
         val inferred = product.category == (previous?.category ?: Category.OTHER)
         val category = if (inferred) id?.let(foods::food)?.category ?: Category.OTHER else null
-        return Match(id, category, nameError(product, products))
+        return Match(name, id, category, nameError(product, products))
     }
 
     internal fun withMatch(match: Match): ProductForm =
-        if (categoryChosen || match.category == null) this else copy(category = match.category)
+        if (name != match.name || categoryChosen || match.category == null) this else copy(category = match.category)
 
     fun withName(text: String, product: Product, foods: FoodTable): ProductForm =
-        copy(name = text).let { it.withMatch(it.resolve(product, emptyList(), foods)) }
+        copy(name = text).let { it.withMatch(it.resolve(product, FoodSuggestions.Products(emptyList()), foods)) }
 
-    fun nameError(product: Product, products: List<Product>): NameError? =
-        Names.error(name, Names.MAX_FOOD_LENGTH) { cleaned ->
-            products.any { it.id != product.id && Names.same(it.name, cleaned) }
-        }
+    private fun nameError(product: Product, products: FoodSuggestions.Products): NameError? =
+        Names.error(name, Names.MAX_FOOD_LENGTH) { cleaned -> products.nameInUse(cleaned, product.id) }
 
-    fun action(product: Product, products: List<Product>, foods: FoodTable): InventoryAction.SaveProduct? =
-        action(product, resolve(product, products, foods))
+    internal fun nameError(product: Product, products: List<Product>): NameError? =
+        nameError(product, FoodSuggestions.Products(products))
+
+    internal fun action(product: Product, products: List<Product>, foods: FoodTable): InventoryAction.SaveProduct? =
+        action(product, resolve(product, FoodSuggestions.Products(products), foods))
 
     internal fun action(product: Product, match: Match): InventoryAction.SaveProduct? {
-        if (match.error != null) return null
+        if (match.name != name || match.error != null) return null
         return InventoryAction.SaveProduct(
             product.copy(name = Names.clean(name), category = category, unit = unit, foodId = match.id, note = cleanNote(note)),
         )

@@ -86,6 +86,31 @@ class FoodStockTest {
     }
 
     @Test
+    fun aProductEditChecksOtherOwnersAndDiscardsAnOldResult() {
+        val other = item.copy(id = "different", name = "Farm Yogurt")
+        val products = FoodSuggestions.Products(listOf(item, other))
+        val form = ProductForm.of(item)
+        assertNull(form.copy(name = " FARM  milk ").resolve(item, products, table).error)
+        val duplicate = form.copy(name = "Farm\u00a0YOGURT").resolve(item, products, table)
+        assertEquals(NameError.IN_USE, duplicate.error)
+        val both = FoodSuggestions.Products(listOf(item, other.copy(name = item.name)))
+        assertEquals(NameError.IN_USE, form.resolve(item, both, table).error)
+        val butter = form.copy(name = "Butter")
+        val match = butter.resolve(item, products, table)
+        val later = butter.copy(name = "Eggs")
+        assertSame(later, later.withMatch(match))
+        assertNull(later.action(item, match))
+        val edited = butter.copy(category = Category.SNACKS, categoryChosen = true, note = "For Friday")
+        val saved = checkNotNull(edited.withMatch(match).action(item, match)).product
+        assertEquals("fk-1", saved.foodId)
+        assertEquals(Category.SNACKS, saved.category)
+        assertEquals("For Friday", saved.note)
+        assertThrows(CancellationException::class.java) {
+            butter.resolve(item, products, table) { throw CancellationException() }
+        }
+    }
+
+    @Test
     fun savingWaitsForTheTableAndUsesTheLatestManualFields() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<FoodTable>()

@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +34,8 @@ import com.cvke.fridge.inventory.FreezerMove
 import com.cvke.fridge.inventory.ProductForm
 import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -45,49 +48,63 @@ fun EditProductScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val title = stringResource(R.string.edit_food)
     val ready = state as? FridgeUiState.Ready
-    val product = ready?.inventory?.products?.firstOrNull { it.id == screen.productId }
+    val product = ready?.inventory?.product(screen.productId)
     if (ready == null || product == null) {
         if (ready != null) LaunchedEffect(Unit) { onClose() }
         SubScreen(title, onClose, snackbar, "edit_food_screen", close = true) { NotReady(state, viewModel::load, it) }
         return
     }
-    val products = ready.inventory.products
+    val stock = ready.stock
+    val products = stock?.products
     val submission = rememberFormSubmission(viewModel, onClose)
     var form by rememberSaveable(stateSaver = jsonSaver<ProductForm>()) { mutableStateOf(ProductForm.of(product)) }
-    val name = form.name
-    var result by remember(name, product, products, ready.foods) { mutableStateOf<ProductForm.Match?>(null) }
-    LaunchedEffect(name, product, products, ready.foods) {
-        val snapshot = form
-        val match = withContext(Dispatchers.Default) { snapshot.resolve(product, products, ready.foods) }
-        if (form.name == name) {
-            form = form.withMatch(match)
-            result = match
-        }
-    }
-    var queuedSave by remember(name) { mutableStateOf(false) }
-    fun save() {
-        val match = result
-        if (match == null) {
-            queuedSave = true
-            return
-        }
+    var revision by remember { mutableLongStateOf(0) }
+    var queuedSave by rememberSaveable { mutableStateOf(false) }
+    var result by remember(product, stock) { mutableStateOf<ProductForm.Match?>(null) }
+
+    fun submit(match: ProductForm.Match) {
         val action = form.action(product, match)
         if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
     }
-    LaunchedEffect(queuedSave, result) {
-        if (queuedSave && result != null) {
+
+    val edit = revision
+    LaunchedEffect(edit, product, stock, queuedSave) {
+        if (products == null) return@LaunchedEffect
+        val snapshot = form
+        val match = result ?: run {
+            if (!queuedSave && snapshot.name != product.name) delay(NAME_DELAY_MS)
+            withContext(Dispatchers.Default) { snapshot.resolve(product, products, ready.foods) { ensureActive() } }
+        }
+        if (edit != revision || match.name != form.name || (viewModel.state.value as? FridgeUiState.Ready)?.stock !== stock) return@LaunchedEffect
+        form = form.withMatch(match)
+        result = match
+        if (queuedSave) {
             queuedSave = false
-            save()
+            submit(match)
         }
     }
     val nameError = result?.error?.takeIf { form.checked }?.let { stringResource(it.foodMessage()) }
     EditFormScreen(
         title, "edit_food_screen", snackbar, submission.copy(saving = submission.saving || queuedSave), onClose,
-        onSave = ::save,
+        onSave = {
+            val match = result
+            if (match == null || match.name != form.name || (viewModel.state.value as? FridgeUiState.Ready)?.stock !== stock) {
+                queuedSave = true
+            } else {
+                submit(match)
+            }
+        },
     ) {
-        NameField(form.name, { form = form.copy(name = it) }, nameError)
+        NameField(form.name, { text ->
+            if (text != form.name) {
+                revision++
+                queuedSave = false
+                result = null
+                form = form.copy(name = text)
+            }
+        }, nameError)
         CategoryField(form.category, onSelect = { form = form.copy(category = it, categoryChosen = true) })
-        if (ready.inventory.batches.any { it.productId == product.id }) {
+        if (stock?.batches?.hasBatches(product.id) != false) {
             Text(
                 stringResource(R.string.edit_food_unit_note, stringResource(unitName(product.unit))),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -112,8 +129,8 @@ fun EditBatchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val title = stringResource(R.string.edit_batch)
     val ready = state as? FridgeUiState.Ready
-    val batch = ready?.inventory?.batches?.firstOrNull { it.id == screen.batchId }
-    val product = ready?.inventory?.products?.firstOrNull { it.id == batch?.productId }
+    val batch = ready?.inventory?.batch(screen.batchId)
+    val product = batch?.let { ready.inventory.product(it.productId) }
     if (ready == null || batch == null || product == null) {
         if (ready != null) LaunchedEffect(Unit) { onClose() }
         SubScreen(title, onClose, snackbar, "edit_batch_screen", close = true) { NotReady(state, viewModel::load, it) }
