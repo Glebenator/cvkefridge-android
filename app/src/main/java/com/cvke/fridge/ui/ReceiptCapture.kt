@@ -45,6 +45,7 @@ private val RECEIPT_SCANNER = ScannerConfig(
     title = R.string.receipt_scan,
     screenTag = "receipt_scan_screen",
     panelTag = "receipt_panel",
+    combineAccessAndPanel = true,
     windowHeightRatio = null,
     askTitle = R.string.receipt_allow,
     askBody = R.string.receipt_ask,
