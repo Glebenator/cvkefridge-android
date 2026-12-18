@@ -75,10 +75,9 @@ fun TabsScreen(
     viewModel: FridgeViewModel,
     entryRequest: FridgeViewModel.EntryRequest?,
     snackbar: SnackbarHostState,
-    onAddFood: (openAreaId: String?) -> Unit,
+    onAddFood: (Screen.AddFood) -> Unit,
     onScan: (openAreaId: String?) -> Unit,
     onOpenFood: (Screen.Food) -> Unit,
-    onAddAgain: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
     onBackup: () -> Unit,
 ) {
@@ -107,7 +106,8 @@ fun TabsScreen(
     }
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
     fun openArea() = filter.areaId.takeIf { tab == Tab.MY_FRIDGE }
-    fun addFood() = onAddFood(openArea())
+    fun addFood() = onAddFood(Screen.AddFood(openAreaId = openArea()))
+    fun addAgain(productId: String) = onAddFood(Screen.AddFood(productId, openArea()))
     fun scan() = onScan(openArea())
 
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).asPaddingValues()
@@ -137,6 +137,7 @@ fun TabsScreen(
                         filter,
                         onFilterChange = { filter = it },
                         onAddFood = ::addFood,
+                        onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
                         onManageAreas = onManageAreas,
@@ -145,7 +146,7 @@ fun TabsScreen(
                     Tab.HISTORY -> HistoryScreen(
                         viewModel,
                         onOpenFood = { onOpenFood(Screen.Food(it)) },
-                        onAddAgain = onAddAgain,
+                        onAddAgain = ::addAgain,
                         insets = insets,
                     )
                     Tab.SETTINGS -> SettingsScreen(viewModel, insets, onBackup)
