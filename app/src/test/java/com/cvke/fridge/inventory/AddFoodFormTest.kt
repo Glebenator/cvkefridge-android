@@ -69,20 +69,20 @@ class AddFoodFormTest {
         assertEquals("f-butter", form.foodId)
         assertEquals(Category.DAIRY, form.category)
 
-        assertEquals(estimated("2026-12-12"), form.estimate(products, areas, foods, today))
+        assertEquals(estimated("2026-12-12"), form.estimate(areas, foods, today))
     }
 
     @Test
     fun aNameOfMoreThanOneFoodNeedsAChoice() {
         val typed = AddFoodForm().withName("Cheese", foods, areas)
         assertNull(typed.foodId)
-        assertNull(typed.estimate(products, areas, foods, today))
+        assertNull(typed.estimate(areas, foods, today))
         assertEquals(listOf("f-hard", "f-soft"), typed.choices)
         assertEquals(emptyList<Suggestion>(), typed.suggestions(products, foods))
 
         val selected = typed.withChoice(softCheese, foods, areas)
         assertEquals("Cheese", selected.name)
-        assertEquals(estimated("2026-11-19"), selected.estimate(products, areas, foods, today))
+        assertEquals(estimated("2026-11-19"), selected.estimate(areas, foods, today))
 
         assertEquals(emptyList<Suggestion>(), selected.suggestions(products, foods))
     }
@@ -105,9 +105,9 @@ class AddFoodFormTest {
     fun aChangeOfTheStorageAreaGivesANewEstimateAndKeepsAPrintedDate() {
         val form = AddFoodForm().withName("Butter", foods, areas)
         val frozen = form.copy(storageAreaId = "freezer")
-        assertEquals(estimated("2027-05-11"), ExpiryChoice.expiry(frozen.expiry, frozen.estimate(products, areas, foods, today)))
+        assertEquals(estimated("2027-05-11"), ExpiryChoice.expiry(frozen.expiry, frozen.estimate(areas, foods, today)))
 
-        assertNull(form.copy(storageAreaId = "pantry-1").estimate(products, areas, foods, today))
+        assertNull(form.copy(storageAreaId = "pantry-1").estimate(areas, foods, today))
 
         val printed = form.copy(expiry = ExpiryInput.Printed(date("2026-11-20"))).copy(storageAreaId = "freezer")
         assertEquals(
@@ -298,7 +298,7 @@ class AddFoodFormTest {
     @Test
     fun theFoodOfAScanGivesTheEstimatedDate() {
         val scanned = AddFoodForm.scanned(Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter"), "fridge", '.')
-        assertEquals(estimated("2026-12-12"), scanned.estimate(products, areas, foods, today))
+        assertEquals(estimated("2026-12-12"), scanned.estimate(areas, foods, today))
         assertEquals(estimated("2026-12-12"), scanned.action(products, areas, foods, today)?.expiry)
     }
 

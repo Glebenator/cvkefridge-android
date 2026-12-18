@@ -1,8 +1,10 @@
+// Add a batch from a typed name, a saved product or a package scan.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,11 +66,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
+import com.cvke.fridge.core.Food
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.ExpiryChoice
 import com.cvke.fridge.inventory.ExpiryInput
+import com.cvke.fridge.inventory.FoodSuggestions
 import com.cvke.fridge.inventory.Suggestion
 import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
@@ -74,39 +81,11 @@ import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.BrandSpinner
 import java.text.DecimalFormatSymbols
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/**
- * The form that adds food by hand: the name, the category, the quantity and the unit, the storage area, and the
- * expiry date. The form is one short screen (`docs/research/competitor-apps.md` in the cvkefridge repository,
- * section 8.3). The name field suggests the foods of the table of foods and the products in the inventory. A name of
- * a product in the inventory adds a batch to that product. The expiry date starts as the estimated date for the food
- * and the storage area, and it is never today by default. "Save and add another" keeps the form open, with the
- * storage area. An empty name field suggests the foods that the person had before and has none of now, and such a
- * food gets the storage area of its newest batch and its usual quantity.
- *
- * "Add again" and "Add a batch" open the form with the name of the product, the storage area
- * of its newest batch, its usual quantity, and the estimated date from today. A date of an earlier batch is never in
- * the form.
- *
- * After a scan ([Screen.AddFood.scan]), the form opens with the values of the product lookup: the name, the category,
- * the food of the table of foods, and the quantity of the package. The form says where the values come from. The
- * expiry date is the printed date of a GS1 2D barcode, and the field says that it came from the barcode; with no such
- * date, the field shows that the date is an estimate. Everything stays editable. "Scan date" below the expiry date
- * opens the date scanner ([DateScanScreen]), and the date that the person accepts there becomes the printed date. A
- * printed date has its date type below it ("Use by", "Best before", or "Not known"). The barcode and the date scanner
- * fill it in when they give it. When Open Food Facts does not have the
- * barcode, the name is empty and has the focus, and the barcode stays. "Save and scan next" saves and shows the
- * scanner again. The name field of an empty form has a button that opens the scanner.
- *
- * The form can give the food a photo: "Take a photo" opens the camera app, and "Choose a photo" opens the photo picker
- * (see [rememberPhotoSources]). The field is at the end of the form, because the photo is optional. It is there for a
- * new food, and for a food in the inventory with no photo. The app makes the photo at once, and the product gets it
- * after the save.
- *
- * A write that fails leaves the form as it is, with a message above the buttons.
- *
- * @param onSaved The changes are in the change log. It gets true for "Save and scan next".
- */
+private class AddStock(val products: FoodSuggestions.Products, val inStock: Set<String>)
+
 @Composable
 fun AddFoodScreen(
     viewModel: FridgeViewModel,
@@ -128,14 +107,27 @@ fun AddFoodScreen(
         SubScreen(stringResource(R.string.add_food), onClose, snackbar, "add_food_screen", close = true) { NotReady(state, viewModel::load, it) }
         return
     }
-    val products = ready.inventory.products
+    LaunchedEffect(ready.foods) {
+        withContext(Dispatchers.Default) { FoodSuggestions.prepare(ready.foods) }
+    }
+    var stock by remember(ready.inventory) { mutableStateOf<AddStock?>(null) }
+    LaunchedEffect(ready.inventory) {
+        stock = withContext(Dispatchers.Default) {
+            AddStock(
+                FoodSuggestions.Products(ready.inventory.products),
+                ready.inventory.activeBatches.mapTo(HashSet()) { it.productId },
+            )
+        }
+    }
+    val products = stock?.products ?: remember { FoodSuggestions.Products(emptyList()) }
+    val inStock = stock?.inStock.orEmpty()
     val areas = ready.inventory.storageAreas
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
     val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
     var form by rememberSaveable(stateSaver = jsonSaver<AddFoodForm>()) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)
-        val existing = products.firstOrNull { it.id == screen.productId }
+        val existing = screen.productId?.let(ready.inventory::product)
         val initial = when {
             existing != null -> {
                 val values = AddAgain.values(ready.inventory, existing.id, forScan = scan != null)
@@ -152,8 +144,18 @@ fun AddFoodScreen(
         }
         mutableStateOf(if (screen.openAreaId == area) initial.withArea(area) else initial)
     }
+    val pending = form.pendingName
+    val matching = pending != null && ready.foods.foods.isNotEmpty()
+    LaunchedEffect(pending, ready.foods) {
+        if (pending != null && matching) {
+            val snapshot = form
+            val match = withContext(Dispatchers.Default) { snapshot.resolve(pending, ready.foods) }
+            if (form.pendingName == pending) form = form.withMatch(match, ready.foods, areas)
+        }
+    }
+
     var another by rememberSaveable { mutableStateOf(false) }
-    // The path of the photo of the form. It stays when Android stops the app in the background.
+
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     val amountFocus = remember { FocusRequester() }
@@ -164,7 +166,7 @@ fun AddFoodScreen(
             scan != null -> onSaved(another)
             another -> {
                 form = form.next().copy(areaKept = screen.openAreaId == form.storageAreaId)
-                // The saved food got the photo.
+
                 photo = null
                 nameFocus.requestFocus()
             }
@@ -180,20 +182,26 @@ fun AddFoodScreen(
     }
     ScannedDateEffect(viewModel, token) { form = form.withScannedDate(it) }
     val sources = rememberPhotoSources(contracts, viewModel::newCameraCapture) { viewModel.makeFormPhoto(token, it) }
-    // With no name from the lookup, the person types the name first.
+
     var focusAsked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!focusAsked && scan != null && form.name.isEmpty()) nameFocus.requestFocus()
         focusAsked = true
     }
 
-    val existing = form.product(products)
-    val conflict = form.barcodeConflict(products)
-    val separateName = if (conflict == null) form.separateName(products, ready.foods) else null
-    // A food in the inventory that has a photo keeps it. The form then has no photo field.
+    val existing = if (matching) null else form.product(products)
+    val conflict = if (matching) null else form.barcodeConflict(products)
+    val separateName = if (!matching && conflict == null) form.separateName(products, ready.foods) else null
+
     val photoField = existing == null || photos[existing.id] == null
+    var queuedSave by remember(form.name) { mutableStateOf<Boolean?>(null) }
+    val canSave = !saving && !makingPhoto && queuedSave == null
     fun save(addAnother: Boolean) {
         if (saving || makingPhoto) return
+        if (matching || stock == null) {
+            queuedSave = addAnother
+            return
+        }
         val action = form.action(products, areas, ready.foods, ready.today)
         if (action == null) {
             form = form.copy(checked = true)
@@ -207,9 +215,16 @@ fun AddFoodScreen(
         }
     }
 
-    val inStock = remember(ready.inventory) { ready.inventory.activeBatches.mapTo(HashSet()) { it.productId } }
+    LaunchedEffect(queuedSave, matching, stock) {
+        val addAnother = queuedSave ?: return@LaunchedEffect
+        if (!matching && stock != null) {
+            queuedSave = null
+            save(addAnother)
+        }
+    }
+
     val area = areas.firstOrNull { it.id == form.storageAreaId }
-    val suggested = form.estimate(products, areas, ready.foods, ready.today)
+    val suggested = form.estimate(areas, ready.foods, ready.today)
     val nameError = when {
         conflict != null -> stringResource(R.string.error_barcode_owner, conflict.name)
         form.checked -> form.nameError()?.let { stringResource(it.foodMessage()) }
@@ -263,14 +278,14 @@ fun AddFoodScreen(
                 TextButton(
                     onClick = { save(addAnother = true) },
                     modifier = Modifier.heightIn(min = 52.dp).testTag(if (scan != null) "save_scan_next" else "save_another"),
-                    enabled = !saving && !makingPhoto,
+                    enabled = canSave,
                 ) {
                     Text(stringResource(if (scan != null) R.string.action_save_and_scan_next else R.string.action_save_and_add_another))
                 }
                 Button(
                     onClick = { save(addAnother = false) },
                     modifier = Modifier.widthIn(min = 144.dp).heightIn(min = 52.dp).testTag("save"),
-                    enabled = !saving && !makingPhoto,
+                    enabled = canSave,
                 ) {
                     Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
@@ -281,11 +296,11 @@ fun AddFoodScreen(
     ) { padding ->
         FormColumn(padding) {
             if (scan != null) ScanNote(scan)
-            // A new food can come from a barcode. The card is first in the form, so the scanner is one tap away.
+
             if (showBanner) ScanCard(::requestScan)
             TextField(
                 value = form.name,
-                onValueChange = { form = form.withName(it, ready.foods, areas) },
+                onValueChange = { form = form.editingName(it) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(nameFocus)
@@ -327,23 +342,30 @@ fun AddFoodScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                 singleLine = true,
             )
-            // An empty name field shows the foods that the person added, used, or threw away last. A form after a scan
-            // has its own name, so it does not show them.
-            val recent = scan == null && form.name.isBlank()
-            val suggestions = remember(form.name, form.foodId, products, ready.foods, ready.recent, recentHidden, recent) {
-                if (recent) {
-                    AddAgain.shown(ready.recent, recentHidden).map(Suggestion::OfProduct)
-                } else {
-                    form.suggestions(products, ready.foods)
+
+            val forms = remember(form.choices, ready.foods) { form.choices.mapNotNull(ready.foods::food) }
+            val formsView = remember { BringIntoViewRequester() }
+            if (forms.isNotEmpty()) {
+                FoodForms(forms, form.foodId, Modifier.bringIntoViewRequester(formsView)) { food ->
+                    focus.clearFocus()
+                    form = form.withChoice(food, ready.foods, areas)
                 }
             }
-            val showSuggestions = nameFocused && suggestions.isNotEmpty()
-            // On a small screen with the keyboard open, the suggestions can be below the visible part of the form.
-            val suggestionsView = remember { BringIntoViewRequester() }
-            LaunchedEffect(showSuggestions, suggestions) {
-                if (showSuggestions) suggestionsView.bringIntoView()
+
+            val recent = scan == null && form.name.isBlank()
+            val suggestions = when {
+                !nameFocused || matching || stock == null -> emptyList()
+                recent -> AddAgain.shown(ready.recent, recentHidden).map(Suggestion::OfProduct)
+                else -> nameSuggestions(form, products, ready.foods)
             }
-            if (showSuggestions) {
+            val suggestionsView = remember { BringIntoViewRequester() }
+            LaunchedEffect(nameFocused, forms, suggestions) {
+                if (nameFocused) {
+                    if (forms.isNotEmpty()) formsView.bringIntoView()
+                    else if (suggestions.isNotEmpty()) suggestionsView.bringIntoView()
+                }
+            }
+            if (suggestions.isNotEmpty()) {
                 Suggestions(
                     suggestions,
                     modifier = Modifier.bringIntoViewRequester(suggestionsView),
@@ -353,8 +375,7 @@ fun AddFoodScreen(
                     onSelect = { suggestion ->
                         focus.clearFocus()
                         val selected = form.withSuggestion(suggestion, ready.foods, areas)
-                        // A product that the person had before, and each recent food, gets its storage area and its
-                        // usual quantity.
+
                         val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { recent || it.id !in inStock }
                         form = if (product == null || scan != null || selected.product(products) != product) {
                             selected
@@ -415,7 +436,7 @@ fun AddFoodScreen(
                 input = form.expiry,
                 expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
                 suggested = suggested,
-                estimateHint = estimateHint(form.food(products, ready.foods), area?.kind),
+                estimateHint = estimateHint(form.food(ready.foods), area?.kind),
                 onChange = { form = form.withExpiry(it) },
                 onScanDate = { onScanDate(token) },
                 dateType = form.dateType,
@@ -446,16 +467,12 @@ fun AddFoodScreen(
                     },
                 )
             }
-            form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
+            if (!matching) form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
             if (failed != null) SaveFailedNote(failed.reason)
         }
     }
 }
 
-/**
- * The photo of the add form: "Take a photo" and "Choose a photo", or the photo with "Change photo" and "Remove". While
- * the app makes the photo, the field says so, and screen readers hear it.
- */
 @Composable
 private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSources, onRemove: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -502,15 +519,42 @@ private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSource
     }
 }
 
-/**
- * The suggestions below the name field. A product in the inventory says so, and a product that the person had before
- * says that also. A food of the table shows the text that tells it from the other foods with the same name. A food
- * that agrees with the text by an alias shows that alias after its name, in a quieter colour: "Cheese · Camembert".
- * The list of recent foods has a [title], and each of its products has a button that removes it from the list.
- *
- * @param inStock The products with an active batch.
- * @param onRemove Removes a product from the list of recent foods, or null for a list that is not the recent foods.
- */
+@Composable
+private fun nameSuggestions(form: AddFoodForm, products: FoodSuggestions.Products, foods: FoodTable): List<Suggestion> {
+    val result = remember(form.name, form.foodId, form.choices, products, foods) { mutableStateOf(emptyList<Suggestion>()) }
+    LaunchedEffect(result) {
+        result.value = withContext(Dispatchers.Default) { form.suggestions(products, foods) }
+    }
+    return result.value
+}
+
+@Composable
+private fun FoodForms(foods: List<Food>, selected: String?, modifier: Modifier, onSelect: (Food) -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.food_form_prompt),
+            modifier = Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (food in foods) {
+                val chosen = food.id == selected
+                val label = food.subtitle?.let { stringResource(R.string.food_with_subtitle, food.name, it) } ?: food.name
+                FilterChip(
+                    selected = chosen,
+                    onClick = { onSelect(food) },
+                    label = { Text(label, Modifier.padding(vertical = 6.dp)) },
+                    leadingIcon = if (chosen) ({ Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)) }) else null,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("food_form_${food.id}"),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun Suggestions(
     suggestions: List<Suggestion>,
@@ -579,11 +623,6 @@ private fun Suggestions(
     }
 }
 
-/**
- * Where the values of a scan come from, above the fields: "From Open Food Facts", or that the person must type the
- * name. It also shows the barcode that the food keeps. A product in the inventory needs no note: the name field says
- * that the form adds a batch to it.
- */
 @Composable
 private fun ScanNote(scan: Scanned, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -609,10 +648,6 @@ private fun ScanNote(scan: Scanned, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * The text below the expiry date while it is the printed date of the GS1 barcode of the scan: the date came from the
- * barcode, with its kind when the barcode gives it. It is null for another date.
- */
 @Composable
 private fun barcodeDateNote(scan: Scanned?, expiry: ExpiryInput): String? {
     val fromBarcode = AddFoodForm.scannedExpiry(scan)
@@ -623,7 +658,6 @@ private fun barcodeDateNote(scan: Scanned?, expiry: ExpiryInput): String? {
     }
 }
 
-/** The name of a kind of printed date, for example "Best before". */
 @androidx.annotation.StringRes
 fun DateKind.label(): Int = when (this) {
     DateKind.USE_BY -> R.string.date_kind_use_by

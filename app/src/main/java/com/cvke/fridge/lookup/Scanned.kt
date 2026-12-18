@@ -66,6 +66,11 @@ object ScannedFoods {
         )
     }
 
+    private const val EAN_13_LENGTH = 13
+
+    internal fun storedBarcode(code: String): String =
+        if (code.length == EAN_13_LENGTH && code.all { it in '0'..'9' }) code else Barcodes.normalize(code) ?: code
+
     fun productWithBarcode(products: List<Product>, barcode: String): Product? =
-        products.firstOrNull { product -> product.barcode?.let { (Barcodes.normalize(it) ?: it) == barcode } == true }
+        products.firstOrNull { it.barcode?.let(::storedBarcode) == barcode }
 }

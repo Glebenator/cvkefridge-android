@@ -6,6 +6,7 @@ import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.lookup.FoodMatch
+import com.cvke.fridge.lookup.ScannedFoods
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,5 +158,27 @@ class FoodSuggestionsTest {
         for (query in listOf("café", "jamón", "Philadelphia", "Oatly", "Kerrygold", "Alpro", "Lurpak", "🥛", " ".repeat(100))) {
             assertTrue(query, ids(query).isEmpty())
         }
+    }
+
+    @Test
+    fun indexedProductsKeepNameAndBarcodeIdentityAndTheBestTwoMatches() {
+        val original = Product("p", "Café  milk", Category.BEVERAGE, null, "036000291452", "fk-27")
+        val products = listOf(
+            original,
+            original.copy(id = "c", name = "Milk powder", barcode = "4006-3813 33931", foodId = "fk-465"),
+            original.copy(id = "b", name = "Milk carton", barcode = "5449000000996", foodId = null),
+            original.copy(id = "a", name = "Milk", barcode = "04006381333931", foodId = null),
+        )
+        val index = FoodSuggestions.Products(products)
+        assertEquals(original, index.named("  café MILK "))
+        for (code in listOf("0036000291452", "4006381333931", "5449000000996", "3017620422003")) {
+            assertEquals(ScannedFoods.productWithBarcode(products, code), index.withBarcode(code))
+        }
+        assertEquals("c", index.withBarcode("4006381333931")?.id)
+        assertEquals("b", index.withBarcode("5449000000996")?.id)
+        assertEquals(listOf("a", "b"), ids("milk", products).take(2))
+        assertEquals("p", ids("cafe milk", products).first())
+        assertTrue(ids("cafe milk", products).none { it == "fk-27" })
+        assertEquals(emptyList<Suggestion>(), FoodSuggestions.find("milk", index, table, limit = 0))
     }
 }

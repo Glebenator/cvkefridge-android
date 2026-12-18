@@ -11,11 +11,11 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import com.cvke.fridge.inventory.FoodSuggestions.Products
 import com.cvke.fridge.lookup.FoodChoice
 import com.cvke.fridge.lookup.FoodMatch
 import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
-import com.cvke.fridge.lookup.ScannedFoods
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -54,19 +54,18 @@ data class AddFoodForm(
 
     val keepUnit: Boolean get() = unitSpecified || quantityEdited
 
-    fun barcodeConflict(products: List<Product>): Product? {
+    fun barcodeConflict(products: Products): Product? {
         val code = barcode ?: return null
-        return ScannedFoods.productWithBarcode(products, code)?.takeUnless { it == product(products) }
+        return products.withBarcode(code)?.takeUnless { it == product(products) }
     }
 
-    private fun namedProduct(products: List<Product>): Product? =
-        if (name.isBlank()) null else products.firstOrNull { Names.same(it.name, name) }
+    fun product(products: List<Product>): Product? = product(Products(products))
 
-    fun product(products: List<Product>): Product? {
-        val match = namedProduct(products) ?: return null
+    fun product(products: Products): Product? {
+        val match = products.named(name) ?: return null
         if (foodId != match.foodId) return null
         if (categoryChosen && category != match.category) return null
-        if (barcode != null && match.barcode != null && ScannedFoods.productWithBarcode(products, barcode) != match) return null
+        if (barcode != null && match.barcode != null && products.withBarcode(barcode) != match) return null
         if (storageText != null && match.storageText != null && storageText != match.storageText) return null
         if (keepUnit && unit != match.unit && convertedQuantity(match.unit) == null) return null
         return match
@@ -82,17 +81,17 @@ data class AddFoodForm(
         }
     }
 
-    fun separateName(products: List<Product>, foods: FoodTable): String? {
-        if (namedProduct(products) == null || product(products) != null) return null
+    fun separateName(products: Products, foods: FoodTable): String? {
+        if (products.named(name) == null || product(products) != null) return null
         val label = barcode ?: foodId?.let(foods::food)?.subtitle?.take(40)
         val base = Names.clean(name)
         return generateSequence(1) { it + 1 }.map { index ->
             val suffix = if (label != null && index == 1) " ($label)" else " (${index + 1})"
             Names.truncate(base, Names.MAX_FOOD_LENGTH - suffix.length) + suffix
-        }.first { candidate -> products.none { Names.same(it.name, candidate) } }
+        }.first { candidate -> products.named(candidate) == null }
     }
 
-    fun food(products: List<Product>, foods: FoodTable): Food? = (product(products)?.foodId ?: foodId)?.let(foods::food)
+    fun food(foods: FoodTable): Food? = foodId?.let(foods::food)
 
     private fun choiceOf(text: String, foods: FoodTable): FoodChoice = when {
         lookup == null -> FoodMatch.named(text, foods)
@@ -186,8 +185,10 @@ data class AddFoodForm(
         return copy(storageAreaId = kind?.let { areaOfKind(it, startAreaId, areas) } ?: startAreaId)
     }
 
-    fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? =
-        StorageAdvices.of(storageText ?: product(products)?.storageText, food(products, foods))
+    fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? = storageAdvice(Products(products), foods)
+
+    fun storageAdvice(products: Products, foods: FoodTable): StorageAdvice? =
+        StorageAdvices.of(storageText ?: product(products)?.storageText, food(foods))
 
     fun withExpiry(input: ExpiryInput): AddFoodForm = copy(expiry = input, dateType = dateType.takeIf { input is ExpiryInput.Printed })
 
@@ -198,15 +199,17 @@ data class AddFoodForm(
 
     fun withArea(id: String): AddFoodForm = copy(storageAreaId = id, areaKept = true)
 
-    fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> {
+    fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> = suggestions(Products(products), foods)
+
+    fun suggestions(products: Products, foods: FoodTable): List<Suggestion> {
         if (pendingName != null || product(products) != null || (foodChosen && foodId in choices)) return emptyList()
         val food = foodId?.let(foods::food)
         if (food != null && (Names.same(food.name, name) || Names.clean(name).lowercase() in food.aliases)) return emptyList()
         return FoodSuggestions.find(name, products, foods, exclude = choices)
     }
 
-    fun estimate(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): ExpiryDate? {
-        val food = food(products, foods) ?: return null
+    fun estimate(areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): ExpiryDate? {
+        val food = food(foods) ?: return null
         val area = areas.firstOrNull { it.id == storageAreaId } ?: return null
         return foods.estimate(food.id, area.kind, today)
     }
@@ -215,7 +218,10 @@ data class AddFoodForm(
 
     fun quantityError(): TypedQuantity.Error? = QuantityText.parse(quantity) as? TypedQuantity.Error
 
-    fun action(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
+    fun action(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? =
+        action(Products(products), areas, foods, today)
+
+    fun action(products: Products, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
         if (pendingName != null && foods.foods.isNotEmpty()) return null
         if (nameError() != null || barcodeConflict(products) != null || areas.none { it.id == storageAreaId }) return null
         val existing = product(products)
@@ -229,7 +235,7 @@ data class AddFoodForm(
             foodId = if (existing != null) existing.foodId else foodId,
             quantity = amount,
             storageAreaId = storageAreaId,
-            expiry = ExpiryChoice.expiry(expiry, estimate(products, areas, foods, today), dateType),
+            expiry = ExpiryChoice.expiry(expiry, estimate(areas, foods, today), dateType),
             barcode = barcode,
             note = cleanNote(note),
             storageText = storageText,

@@ -8,10 +8,12 @@ import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.FoodEntry
 import com.cvke.fridge.lookup.FoodMatch
+import com.cvke.fridge.lookup.ScannedFoods
 import com.cvke.fridge.lookup.foodWord
 import com.cvke.fridge.lookup.isPetProduct
 import com.cvke.fridge.lookup.singular
 import com.cvke.fridge.lookup.withoutAccents
+import java.util.TreeMap
 
 sealed interface Suggestion {
     data class OfProduct(val product: Product) : Suggestion
@@ -37,7 +39,7 @@ object FoodSuggestions {
         MISSPELLED, MISSPELLED_WORD, MISSPELLED_ALIAS_WORD,
     }
 
-    private class Label(val text: String) {
+    internal class Label(val text: String) {
         val words = Names.words(withoutAccents(text))
         val stems = words.map(::foodWord)
         val plain = words.joinToString(" ")
@@ -92,11 +94,13 @@ object FoodSuggestions {
         }
     }
 
-    @Volatile
     private var labels: Labels? = null
 
-    private fun labels(foods: FoodTable): Labels = labels?.takeIf { it.table === foods } ?: Labels(foods).also {
-        if (foods.foods.isNotEmpty()) labels = it
+    @Synchronized
+    private fun labels(foods: FoodTable): Labels = labels?.takeIf { it.table === foods } ?: Labels(foods).also { labels = it }
+
+    internal fun prepare(foods: FoodTable) {
+        if (foods.foods.isNotEmpty()) labels(foods)
     }
 
     private data class Match(val rank: Rank, val alias: String? = null)
@@ -148,29 +152,59 @@ object FoodSuggestions {
         return if (oneEdit) 1 else 2
     }
 
-    private fun products(query: Label, products: List<Product>, limit: Int): List<Suggestion.OfProduct> = products
-        .mapNotNull { product ->
-            val name = Label(product.name)
-            val rank = when {
-                name.plain == query.plain -> Rank.EXACT
-                name.plain.startsWith(query.plain) -> Rank.NAME_START
-                name.contains(query, partial = true) -> Rank.NAME_PART
-                name.typo(query) -> Rank.MISSPELLED
-                else -> return@mapNotNull null
+    class Products(products: List<Product>) {
+        private val names = TreeMap<String, Product>(String.CASE_INSENSITIVE_ORDER)
+        private val barcodes = HashMap<String, Product>()
+        private val byInitial = HashMap<Char, MutableList<Pair<Label, Product>>>()
+        internal val known = products.mapNotNullTo(HashSet()) { it.foodId }
+
+        init {
+            for (product in products) {
+                names.putIfAbsent(Names.clean(product.name), product)
+                product.barcode?.let { barcodes.putIfAbsent(ScannedFoods.storedBarcode(it), product) }
+                val label = Label(product.name)
+                val entry = label to product
+                for (letter in label.words.mapTo(HashSet()) { it.first() }) {
+                    byInitial.getOrPut(letter) { ArrayList() }.add(entry)
+                }
             }
-            rank to product
         }
-        .sortedWith(
-            compareBy<Pair<Rank, Product>> { it.first }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }
-                .thenBy { it.second.id },
-        )
-        .take(minOf(MAX_PRODUCTS, limit))
-        .map { Suggestion.OfProduct(it.second) }
+
+        fun named(name: String): Product? = names[Names.clean(name)]
+
+        fun withBarcode(barcode: String): Product? = barcodes[barcode]
+
+        internal fun matching(query: Label, limit: Int): List<Suggestion.OfProduct> {
+            val best = ArrayList<Pair<Rank, Product>>(MAX_PRODUCTS)
+            val wanted = minOf(MAX_PRODUCTS, limit)
+            for ((name, product) in byInitial[query.plain.first()].orEmpty()) {
+                val rank = when {
+                    name.plain == query.plain -> Rank.EXACT
+                    name.plain.startsWith(query.plain) -> Rank.NAME_START
+                    name.contains(query, partial = true) -> Rank.NAME_PART
+                    name.typo(query) -> Rank.MISSPELLED
+                    else -> continue
+                }
+                val candidate = rank to product
+                val index = best.indexOfFirst { productOrder.compare(candidate, it) < 0 }.let { if (it < 0) best.size else it }
+                if (index >= wanted) continue
+                if (best.size == wanted) best.removeAt(best.lastIndex)
+                best.add(index, candidate)
+            }
+            return best.map { Suggestion.OfProduct(it.second) }
+        }
+    }
+
+    private val productOrder = compareBy<Pair<Rank, Product>> { it.first }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }
+        .thenBy { it.second.id }
+
+    fun find(query: String, products: List<Product>, foods: FoodTable, limit: Int = 4): List<Suggestion> =
+        find(query, Products(products), foods, limit)
 
     fun find(
         query: String,
-        products: List<Product>,
+        products: Products,
         foods: FoodTable,
         limit: Int = 4,
         exclude: List<String> = emptyList(),
@@ -179,7 +213,7 @@ object FoodSuggestions {
         val text = Names.clean(query).lowercase()
         val original = Label(text)
         if (original.plain.length < 2) return emptyList()
-        val saved = products(original, products, limit)
+        val saved = products.matching(original, limit)
         if (saved.size == limit || foods.foods.isEmpty() || isPetProduct(text)) return saved
         val cleaned = text.replace(amount, "").replace(count, "").replace(descriptions, "")
         val label = Label(FoodMatch.index(foods).joinCompound(cleaned))
@@ -188,7 +222,7 @@ object FoodSuggestions {
         val stated = if (label.words.size == 1) emptySet() else FoodMatch.stated(cleaned, foods).mapTo(HashSet()) { it.id }
         val coloured = if (label.words.size == 2 && label.words.first() in colours) label.stems.last() else null
         val taken = saved.mapNotNullTo(HashSet()) { it.product.foodId } + exclude
-        val known = products.mapNotNullTo(HashSet()) { it.foodId }
+        val known = products.known
         val index = labels(foods).byInitial
         val candidates = if (coloured == null) index[label.plain.first()].orEmpty()
         else (index[label.plain.first()].orEmpty() + index[coloured.first()].orEmpty()).distinct()

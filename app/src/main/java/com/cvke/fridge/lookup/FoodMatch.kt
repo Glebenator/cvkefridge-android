@@ -63,18 +63,14 @@ object FoodMatch {
 
     private val substitutePhrases = listOf(setOf("plant", "based"), setOf("meat", "free"), setOf("dairy", "free"))
 
-    @Volatile
     private var prepared: FoodIndex? = null
 
+    @Synchronized
     internal fun index(foods: FoodTable): FoodIndex {
         prepared?.takeIf { it.table === foods }?.let { return it }
         val result = FoodIndex(foods)
         if (foods.foods.isNotEmpty()) prepared = result
         return result
-    }
-
-    fun prepare(foods: FoodTable) {
-        index(foods)
     }
 
     private fun fits(alias: Set<String>, from: FoodEntry, to: FoodEntry): Boolean {
