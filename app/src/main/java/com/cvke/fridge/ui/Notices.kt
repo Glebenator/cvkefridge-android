@@ -21,17 +21,23 @@ data class Notice(
         get() = restorePhoto != null || message is NoticeMessage.Deleted || retry is InventoryAction.Undo
 }
 
-internal class Notices {
+internal class Notices(private val onPhotoReleased: () -> Unit = {}) {
     private val current = MutableStateFlow<Notice?>(null)
     val visible = current.asStateFlow()
     private var lastId = 0L
 
-    fun post(message: NoticeMessage, retry: InventoryAction? = null, restorePhoto: RemovedPhoto? = null) {
+    private inline fun replace(show: () -> Unit) {
+        val previous = current.value
+        show()
+        if (previous?.canRestorePhoto == true && current.value?.canRestorePhoto != true) onPhotoReleased()
+    }
+
+    fun post(message: NoticeMessage, retry: InventoryAction? = null, restorePhoto: RemovedPhoto? = null) = replace {
         current.value = Notice(++lastId, message, retry = retry, restorePhoto = restorePhoto)
     }
 
-    fun saved(plan: Planned.Changes, added: List<Change>) {
-        val message = plan.message ?: return endStockActions()
+    fun saved(plan: Planned.Changes, added: List<Change>) = replace {
+        val message = plan.message ?: return@replace endStockActions()
         val undo = if (plan.undoable) InventoryAction.Undo(added.map(Change::id)) else null
         current.value = Notice(++lastId, message, undo)
     }

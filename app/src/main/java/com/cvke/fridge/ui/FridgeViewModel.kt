@@ -170,8 +170,8 @@ class FridgeViewModel internal constructor(
         _state.value = FridgeUiState.LoadFailed
     }
 
-    private val notices = Notices()
-    val notice = notices.visible
+    private val notices = Notices(::cleanPhotos)
+    val notice: StateFlow<Notice?> = notices.visible
 
     private val _formWrite = MutableStateFlow<FormWrite>(FormWrite.Idle)
     val formWrite: StateFlow<FormWrite> = _formWrite.asStateFlow()
@@ -384,10 +384,8 @@ class FridgeViewModel internal constructor(
                     return@launch fail(NoticeMessage.StockChanged)
                 }
                 show(next)
-                val previous = notice.value
                 notices.saved(planned, added)
-                val releasedPhoto = previous?.canRestorePhoto == true && notice.value == null
-                if (releasedPhoto || action is InventoryAction.Undo) cleanPhotos()
+                if (action is InventoryAction.Undo) cleanPhotos()
                 inventoryChanged(next.inventory)
                 sharing.changed()
                 planned

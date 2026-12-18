@@ -222,20 +222,24 @@ class StockUndoDeviceTest : DeviceTest() {
         assertEquals(listOf(pot), saved.inventory.batches)
     }
 
-    @Test
-    fun deletingAProductKeepsItsPhotoUntilASilentSaveEndsUndo() {
+    private fun deleteFoodWithPhoto(): File {
         openFood()
         tapOnFood("photo_choose")
         waitFor(hasTestTag("food_photo"))
         val photo = File(checkNotNull(model.photos.value[food.id]).path)
-        val delete = InventoryAction.DeleteProduct(food.id)
-        scenario!!.onActivity { model.perform(delete) }
+        scenario!!.onActivity { model.perform(InventoryAction.DeleteProduct(food.id)) }
+        return photo
+    }
+
+    @Test
+    fun deletingAProductKeepsItsPhotoUntilASilentSaveEndsUndo() {
+        val photo = deleteFoodWithPhoto()
         val offer = undoNotice()
         assertTrue(photo.isFile)
         scenario!!.onActivity { model.noticeAction(offer) }
         rule.waitUntil(10_000) { (model.state.value as? FridgeUiState.Ready)?.inventory?.product(food.id) == food }
         assertTrue(photo.isFile)
-        scenario!!.onActivity { model.perform(delete) }
+        scenario!!.onActivity { model.perform(InventoryAction.DeleteProduct(food.id)) }
         rule.waitUntil(10_000) { model.notice.value?.message is NoticeMessage.Deleted }
         val latest = checkNotNull(model.notice.value)
         assertTrue(photo.isFile)
@@ -252,6 +256,27 @@ class StockUndoDeviceTest : DeviceTest() {
         val saved = checkedLog()
         assertEquals(6, saved.changes.size)
         assertNull(saved.inventory.product(food.id))
+    }
+
+    @Test
+    fun aNewPurchaseReleasesTheDeletedPhotoAndKeepsItsOwnUndo() {
+        val photo = deleteFoodWithPhoto()
+        val deletion = undoNotice()
+        assertTrue(photo.isFile)
+        val add = InventoryAction.AddFood(null, "Bread", Category.OTHER, null, null, 1000, "fridge", null)
+        scenario!!.onActivity { model.perform(add) }
+        rule.waitUntil(10_000) { model.notice.value?.message is NoticeMessage.Added }
+        val purchase = checkNotNull(model.notice.value)
+        rule.waitUntil(10_000) { !photo.exists() }
+        scenario!!.onActivity {
+            model.noticeAction(deletion)
+            assertSame(purchase, model.notice.value)
+            model.noticeAction(purchase)
+        }
+        rule.waitUntil(10_000) { (model.state.value as? FridgeUiState.Ready)?.inventory?.products?.isEmpty() == true }
+        val saved = checkedLog()
+        assertEquals(7, saved.changes.size)
+        assertTrue(saved.inventory.products.isEmpty())
     }
 
     @Test

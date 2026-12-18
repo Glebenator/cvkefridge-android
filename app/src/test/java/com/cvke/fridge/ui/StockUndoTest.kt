@@ -82,7 +82,8 @@ class StockUndoTest {
         private fun id() = "local-" + ++serial
         var failWrite = false
         private val store = ChangeLogStore(file) { if (failWrite) throw IOException() }
-        val notices = Notices()
+        var photoReleases = 0
+        val notices = Notices { photoReleases++ }
         val notice get() = notices.visible.value
         var log = base
         val stock get() = Inventory.replay(log)
@@ -319,11 +320,32 @@ class StockUndoTest {
         phone.save(deletion.undo!!, deletion)
         val retry = phone.notice!!
         assertTrue(retry.canRestorePhoto)
+        assertEquals(0, phone.photoReleases)
         phone.failWrite = false
         phone.save(InventoryAction.SaveStorageArea(null, "Shelf", StorageKind.PANTRY))
         assertNull(phone.notice)
+        assertEquals(1, phone.photoReleases)
         phone.save(retry.retry!!, retry)
         assertNull(phone.stock.product(food.id))
+        phone.verify()
+    }
+
+    @Test
+    fun retryingAnUnrelatedSaveCannotRestoreADeletedPhoto() = runBlocking {
+        val phone = Phone()
+        val deletion = phone.start(InventoryAction.DeleteProduct(food.id))
+        val shelf = InventoryAction.SaveStorageArea(null, "Shelf", StorageKind.PANTRY)
+        phone.failWrite = true
+        phone.save(shelf)
+        val retry = phone.notice!!
+        assertEquals(shelf, retry.retry)
+        assertEquals(1, phone.photoReleases)
+        phone.failWrite = false
+        phone.stale(deletion)
+        phone.save(shelf, retry)
+        assertNull(phone.notice)
+        assertNull(phone.stock.product(food.id))
+        assertEquals(1, phone.photoReleases)
         phone.verify()
     }
 
