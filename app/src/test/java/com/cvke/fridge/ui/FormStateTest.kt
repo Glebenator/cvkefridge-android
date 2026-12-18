@@ -85,6 +85,8 @@ class FormStateTest {
     @Test
     fun restoringSelectionsKeepsMultipleValuesAndClosedDialogs() {
         checkRestore(FoodFilter("area", Category.DAIRY, setOf(Freshness.EXPIRING, Freshness.EXPIRED), "milk"))
+        checkRestore(FoodFilter("area", Category.DAIRY, setOf(Freshness.EXPIRING), "milk", reminderLeadDays = 1, estimatedOnly = true))
+        checkRestore(FoodFilter(freshness = setOf(Freshness.NO_EXPIRY_DATE)))
         checkRestore<TakeRequest?>(TakeRequest("milk", listOf("one", "two"), Outcome.THROWN_AWAY))
         checkRestore<TakeRequest?>(null)
         checkRestore<List<DateCandidate>?>(listOf(DateCandidate(day, DateKind.BEST_BEFORE, "02/28", null, monthOnly = true)))
