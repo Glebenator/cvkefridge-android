@@ -13,6 +13,7 @@ import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,6 +72,60 @@ class AddAgainTest {
     fun withTheSameNumberOfBatchesTheNewerQuantityWins() {
         assertEquals(AgainValues("fridge", 2_000), AddAgain.values(inventory, "tea"))
         assertEquals(3_000L, AddAgain.usualQuantity(listOf(3_000, 1_000, 1_000, 3_000)))
+    }
+
+    @Test
+    fun aBackdatedEntryDoesNotReplaceTheLatestPurchaseOnAScan() {
+        val log = listOf(
+            product("milk", "Milk", MeasureUnit.L),
+            batch("first", "milk", 1_000, "freezer", "2026-11-01"),
+            batch("latest", "milk", 6_000, "fridge", "2026-11-09"),
+            batch("earlier", "milk", 1_000, "freezer", "2026-11-04"),
+            ChangeBody.BatchUsed("latest", 5_000, today),
+        ).mapIndexed { i, body -> Change("c$i", i.toLong(), "phone", body) }
+        val batches = FoodStock.of(Inventory.replay(log), splitSources = BatchSplits.sources(log)).batches
+        assertEquals(AgainValues("fridge", 1_000), batches.values("milk"))
+        assertEquals(AgainValues("fridge", 6_000), batches.values("milk", forScan = true))
+    }
+
+    @Test
+    fun aPurchaseOfSixStaysOnePurchaseAfterFreezingFourAndThawingOne() {
+        val log = mutableListOf<Change>()
+        var sequence = 0
+        fun nextId() = "id-${sequence++}"
+        fun apply(action: InventoryAction) {
+            val plan = InventoryActions.plan(action, Inventory.replay(log), today, foods, ::nextId) as Planned.Changes
+            log += NewChanges.stamp(plan.bodies, log, 1, "phone", ::nextId)
+        }
+        fun checkPurchase() {
+            val inventory = Inventory.replay(log)
+            assertTrue(inventory.rejected.isEmpty())
+            val sources = BatchSplits.sources(log)
+            val batches = FoodStock.of(inventory, splitSources = sources).batches
+            assertEquals(AgainValues("fridge", 6_000), batches.values("milk"))
+            assertEquals(AgainValues("fridge", 6_000), batches.values("milk", forScan = true))
+            assertEquals("fridge", AddAgain.lastAreaId(log, inventory, "phone", sources))
+            assertEquals(2L, AddAgain.recent(log, inventory, sources).single().at)
+        }
+        log += Change("product", 1, "phone", product("milk", "Milk", MeasureUnit.L, "f-milk"))
+        log += Change("purchase", 2, "phone", batch("six", "milk", 6_000, "fridge", "2026-11-12"))
+        val six = checkNotNull(Inventory.replay(log).batch("six"))
+        apply(InventoryAction.SplitBatch(six, 4_000, StorageArea.freezer))
+        checkPurchase()
+        val four = Inventory.replay(log).batches.single { it.storageAreaId == "freezer" }
+        apply(InventoryAction.SplitBatch(four, 1_000, StorageArea.fridge))
+        val remaining = Inventory.replay(log).batches
+        val one = remaining.single { it.thawedDate != null }
+        assertEquals(mapOf(four.id to six.id, one.id to four.id), BatchSplits.sources(log))
+        assertEquals(listOf(1_000L, 2_000L, 3_000L), remaining.map { it.quantity }.sorted())
+        checkPurchase()
+        apply(InventoryAction.AddFood("milk", "Milk", Category.DAIRY, MeasureUnit.L, "f-milk", 2_000, "freezer", null))
+        val after = Inventory.replay(log)
+        val sources = BatchSplits.sources(log)
+        assertEquals(AgainValues("freezer", 2_000), AddAgain.Batches(after, sources).values("milk"))
+        assertEquals("freezer", AddAgain.lastAreaId(log, after, "phone", sources))
+        apply(InventoryAction.Undo(listOf(log.last().id)))
+        checkPurchase()
     }
 
     @Test
