@@ -126,6 +126,7 @@ class HistoryDeviceTest : DeviceTest() {
         rule.onNodeWithTag("add_again_$entry").performClick()
 
         waitFor(hasTestTag("add_food_screen"))
+        waitFor(hasTestTag("field_name"))
         rule.onNodeWithTag("field_name").assertTextContains("Yoghurt")
         rule.onNodeWithTag("name_existing", useUnmergedTree = true).assertTextContains("You had this food before", substring = true)
         rule.onNodeWithTag("field_quantity").assertTextContains("4")

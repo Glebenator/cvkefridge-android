@@ -78,17 +78,18 @@ class FoodMatchingDeviceTest : DeviceTest() {
 
     @Test
     fun aPackageKeepsItsNameAndPrintedDateAfterAChoiceAndRecreation() {
+        val cheddarBarcode = "9520123456795"
         FakeServer.answer = {
             HttpResponse(
                 200,
-                """{"code":"9520123456788","status":1,"product":{"product_name":"Mature Cheddar","categories_tags":["en:dairies","en:cheeses","en:cheddar-cheese"],"quantity":"350 g"}}""",
+                """{"code":"$cheddarBarcode","status":1,"product":{"product_name":"Mature Cheddar","categories_tags":["en:dairies","en:cheeses","en:cheddar-cheese"],"quantity":"350 g"}}""",
             )
         }
         openAdd()
         node("name_scan").performClick()
         waitFor(hasTestTag("scan_screen"))
         rule.waitForIdle()
-        TestScanReads.read(ScanRead.Code(Barcode.FORMAT_DATA_MATRIX, "01095201234567881527030010L4711"))
+        TestScanReads.read(ScanRead.Code(Barcode.FORMAT_DATA_MATRIX, "010${cheddarBarcode}1527030010L4711"))
         waitFor(hasTestTag("food_form_fk-5"))
         node("food_form_fk-3").assertIsNotSelected()
         node("food_form_fk-5").assertIsNotSelected().assertTextContains("shredded", substring = true)
@@ -104,7 +105,7 @@ class FoodMatchingDeviceTest : DeviceTest() {
         val product = stock.products.single()
         assertEquals("Mature Cheddar", product.name)
         assertEquals("fk-5", product.foodId)
-        assertEquals("9520123456788", product.barcode)
+        assertEquals(cheddarBarcode, product.barcode)
         assertEquals(350_000L, stock.batches.single().quantity)
         val printed = ExpiryDate(checkNotNull(CalendarDate.of(2027, 3, 31)), ExpirySource.PRINTED, DateType.BEST_BEFORE)
         assertEquals(printed, stock.batches.single().expiry)

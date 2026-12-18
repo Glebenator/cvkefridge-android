@@ -214,6 +214,11 @@ internal data class FormSubmission(val token: String, val saving: Boolean, val f
 @Composable
 internal fun rememberFormSubmission(viewModel: FridgeViewModel, onSaved: () -> Unit, draft: Int = 0): FormSubmission {
     val token = rememberSaveable(draft) { UUID.randomUUID().toString() }
+    return observeFormSubmission(viewModel, token, onSaved)
+}
+
+@Composable
+internal fun observeFormSubmission(viewModel: FridgeViewModel, token: String, onSaved: () -> Unit): FormSubmission {
     val write = viewModel.formWrite.collectAsStateWithLifecycle().value
     LaunchedEffect(token, write) {
         if (write == FormWrite.Saved(token)) onSaved()

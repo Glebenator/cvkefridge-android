@@ -31,6 +31,7 @@ import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.QuantityText
 import com.cvke.fridge.inventory.TypedQuantity
+import java.util.UUID
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -49,6 +50,14 @@ internal data class SplitSource(
     }
 }
 
+@Serializable
+internal data class SplitDraft(
+    val token: String,
+    val choice: String?,
+    val text: String = "",
+    val checked: Boolean = false,
+)
+
 @Composable
 internal fun SplitBatchDialog(
     viewModel: FridgeViewModel,
@@ -57,7 +66,11 @@ internal fun SplitBatchDialog(
     line: BatchLine?,
     onDismiss: () -> Unit,
 ) {
-    val (token, saving, failed) = rememberFormSubmission(viewModel, onDismiss)
+    val options = remember(line) { line?.splitOptions().orEmpty() }
+    var draft by rememberSaveable(request, stateSaver = jsonSaver<SplitDraft>()) {
+        mutableStateOf(SplitDraft(UUID.randomUUID().toString(), options.singleOrNull()?.key))
+    }
+    val (token, saving, failed) = observeFormSubmission(viewModel, draft.token, onDismiss)
     val current = remember(line, product) { line?.let { SplitSource.of(it, product) } }
     if (line == null || current != request || failed?.message == NoticeMessage.StockChanged || !line.canSplit) {
         if (!saving) {
@@ -73,16 +86,12 @@ internal fun SplitBatchDialog(
         return
     }
     val source = line.source
-    val options = remember(line) { line.splitOptions() }
-    var text by rememberSaveable(line.id) { mutableStateOf("") }
-    var choice by rememberSaveable(line.id) { mutableStateOf(options.singleOrNull()?.key) }
-    var checked by rememberSaveable(line.id) { mutableStateOf(false) }
-    val selected = options.firstOrNull { it.key == choice }
+    val selected = options.firstOrNull { it.key == draft.choice }
     val available = quantityText(source.quantity, product.unit)
-    val typed = QuantityText.parse(text)
+    val typed = QuantityText.parse(draft.text)
     val amount = (typed as? TypedQuantity.Value)?.thousandths?.takeIf { it < source.quantity }
     val error = when {
-        typed is TypedQuantity.Error && checked -> stringResource(typed.message())
+        typed is TypedQuantity.Error && draft.checked -> stringResource(typed.message())
         typed is TypedQuantity.Value && amount == null -> stringResource(R.string.split_smaller, available)
         else -> null
     }
@@ -94,8 +103,8 @@ internal fun SplitBatchDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.split_available, available, product.name, line.areaName))
                 QuantityField(
-                    value = text,
-                    onChange = { text = it },
+                    value = draft.text,
+                    onChange = { draft = draft.copy(text = it) },
                     unit = product.unit?.let { stringResource(unitName(it)) },
                     errorText = error,
                     enabled = !saving,
@@ -120,10 +129,10 @@ internal fun SplitBatchDialog(
                         }
                     },
                     optionTag = { "split_${it.key}" },
-                    onSelect = { choice = it.key },
+                    onSelect = { draft = draft.copy(choice = it.key) },
                     enabled = !saving,
                 )
-                if (checked && selected == null) {
+                if (draft.checked && selected == null) {
                     Text(
                         stringResource(R.string.split_select_action),
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("split_error_action"),
@@ -139,12 +148,12 @@ internal fun SplitBatchDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val quantity = (QuantityText.parse(text) as? TypedQuantity.Value)?.thousandths
-                    val action = options.firstOrNull { it.key == choice }
+                    val quantity = (QuantityText.parse(draft.text) as? TypedQuantity.Value)?.thousandths
+                    val action = options.firstOrNull { it.key == draft.choice }
                     if (quantity != null && quantity < source.quantity && action != null) {
                         viewModel.perform(InventoryAction.SplitBatch(source, quantity, action.moveTo), token)
                     } else {
-                        checked = true
+                        draft = draft.copy(checked = true)
                     }
                 },
                 modifier = Modifier.testTag("split_confirm"),
