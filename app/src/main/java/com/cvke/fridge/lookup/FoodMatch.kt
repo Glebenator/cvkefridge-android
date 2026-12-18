@@ -63,14 +63,15 @@ object FoodMatch {
 
     private val substitutePhrases = listOf(setOf("plant", "based"), setOf("meat", "free"), setOf("dairy", "free"))
 
+    @Volatile
     private var prepared: FoodIndex? = null
 
-    @Synchronized
     internal fun index(foods: FoodTable): FoodIndex {
         prepared?.takeIf { it.table === foods }?.let { return it }
-        val result = FoodIndex(foods)
-        if (foods.foods.isNotEmpty()) prepared = result
-        return result
+        if (foods.foods.isEmpty()) return FoodIndex(foods)
+        return synchronized(this) {
+            prepared?.takeIf { it.table === foods } ?: FoodIndex(foods).also { prepared = it }
+        }
     }
 
     private fun fits(alias: Set<String>, from: FoodEntry, to: FoodEntry): Boolean {
@@ -443,9 +444,10 @@ object FoodMatch {
 
     fun find(productName: String, tags: List<String>, foods: FoodTable): FoodChoice {
         if (productName.length > Names.MAX_FOOD_LENGTH || !ProductCategories.canRetain(tags) ||
-            isPetProduct(productName) || ProductCategories.excluded(tags) || saysHomemade(productName) ||
-            foodTokens(productName).any { foodWord(it) in leftoverWords }
+            isPetProduct(productName) || ProductCategories.excluded(tags)
         ) return FoodChoice.None
+        val words = foodTokens(productName)
+        if (saysHomemade(words) || words.any { foodWord(it) in leftoverWords }) return FoodChoice.None
         val all = index(foods)
         val name = parseFoodName(productName, all, homeWords)
         if (tags.isEmpty()) {

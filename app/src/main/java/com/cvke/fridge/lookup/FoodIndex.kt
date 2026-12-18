@@ -28,13 +28,15 @@ internal class FoodEvidence(val text: FoodTerms, tags: CategoryTerms? = null, va
 private val compoundSeparator = Regex("""[\s-]+""")
 private val nameParts = Regex("[,/;(]")
 
-internal class FoodEntry(val food: Food, val position: Int = -1) {
-    val name: Set<String> = parseTerms(food.name).words
-    val nouns: Set<String> = foodTokens(food.name.split(nameParts).first())
-        .let { all -> all.take(all.indexOf(IN).takeIf { it > 0 } ?: all.size) }
-        .takeLast(1).mapTo(HashSet(), ::foodWord) - connectors
-    val aliases: List<Set<String>> = food.aliases.map { parseTerms(it).words }.filter { it.isNotEmpty() }
-    val terms: List<Set<String>> = (listOf(name).filter { it.isNotEmpty() } + aliases).distinct()
+internal class FoodEntry(val food: Food, val position: Int = -1, parse: (String) -> FoodText = ::FoodText) {
+    val heading: FoodLabel
+    val alternatives: List<FoodLabel>
+    val keywords: List<FoodLabel>
+    val name: Set<String>
+    val nouns: Set<String>
+    val aliases: List<Set<String>>
+    val terms: List<Set<String>>
+    private val openList: Boolean
     val subtitleWords: Set<String>
     val negated: Set<String>
     val description: Set<String>
@@ -45,22 +47,37 @@ internal class FoodEntry(val food: Food, val position: Int = -1) {
     val pluralNouns: Set<String>
 
     init {
-        val subtitle = parseTerms(food.subtitle.orEmpty())
-        val keywords = food.keywords.map(::parseTerms)
-        val described = (listOf(food.subtitle.orEmpty()) + food.keywords).flatMap(::foodTokens)
+        val title = parse(food.name)
+        heading = title.label
+        name = title.terms.words
+        val first = nameParts.find(food.name)?.let { parse(food.name.take(it.range.first)).tokens } ?: title.tokens
+        val noun = first.indexOf(IN).takeIf { it > 0 } ?: first.size
+        nouns = first.getOrNull(noun - 1)?.let { setOf(foodWord(it)) - connectors }.orEmpty()
+        val otherNames = food.aliases.map(parse)
+        alternatives = otherNames.map { it.label }
+        aliases = otherNames.map { it.terms.words }.filter { it.isNotEmpty() }
+        terms = (listOf(name).filter { it.isNotEmpty() } + aliases).distinct()
+        val detail = parse(food.subtitle.orEmpty())
+        val subtitle = detail.terms
+        openList = OPEN_LIST in detail.tokens
+        val hints = food.keywords.map(parse)
+        keywords = hints.map { it.label }
+        val described = detail.tokens + hints.flatMap { it.tokens }
         pluralNouns = described.filter(::isPlural).mapTo(HashSet(), ::foodWord) - described.filterNot(::isPlural).mapTo(HashSet(), ::foodWord)
         subtitleWords = subtitle.words - connectors
-        negated = subtitle.negated + (keywords.flatMapTo(HashSet()) { it.negated } - subtitle.words - subtitle.neutral)
-        description = subtitleWords + (keywords.flatMapTo(HashSet()) { it.words } - negated - subtitle.neutral - connectors)
+        negated = subtitle.negated + (hints.flatMapTo(HashSet()) { it.terms.negated } - subtitle.words - subtitle.neutral)
+        description = subtitleWords + (hints.flatMapTo(HashSet()) { it.terms.words } - negated - subtitle.neutral - connectors)
         vocabulary = terms.flatMapTo(HashSet()) { it } + description
         stated = formsIn(vocabulary)
 
-        val stating = food.name + ", " + food.subtitle.orEmpty().lowercase().substringBefore(EXAMPLES)
-        val tokens = foodTokens(stating)
-        val alternatives = tokens.indices.filter { tokens[it] == "or" }
+        val label = food.subtitle.orEmpty()
+        val examples = label.indexOf(EXAMPLES, ignoreCase = true)
+        val statedDetail = if (examples < 0) detail else parse(label.take(examples))
+        val tokens = title.tokens + statedDetail.tokens
+        val optional = tokens.indices.filter { tokens[it] == "or" }
             .flatMapTo(HashSet()) { listOfNotNull(tokens.getOrNull(it - 1), tokens.getOrNull(it + 1)).map(::foodWord) }
         val shelfStable = food.afterDate == AfterDateClass.STRICT && food.days.keys == setOf(StorageKind.PANTRY)
-        labelForms = formsIn(parseTerms(stating).words - alternatives).intersect(requiredForms)
+        labelForms = formsIn(title.followedBy(statedDetail).words - optional).intersect(requiredForms)
         required = labelForms + if (shelfStable) setOf(SHELF_STABLE) else emptySet()
     }
 
@@ -70,8 +87,6 @@ internal class FoodEntry(val food: Food, val position: Int = -1) {
 
     val madeAtHome: Boolean = food.category == Category.LEFTOVERS || HOMEMADE in name + subtitleWords ||
         ((name + subtitleWords).any(homeWords::contains) && vocabulary.none(shopWords::contains))
-
-    private val openList: Boolean = OPEN_LIST in foodTokens(food.subtitle.orEmpty())
 
     fun givesKindsOf(other: FoodEntry): Boolean = openList && name == other.name && other.aliases.any(subtitleWords::containsAll)
 
@@ -117,7 +132,27 @@ internal class FoodEntry(val food: Food, val position: Int = -1) {
 }
 
 internal class FoodIndex(val table: FoodTable) {
-    val entries = table.foods.mapIndexed { index, food -> FoodEntry(food, index) }
+    val entries: List<FoodEntry>
+    val spellings: Map<Set<String>, List<List<String>>>
+
+    init {
+        val dictionary = HashMap<String, FoodText>()
+        fun parsed(text: String) = dictionary.getOrPut(text) { FoodText(text) }
+        entries = table.foods.mapIndexed { index, food -> FoodEntry(food, index, ::parsed) }
+        val orders = LinkedHashMap<Set<String>, MutableList<List<String>>>()
+        for (food in table.foods) {
+            val labels = if (nameParts.containsMatchIn(food.name)) food.aliases else listOf(food.name) + food.aliases
+            for (label in labels) {
+                val text = parsed(label)
+                val term = text.terms.words
+                if (term.size < 2) continue
+                val order = text.tokens.map(::foodWord).filter { it in term }.distinct()
+                if (order.size == term.size) orders.getOrPut(term) { ArrayList() }.add(order)
+            }
+        }
+        spellings = orders
+    }
+
     val byId = entries.associateBy { it.food.id }
     val byName = entries.groupBy { it.name }
     val byNameWord = entries.flatMap { entry -> entry.name.map { it to entry } }.groupBy({ it.first }, { it.second })
@@ -148,10 +183,4 @@ internal class FoodIndex(val table: FoodTable) {
     fun candidates(words: Set<String>): List<FoodEntry> = termsIn(words)
         .flatMapTo(HashSet()) { formsByTerm.getValue(it) }
         .sortedBy { it.position }
-
-    val spellings: Map<Set<String>, List<List<String>>> = entries
-        .flatMap { entry -> (listOf(entry.food.name).filter { nameParts.find(it) == null } + entry.food.aliases) }
-        .map { text -> parseTerms(text).words.let { kept -> kept to foodTokens(text).map(::foodWord).filter { it in kept }.distinct() } }
-        .filter { (term, order) -> term.size > 1 && order.size == term.size }
-        .groupBy({ it.first }, { it.second })
 }

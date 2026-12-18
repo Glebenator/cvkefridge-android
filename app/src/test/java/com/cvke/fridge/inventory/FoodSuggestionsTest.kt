@@ -10,6 +10,7 @@ import com.cvke.fridge.lookup.ScannedFoods
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +26,24 @@ class FoodSuggestionsTest {
                 is Suggestion.OfFood -> it.food.id
             }
         }
+
+    @Test
+    fun replacingTheTableChangesMatchesAndSuggestionLabelsTogether() {
+        val first = Food("old", "Apple", null, Category.PRODUCE, emptyList(), emptyMap())
+        val second = first.copy(id = "new", name = "Pear")
+        val original = FoodTable(listOf(first))
+        val replacement = FoodTable(listOf(second))
+        for ((food, foods) in listOf(first to original, second to replacement, first to original)) {
+            FoodSuggestions.prepare(foods)
+            val prepared = FoodMatch.index(foods)
+            FoodSuggestions.prepare(foods)
+            assertSame(prepared, FoodMatch.index(foods))
+            assertSame(food, FoodMatch.named(food.name, foods).food)
+            assertEquals(listOf(food.id), ids(food.name, foods = foods))
+            val other = if (food === first) second else first
+            assertTrue(ids(other.name, foods = foods).isEmpty())
+        }
+    }
 
     @Test
     fun anAliasFindsTheFood() {

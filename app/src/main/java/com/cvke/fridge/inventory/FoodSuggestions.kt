@@ -7,12 +7,11 @@ import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.FoodEntry
+import com.cvke.fridge.lookup.FoodLabel
 import com.cvke.fridge.lookup.FoodMatch
 import com.cvke.fridge.lookup.ScannedFoods
-import com.cvke.fridge.lookup.foodWord
 import com.cvke.fridge.lookup.isPetProduct
 import com.cvke.fridge.lookup.singular
-import com.cvke.fridge.lookup.withoutAccents
 import java.util.TreeMap
 
 sealed interface Suggestion {
@@ -39,38 +38,32 @@ object FoodSuggestions {
         MISSPELLED, MISSPELLED_WORD, MISSPELLED_ALIAS_WORD,
     }
 
-    internal class Label(val text: String) {
-        val words = Names.words(withoutAccents(text))
-        val stems = words.map(::foodWord)
-        val plain = words.joinToString(" ")
-
-        fun contains(query: Label, partial: Boolean): Boolean {
-            if (query.words.size > words.size) return false
-            for (start in 0..words.size - query.words.size) {
-                val matched = query.words.indices.all { index ->
-                    if (partial && index == query.words.lastIndex) words[start + index].startsWith(query.words[index])
-                    else stems[start + index] == query.stems[index]
-                }
-                if (matched) return true
+    private fun FoodLabel.contains(query: FoodLabel, partial: Boolean): Boolean {
+        if (query.words.size > words.size) return false
+        for (start in 0..words.size - query.words.size) {
+            val matched = query.words.indices.all { index ->
+                if (partial && index == query.words.lastIndex) words[start + index].startsWith(query.words[index])
+                else stems[start + index] == query.stems[index]
             }
-            return false
+            if (matched) return true
         }
+        return false
+    }
 
-        fun typo(query: Label): Boolean {
-            if (query.words.size == 1) return words.any { isTypo(query.words.first(), it, false) }
-            if (query.words.size != words.size) return false
-            val different = words.indices.singleOrNull { stems[it] != query.stems[it] } ?: return false
-            return isTypo(query.words[different], words[different], true)
-        }
+    private fun FoodLabel.typo(query: FoodLabel): Boolean {
+        if (query.words.size == 1) return words.any { isTypo(query.words.first(), it, false) }
+        if (query.words.size != words.size) return false
+        val different = words.indices.singleOrNull { stems[it] != query.stems[it] } ?: return false
+        return isTypo(query.words[different], words[different], true)
     }
 
     private class Row(entry: FoodEntry) {
         val food = entry.food
-        val name = Label(food.name)
-        val aliases = food.aliases.map(::Label).filter { alias ->
+        val name = entry.heading
+        val aliases = entry.alternatives.filter { alias ->
             entry.namesAlternative(alias.stems)
         }
-        val keywords = food.keywords.map(::Label).filter { label -> label.stems.none(entry.negated::contains) }
+        val keywords = entry.keywords.filter { label -> label.stems.none(entry.negated::contains) }
         private val label = entry.name + entry.subtitleWords
         val whole = entry.subtitleWords == setOf("whole")
         val preparation = label.intersect(prepared)
@@ -94,10 +87,15 @@ object FoodSuggestions {
         }
     }
 
+    @Volatile
     private var labels: Labels? = null
 
-    @Synchronized
-    private fun labels(foods: FoodTable): Labels = labels?.takeIf { it.table === foods } ?: Labels(foods).also { labels = it }
+    private fun labels(foods: FoodTable): Labels {
+        labels?.takeIf { it.table === foods }?.let { return it }
+        return synchronized(this) {
+            labels?.takeIf { it.table === foods } ?: Labels(foods).also { labels = it }
+        }
+    }
 
     internal fun prepare(foods: FoodTable) {
         if (foods.foods.isNotEmpty()) labels(foods)
@@ -105,7 +103,7 @@ object FoodSuggestions {
 
     private data class Match(val rank: Rank, val alias: String? = null)
 
-    private fun rank(query: Label, row: Row, stated: Boolean): Match? {
+    private fun rank(query: FoodLabel, row: Row, stated: Boolean): Match? {
         val plain = query.stems.size == 1
         val unrequested = plain && (row.frozen || row.preparation.any { it != query.stems.first() })
         val exact = if (unrequested) Rank.PREPARED else Rank.EXACT
@@ -155,14 +153,14 @@ object FoodSuggestions {
     class Products(products: List<Product>) {
         private val names = TreeMap<String, Product>(String.CASE_INSENSITIVE_ORDER)
         private val barcodes = HashMap<String, Product>()
-        private val byInitial = HashMap<Char, MutableList<Pair<Label, Product>>>()
+        private val byInitial = HashMap<Char, MutableList<Pair<FoodLabel, Product>>>()
         internal val known = products.mapNotNullTo(HashSet()) { it.foodId }
 
         init {
             for (product in products) {
                 names.putIfAbsent(Names.clean(product.name), product)
                 product.barcode?.let { barcodes.putIfAbsent(ScannedFoods.storedBarcode(it), product) }
-                val label = Label(product.name)
+                val label = FoodLabel(product.name)
                 val entry = label to product
                 for (letter in label.words.mapTo(HashSet()) { it.first() }) {
                     byInitial.getOrPut(letter) { ArrayList() }.add(entry)
@@ -174,7 +172,7 @@ object FoodSuggestions {
 
         fun withBarcode(barcode: String): Product? = barcodes[barcode]
 
-        internal fun matching(query: Label, limit: Int): List<Suggestion.OfProduct> {
+        internal fun matching(query: FoodLabel, limit: Int): List<Suggestion.OfProduct> {
             val best = ArrayList<Pair<Rank, Product>>(MAX_PRODUCTS)
             val wanted = minOf(MAX_PRODUCTS, limit)
             for ((name, product) in byInitial[query.plain.first()].orEmpty()) {
@@ -211,12 +209,12 @@ object FoodSuggestions {
     ): List<Suggestion> {
         if (query.length > Names.MAX_FOOD_LENGTH || limit <= 0) return emptyList()
         val text = Names.clean(query).lowercase()
-        val original = Label(text)
+        val original = FoodLabel(text)
         if (original.plain.length < 2) return emptyList()
         val saved = products.matching(original, limit)
         if (saved.size == limit || foods.foods.isEmpty() || isPetProduct(text)) return saved
         val cleaned = text.replace(amount, "").replace(count, "").replace(descriptions, "")
-        val label = Label(FoodMatch.index(foods).joinCompound(cleaned))
+        val label = FoodLabel(FoodMatch.index(foods).joinCompound(cleaned))
         if (label.plain.length < 2 || label.plain in foreignNames) return saved
 
         val stated = if (label.words.size == 1) emptySet() else FoodMatch.stated(cleaned, foods).mapTo(HashSet()) { it.id }

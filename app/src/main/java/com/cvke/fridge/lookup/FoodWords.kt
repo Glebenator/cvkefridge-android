@@ -112,17 +112,60 @@ internal val packageWords = shopWords + setOf("commercially", "packaged", "store
 private val additionStart = Regex("(?<![\\p{L}\\p{N}])(?:with|mit|avec|con)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
 private val marks = Regex("\\p{M}+")
 
-internal fun foodTokens(text: String): List<String> = withoutAccents(text.lowercase())
-    .replace(partPhrase) { match -> (match.groupValues[1] + match.groupValues[2]).let { "$it ${it}on" } }
-    .replace(lessEnd, LESS)
-    .split(notWord).filter { it.isNotEmpty() }
+private fun expanded(normalized: String): String {
+    var words = normalized
+    if ("bone" in words || "skin" in words || "shell" in words || "rind" in words || "head" in words) {
+        words = words.replace(partPhrase) { match -> (match.groupValues[1] + match.groupValues[2]).let { "$it ${it}on" } }
+    }
+    return if ("-less" in words) words.replace(lessEnd, LESS) else words
+}
+
+private fun splitWords(text: String): List<String> = when {
+    text.isEmpty() -> emptyList()
+    text.all(Char::isLetterOrDigit) -> listOf(text)
+    else -> text.split(notWord).filter { it.isNotEmpty() }
+}
+
+internal fun foodTokens(text: String): List<String> = splitWords(expanded(withoutAccents(text.lowercase())))
+
+internal class FoodLabel(val text: String, val words: List<String> = splitWords(withoutAccents(text).lowercase())) {
+    val stems = words.map(::foodWord)
+    val plain = words.joinToString(" ")
+}
+
+private typealias Clause = List<List<String>>
+
+private fun clauses(normalized: String): List<Clause> {
+    val sections = if (normalized.any { it in "();." }) normalized.split(clauseEnd) else listOf(normalized)
+    return sections.map { section ->
+        if (',' in section) section.split(',').map(::splitWords) else listOf(splitWords(section))
+    }
+}
+
+private fun List<Clause>.tokens(): List<String> =
+    if (size == 1 && first().size == 1) first().first() else flatMap { it.flatten() }
+
+internal class FoodText(text: String) {
+    private val normalized = withoutAccents(text.lowercase())
+    private val expanded = expanded(normalized)
+    private val clauses = clauses(expanded)
+    val tokens = clauses.tokens()
+    val terms = parseTerms(clauses)
+    val label = FoodLabel(text, if (normalized == expanded) tokens else splitWords(normalized))
+
+    fun followedBy(other: FoodText): FoodTerms {
+        if (other.tokens.isEmpty()) return terms
+        val joined = clauses.last() + other.clauses.first()
+        return parseTerms(clauses.dropLast(1) + listOf(joined) + other.clauses.drop(1))
+    }
+}
 
 internal const val IN = "in"
 
 internal class FoodName(val text: FoodTerms, val main: List<String>, val within: List<String>, val added: Set<String>, val notForms: Set<String>)
 
 internal fun isPlural(raw: String): Boolean =
-    withoutAccents(raw).let { it.length > MAX_PLAIN_END && it.endsWith('s') && singularEnds.none(it::endsWith) }
+    raw.length > MAX_PLAIN_END && raw.endsWith('s') && singularEnds.none(raw::endsWith)
 
 private fun inOrder(spelling: List<String>, order: List<String>): Boolean {
     val noun = order.lastIndexOf(spelling.last())
@@ -133,12 +176,13 @@ internal fun parseFoodName(productName: String, foods: FoodIndex, ignored: Set<S
     val joined = foods.joinCompound(productName)
     val cut = additionStart.findAll(joined).firstOrNull { foodTokens(joined.take(it.range.first)).isNotEmpty() }
     val mainText = if (cut == null) joined else joined.take(cut.range.first)
-    val first = parseTerms(mainText)
+    val parsed = clauses(expanded(withoutAccents(mainText.lowercase())))
+    val first = parseTerms(parsed)
     val second = cut?.let { parseTerms(joined.drop(it.range.last + 1)) }
     val against = second?.negated.orEmpty()
     val neutral = first.neutral + against.intersect(first.words)
     val kept = first.words - neutral - ignored
-    val raw = foodTokens(mainText)
+    val raw = parsed.tokens()
     val order = raw.map(::foodWord)
     val at = raw.indexOf(IN).takeIf { it > 0 } ?: raw.size
     val main = order.take(at).filter { it in kept }
@@ -170,7 +214,7 @@ internal fun withoutAccents(text: String): String =
 private const val FIRST_NOT_ASCII = 128
 
 internal fun foodWord(text: String): String {
-    val spelled = withoutAccents(text).let { if (it.length >= MIN_ISED_LENGTH && it.endsWith("ised")) it.dropLast(4) + "ized" else it }
+    val spelled = if (text.length >= MIN_ISED_LENGTH && text.endsWith("ised")) text.dropLast(4) + "ized" else text
     val stemmed = singular(spelled)
     return sameWords[stemmed] ?: translated[spelled] ?: translated[stemmed] ?: stemmed
 }
@@ -219,11 +263,12 @@ internal class FoodTerms(
 
 private fun removes(word: String, before: String): Boolean = word == REMOVED || (word == FREE && before !in freeClaims)
 
-internal fun parseTerms(text: String): FoodTerms {
+internal fun parseTerms(text: String): FoodTerms = parseTerms(clauses(expanded(withoutAccents(text.lowercase()))))
+
+private fun parseTerms(clauses: List<Clause>): FoodTerms {
     val plain = LinkedHashSet<String>()
     val negated = LinkedHashSet<String>()
-    text.split(clauseEnd).forEach { clause ->
-        val parts = clause.split(',').map(::foodTokens)
+    clauses.forEach { parts ->
         val lastList = parts.indexOfLast { it.any(listWords::contains) }
         var negating = false
         parts.forEachIndexed { index, part ->
@@ -282,8 +327,7 @@ internal fun parseTerms(text: String): FoodTerms {
     return FoodTerms(plain - neutral, negated - neutral - connectors, neutral)
 }
 
-internal fun saysHomemade(productName: String): Boolean {
-    val words = foodTokens(productName).map(::withoutAccents)
+internal fun saysHomemade(words: List<String>): Boolean {
     return words.indices.any { index ->
         val word = words[index]
         word in homemadeWords || homemadeStarts.any(word::startsWith) ||
