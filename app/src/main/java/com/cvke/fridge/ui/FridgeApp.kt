@@ -258,8 +258,7 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
     LaunchedEffect(notice?.id) {
         if (notice == null || text == null) return@LaunchedEffect
         val result = snackbar.showSnackbar(NoticeVisuals(text, label, noticeTone(notice.message)))
-        if (result == SnackbarResult.ActionPerformed) onAction(notice)
-        onShown(notice.id)
+        if (result == SnackbarResult.ActionPerformed) onAction(notice) else onShown(notice.id)
     }
 }
 

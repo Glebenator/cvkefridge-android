@@ -50,7 +50,6 @@ import com.cvke.fridge.photo.PhotoEncoder
 import com.cvke.fridge.photo.PhotoStore
 import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.photo.ProductPhoto
-import com.cvke.fridge.photo.RemovedPhoto
 import com.cvke.fridge.reminder.ReminderSettings
 import com.cvke.fridge.reminder.Reminders
 import com.cvke.fridge.settings.AppearanceSettings
@@ -97,14 +96,6 @@ sealed interface FridgeUiState {
 }
 
 val NO_TIPS = BeforeDateTips(emptyMap(), emptyList(), null)
-
-data class Notice(
-    val id: Long,
-    val message: NoticeMessage,
-    val undo: InventoryAction.Undo? = null,
-    val retry: InventoryAction? = null,
-    val restorePhoto: RemovedPhoto? = null,
-)
 
 sealed interface LookupState {
     data object Idle : LookupState
@@ -179,9 +170,8 @@ class FridgeViewModel internal constructor(
         _state.value = FridgeUiState.LoadFailed
     }
 
-    private val _notice = MutableStateFlow<Notice?>(null)
-
-    val notice: StateFlow<Notice?> = _notice.asStateFlow()
+    private val notices = Notices()
+    val notice = notices.visible
 
     private val _formWrite = MutableStateFlow<FormWrite>(FormWrite.Idle)
     val formWrite: StateFlow<FormWrite> = _formWrite.asStateFlow()
@@ -245,7 +235,6 @@ class FridgeViewModel internal constructor(
     private val foods = FoodCatalog(readFoods, work)
     private var tips: BeforeDateTips? = null
     private var storageHints: StorageHints? = null
-    private var noticeCount = 0L
     private var remoteRevision = 0L
     internal val sharing = HouseholdSharing(
         viewModelScope, householdKeys, hasLocalAccess, homeWifi, SharedInventory(::sharedChanges, ::installSharedChanges),
@@ -271,7 +260,7 @@ class FridgeViewModel internal constructor(
                         session.commit(move)
                     }
                     remoteRevision++
-                    _notice.update { if (it?.undo != null || it?.retry != null) null else it }
+                    notices.endStockActions()
                     loaded = next
                     _state.value = ready
                     inventoryChanged(next.inventory)
@@ -285,21 +274,12 @@ class FridgeViewModel internal constructor(
         sharing.close()
     }
 
-    private fun postNotice(
-        message: NoticeMessage,
-        undo: InventoryAction.Undo? = null,
-        retry: InventoryAction? = null,
-        restorePhoto: RemovedPhoto? = null,
-    ) {
-        _notice.value = Notice(++noticeCount, message, undo, retry, restorePhoto)
-    }
-
     private fun launchIo(errorNotice: NoticeMessage? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
             } catch (_: IOException) {
-                errorNotice?.let { postNotice(it) }
+                errorNotice?.let { notices.post(it) }
             }
         }
     }
@@ -321,6 +301,11 @@ class FridgeViewModel internal constructor(
                 fileOperation(onFailure = { _state.value = FridgeUiState.LoadFailed }) {
                     val origin = phoneId.get()
                     val changes = changeLog.read()
+                    val previous = loaded?.changes
+                    if (previous != null && withContext(work) { previous != changes }) {
+                        remoteRevision++
+                        notices.endStockActions()
+                    }
                     val inventory = withContext(work) { Inventory.replay(changes) }
                     val known = foods.loaded
                     if (known == null || tips == null) {
@@ -343,6 +328,21 @@ class FridgeViewModel internal constructor(
     }
 
     fun perform(action: InventoryAction, formToken: String? = null, photo: PreparedPhoto? = null) {
+        if (action is InventoryAction.Undo) {
+            val source = notice.value ?: return
+            if (source.undo != action) return
+            save(action, source = source)
+        } else {
+            save(action, formToken, photo)
+        }
+    }
+
+    private fun save(
+        action: InventoryAction,
+        formToken: String? = null,
+        photo: PreparedPhoto? = null,
+        source: Notice? = null,
+    ) {
         if (formToken != null && !_formWrite.beginSave(formToken)) return
         val revision = remoteRevision
         viewModelScope.launch {
@@ -350,11 +350,12 @@ class FridgeViewModel internal constructor(
                 if (formToken != null) {
                     _formWrite.value = FormWrite.Failed(formToken, message)
                 } else {
-                    postNotice(message, retry = action.takeIf { message == NoticeMessage.SaveFailed })
+                    notices.post(message, retry = action.takeIf { message == NoticeMessage.SaveFailed })
                 }
             }
 
-            val (plan, undo) = mutex.withLock {
+            val plan = mutex.withLock {
+                if (!notices.begin(action, source)) return@launch
                 if (remoteRevision != revision) return@launch fail(NoticeMessage.StockChanged)
                 val current = loaded ?: return@launch fail()
                 val planned = withContext(work) { InventoryActions.plan(action, current.inventory, today(), current.foods, newId) }
@@ -377,9 +378,10 @@ class FridgeViewModel internal constructor(
                     return@launch fail(NoticeMessage.StockChanged)
                 }
                 show(next)
+                notices.saved(planned, added)
                 inventoryChanged(next.inventory)
                 sharing.changed()
-                planned to if (planned.undoable) InventoryAction.Undo(added.map(Change::id)) else null
+                planned
             }
 
             if (photo != null && action is InventoryAction.AddFood) {
@@ -387,20 +389,22 @@ class FridgeViewModel internal constructor(
                 if (id != null) adoptPhoto(id, photo)
             }
             if (formToken != null) _formWrite.value = FormWrite.Saved(formToken)
-            plan.message?.let { postNotice(it, undo.takeIf { revision == remoteRevision }) }
+            if (action is InventoryAction.Undo) cleanPhotos()
         }
     }
 
     fun noticeShown(id: Long) {
-        _notice.update { if (it?.id == id) null else it }
-        cleanPhotos()
+        if (notices.dismiss(id)) cleanPhotos()
     }
 
     fun noticeAction(notice: Notice) {
-        if (!_notice.compareAndSet(notice, null)) return
-        notice.undo?.let(::perform)
-        notice.retry?.let(::perform)
-        notice.restorePhoto?.let { removed -> viewModelScope.launch { photoStore.restore(removed) } }
+        val action = notice.undo ?: notice.retry
+        if (action != null) {
+            save(action, source = notice)
+        } else if (notices.dismiss(notice.id)) {
+            notice.restorePhoto?.let { removed -> viewModelScope.launch { photoStore.restore(removed) } }
+            cleanPhotos()
+        }
     }
 
     fun setPhoto(productId: String, uri: Uri) {
@@ -409,7 +413,7 @@ class FridgeViewModel internal constructor(
             val photo = importPhoto(uri, productId) {
                 photoStore.save(productId) { out -> photoEncoder.encode(uri, out) }
             }
-            if (photo == null) postNotice(NoticeMessage.PhotoFailed)
+            if (photo == null) notices.post(NoticeMessage.PhotoFailed)
         }
     }
 
@@ -418,7 +422,7 @@ class FridgeViewModel internal constructor(
         viewModelScope.launch {
             val photo = importPhoto(uri) { photoStore.prepare { out -> photoEncoder.encode(uri, out) } }
             _formPhotos.update { if (photo == null) it - token else it + (token to FormPhoto.Ready(photo)) }
-            if (photo == null) postNotice(NoticeMessage.PhotoFailed)
+            if (photo == null) notices.post(NoticeMessage.PhotoFailed)
         }
     }
 
@@ -446,7 +450,7 @@ class FridgeViewModel internal constructor(
         try {
             photoStore.adopt(productId, photo)
         } catch (_: IOException) {
-            postNotice(NoticeMessage.PhotoFailed)
+            notices.post(NoticeMessage.PhotoFailed)
         }
     }
 
@@ -464,7 +468,7 @@ class FridgeViewModel internal constructor(
 
     fun removePhoto(productId: String) = launchIo(NoticeMessage.PhotoNotRemoved) {
         val removed = photoStore.remove(productId) ?: return@launchIo
-        postNotice(NoticeMessage.PhotoRemoved, restorePhoto = removed)
+        notices.post(NoticeMessage.PhotoRemoved, restorePhoto = removed)
     }
 
     private fun cleanPhotos() = launchIo {
@@ -485,7 +489,7 @@ class FridgeViewModel internal constructor(
                 withContext(Dispatchers.Main.immediate) { sharing.beforeRestore() }
             }
             remoteRevision++
-            _notice.value = null
+            notices.clear()
             _formWrite.value = FormWrite.Idle
             loaded = next
             _state.value = ready
@@ -552,7 +556,7 @@ class FridgeViewModel internal constructor(
 
     fun setRemindersOn(on: Boolean, fromOffer: Boolean = false) = settingsAction {
         reminders.setEnabled(on)
-        if (on && fromOffer) postNotice(NoticeMessage.RemindersOn)
+        if (on && fromOffer) notices.post(NoticeMessage.RemindersOn)
     }
 
     fun setReminderTime(minuteOfDay: Int) = settingsAction { reminders.setTime(minuteOfDay) }
@@ -561,13 +565,13 @@ class FridgeViewModel internal constructor(
 
     fun dismissReminderOffer() = settingsAction {
         reminders.dismissOffer()
-        postNotice(NoticeMessage.RemindersInSettings)
+        notices.post(NoticeMessage.RemindersInSettings)
     }
 
     fun notificationPermissionAsked() = settingsAction { reminders.permissionAsked() }
 
     fun sendTestReminder() = settingsAction {
-        postNotice(NoticeMessage.TestReminder(reminders.sendTest()))
+        notices.post(NoticeMessage.TestReminder(reminders.sendTest()))
     }
 
     fun requestEntry(destination: EntryPoint) {

@@ -216,6 +216,21 @@ class HouseholdLogTest {
     }
 
     @Test
+    fun undoOfASharedUseCannotPassALaterNoteFromTheOtherPhone() = runBlocking {
+        val used = use("first", 1000)
+        val shared = initial + used
+        val local = shared.after(InventoryAction.Undo(listOf(used.id)), "first", 30)
+        val note = InventoryAction.SaveProduct(food.copy(note = "For lunch"))
+        for (at in listOf(20L, 30L, 40L)) {
+            val peer = shared.after(note, "second", at)
+            val safe = HouseholdLog.check(shared).merge(HouseholdLog.check(peer))
+            assertEquals("For lunch", safe.inventory.product(food.id)!!.note)
+            assertEquals(5000L, safe.inventory.batch(batch.id)!!.quantity)
+            refuse(Conflict.STOCK, local, peer)
+        }
+    }
+
+    @Test
     fun aCompleteReceiptAndItsUndoCanMeetAnUnrelatedPurchaseButCannotEraseAUse() = runBlocking {
         val inventory = Inventory.replay(initial)
         val stock = FoodStock.of(inventory)

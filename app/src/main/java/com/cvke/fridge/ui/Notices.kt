@@ -1,0 +1,54 @@
+// Keep one active message and accept only the action that it offers.
+package com.cvke.fridge.ui
+
+import com.cvke.fridge.core.Change
+import com.cvke.fridge.inventory.InventoryAction
+import com.cvke.fridge.inventory.NoticeMessage
+import com.cvke.fridge.inventory.Planned
+import com.cvke.fridge.photo.RemovedPhoto
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class Notice(
+    val id: Long,
+    val message: NoticeMessage,
+    val undo: InventoryAction.Undo? = null,
+    val retry: InventoryAction? = null,
+    val restorePhoto: RemovedPhoto? = null,
+)
+
+internal class Notices {
+    private val current = MutableStateFlow<Notice?>(null)
+    val visible = current.asStateFlow()
+    private var lastId = 0L
+
+    fun post(message: NoticeMessage, retry: InventoryAction? = null, restorePhoto: RemovedPhoto? = null) {
+        current.value = Notice(++lastId, message, retry = retry, restorePhoto = restorePhoto)
+    }
+
+    fun saved(plan: Planned.Changes, added: List<Change>) {
+        val message = plan.message ?: return endStockActions()
+        val undo = if (plan.undoable) InventoryAction.Undo(added.map(Change::id)) else null
+        current.value = Notice(++lastId, message, undo)
+    }
+
+    fun endStockActions() {
+        current.update { if (it?.undo != null || it?.retry != null) null else it }
+    }
+
+    fun clear() {
+        current.value = null
+    }
+
+    fun dismiss(id: Long): Boolean {
+        val notice = current.value ?: return false
+        return notice.id == id && current.compareAndSet(notice, null)
+    }
+
+    fun begin(action: InventoryAction, source: Notice?): Boolean {
+        if (source == null) return action !is InventoryAction.Undo
+        if (source.undo != action && source.retry != action) return false
+        return current.compareAndSet(source, null)
+    }
+}
