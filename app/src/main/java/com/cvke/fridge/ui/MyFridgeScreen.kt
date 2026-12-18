@@ -44,11 +44,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -71,8 +74,6 @@ import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 import com.cvke.fridge.ui.theme.Size
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,8 +101,10 @@ fun MyFridgeScreen(
     val query = content?.let { rememberFoodQuery(it, filter, sortKey, ascending) }
     val latestQuery by rememberUpdatedState(query)
     var result by remember { mutableStateOf<FoodResults?>(null) }
-    LaunchedEffect(query) {
-        result = query?.let { withContext(Dispatchers.Default) { it.search() } }
+    LaunchedEffect(Unit) {
+        snapshotFlow { latestQuery }.collectFoodResults {
+            if (it?.query === latestQuery) result = it
+        }
     }
     val shown = result?.takeIf { query != null }
     val view = shown?.view
@@ -196,25 +199,15 @@ fun MyFridgeScreen(
     }
 }
 
-private class FoodResults(val query: FoodQuery, val view: FilteredFoods)
-
-private class FoodQuery(
-    private val selection: Lazy<FoodSelection>,
-    private val text: String,
-    private val labels: Map<Category, String>,
-) {
-    fun search() = FoodResults(this, selection.value.search(text, labels))
-}
-
 @Composable
 private fun rememberFoodQuery(content: InventoryContent, filter: FoodFilter, sortKey: SortKey, ascending: Boolean): FoodQuery {
-    val labels = Category.entries.associateWith { stringResource(it.label()) }
-    val options = filter.copy(query = "")
-    val selection = remember(content, options, sortKey, ascending) {
-        lazy { FoodSelection(content, options, sortKey, ascending) }
+    val resources = LocalResources.current
+    val labels = remember(LocalConfiguration.current) {
+        Category.entries.associateWith { resources.getString(it.label()) }
     }
-    val text = filter.query
-    return remember(selection, text, labels) { FoodQuery(selection, text, labels) }
+    return remember(content, filter, sortKey, ascending, labels) {
+        FoodQuery(content, filter, sortKey, ascending, labels)
+    }
 }
 
 @Composable

@@ -34,8 +34,9 @@ data class FoodFilter(
 
     fun clearFilters() = FoodFilter(areaId = areaId, query = query)
 
-    internal fun includes(batch: RowBatch): Boolean =
-        (freshness.isEmpty() || batch.freshness in freshness) && includesDate(batch)
+    internal fun includes(batch: RowBatch) = includesFreshness(batch) && includesDate(batch)
+
+    internal fun includesFreshness(batch: RowBatch) = freshness.isEmpty() || batch.freshness in freshness
 
     internal fun includesDate(batch: RowBatch): Boolean =
         (!estimatedOnly || batch.estimated) && (reminderLeadDays == null || ReminderRules.includes(batch.daysLeft, reminderLeadDays))
@@ -61,34 +62,81 @@ internal class FoodSelection(
     filter: FoodFilter,
     sortKey: SortKey? = null,
     ascending: Boolean = true,
+    checkActive: () -> Unit = {},
 ) {
-    private class Item(val food: FoodRow, filter: FoodFilter, estimates: FoodFilter) {
-        val selected = food.matching(filter)
-        val estimated = food.batches.any(estimates::includes)
-        val undated = Freshness.NO_EXPIRY_DATE in food.batchFreshness
-        val expiring = food.batches.any { it.freshness == Freshness.EXPIRING && filter.includesDate(it) }
-        val expired = food.batches.any { it.freshness == Freshness.EXPIRED && filter.includesDate(it) }
-    }
+    private class Item(
+        val food: FoodRow,
+        val selected: FoodRow?,
+        val estimated: Boolean,
+        val expiring: Boolean,
+        val expired: Boolean,
+    )
 
-    private val areaId = content.areas.firstOrNull { it.id == filter.areaId }?.id
+    private val area = content.areas.firstOrNull { it.id == filter.areaId }
     private val items: List<Item>
-    private val category: Category?
+    private val categories = BooleanArray(Category.entries.size)
+    private val initialCategory = filter.category
 
     init {
+        checkActive()
         val estimates = filter.copy(estimatedOnly = true, freshness = filter.freshness - Freshness.NO_EXPIRY_DATE)
-        val inArea = ArrayList<Item>()
+        val inArea = ArrayList<Item>(area?.foodCount ?: content.foods.size)
         for (food in content.foods) {
-            if (areaId == null || food.areaId == areaId) inArea.add(Item(food, filter, estimates))
+            checkActive()
+            if (area != null && food.areaId != area.id) continue
+            categories[food.category.ordinal] = true
+            inArea.add(select(food, filter, estimates, checkActive))
         }
-        category = filter.category?.takeIf { wanted -> inArea.any { it.food.category == wanted } }
         if (sortKey != null) {
-            val order = InventoryContent.order(sortKey, ascending)
-            inArea.sortWith(compareBy(nullsLast(order)) { it.selected })
+            val order = nullsLast(InventoryContent.order(sortKey, ascending))
+            var comparisons = 0
+            inArea.sortWith { a, b ->
+                if (comparisons++ % 64 == 0) checkActive()
+                order.compare(a.selected, b.selected)
+            }
         }
+        checkActive()
         items = inArea
     }
 
-    fun search(query: String, categoryLabels: Map<Category, String> = emptyMap()): FilteredFoods {
+    private fun select(food: FoodRow, filter: FoodFilter, estimates: FoodFilter, checkActive: () -> Unit): Item {
+        var estimated = false
+        var expiring = false
+        var expired = false
+        var count = 0
+        val batches = food.batches
+        for (i in batches.indices) {
+            if (i > 0 && i % 64 == 0) checkActive()
+            val batch = batches[i]
+            if (!estimated && estimates.includes(batch)) estimated = true
+            if (!filter.includesDate(batch)) continue
+            if (batch.freshness == Freshness.EXPIRING) expiring = true
+            if (batch.freshness == Freshness.EXPIRED) expired = true
+            if (filter.includesFreshness(batch)) count++
+        }
+        val selected = when (count) {
+            0 -> null
+            batches.size -> food
+            else -> {
+                val matches = ArrayList<RowBatch>(count)
+                for (i in batches.indices) {
+                    if (i > 0 && i % 64 == 0) checkActive()
+                    if (filter.includes(batches[i])) matches.add(batches[i])
+                }
+                food.withBatches(matches, checkActive)
+            }
+        }
+        return Item(food, selected, estimated, expiring, expired)
+    }
+
+    fun search(
+        query: String,
+        categoryLabels: Map<Category, String> = emptyMap(),
+        requestedCategory: Category? = initialCategory,
+        checkActive: () -> Unit = {},
+    ): FilteredFoods {
+        checkActive()
+        val category = requestedCategory?.takeIf { categories[it.ordinal] }
         val text = query.trim()
         val rows = ArrayList<FoodRow>()
         val counts = IntArray(Category.entries.size)
@@ -97,18 +145,19 @@ internal class FoodSelection(
         var undated = 0
         var estimated = 0
         for (item in items) {
+            checkActive()
             val food = item.food
             if (text.isNotEmpty() && !food.contains(text, categoryLabels)) continue
             if (item.selected != null) counts[food.category.ordinal]++
             if (category != null && food.category != category) continue
             if (item.expiring) expiring++
             if (item.expired) expired++
-            if (item.undated) undated++
+            if (Freshness.NO_EXPIRY_DATE in food.batchFreshness) undated++
             if (item.estimated) estimated++
             if (item.selected != null) rows.add(item.selected)
         }
         return FilteredFoods(
-            areaId = areaId,
+            areaId = area?.id,
             category = category,
             areaFoodCount = items.size,
             categories = Category.entries.mapNotNull {

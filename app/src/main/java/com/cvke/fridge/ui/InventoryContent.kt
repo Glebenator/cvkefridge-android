@@ -64,7 +64,8 @@ data class RowBatch(val batch: Batch, val goodUntil: GoodUntil?, val daysLeft: I
     val estimated get() = goodUntil?.source?.isEstimate == true
 }
 
-data class FoodRow(
+@ConsistentCopyVisibility
+data class FoodRow private constructor(
     val productId: String,
     val name: String,
     val category: Category,
@@ -73,36 +74,76 @@ data class FoodRow(
     val areaName: String,
     val batches: List<RowBatch>,
     val note: String?,
+    val key: String,
+    private val totals: BatchTotals,
 ) {
-    val key = "$productId/$areaId"
-    val batchIds = batches.map { it.batch.id }
-    val quantity = batches.sumOf { it.batch.quantity }
-    val firstQuantity = batches.first().batch.quantity
-    val dateAdded = batches.maxOf { it.batch.dateAdded }
-    val goodUntil = batches.first().goodUntil
-    val daysLeft = batches.first().daysLeft
-    val freshness = batches.first().freshness
-    val batchFreshness: Set<Freshness> = batches.mapTo(EnumSet.noneOf(Freshness::class.java)) { it.freshness }
-    val dateCount = batches.indices.count { index ->
-        val date = batches[index].goodUntil?.date
-        date != null && (index == 0 || date != batches[index - 1].goodUntil?.date)
-    }
-    val openedDateCounted = batches.any {
-        when (it.goodUntil?.source) {
-            GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> true
-            else -> false
-        }
-    }
+    constructor(
+        productId: String,
+        name: String,
+        category: Category,
+        unit: MeasureUnit?,
+        areaId: String,
+        areaName: String,
+        batches: List<RowBatch>,
+        note: String?,
+    ) : this(productId, name, category, unit, areaId, areaName, batches, note, "$productId/$areaId", totalsInUseOrder(batches) {})
 
-    fun matching(filter: FoodFilter): FoodRow? {
-        if (!filter.hasDateFilter) return this
-        if (batches.size == 1) return takeIf { filter.includes(batches.first()) }
-        val matching = batches.filter(filter::includes)
-        return when (matching.size) {
-            0 -> null
-            batches.size -> this
-            else -> copy(batches = matching)
+    internal fun withBatches(matches: List<RowBatch>, checkActive: () -> Unit): FoodRow =
+        copy(batches = matches, totals = totalsInUseOrder(matches, checkActive))
+
+    val batchIds get() = totals.ids
+    val quantity get() = totals.quantity
+    val firstQuantity get() = batches.first().batch.quantity
+    val dateAdded get() = totals.dateAdded
+    val goodUntil get() = batches.first().goodUntil
+    val daysLeft get() = batches.first().daysLeft
+    val freshness get() = batches.first().freshness
+    val batchFreshness get() = totals.freshness
+    val dateCount get() = totals.dateCount
+    val openedDateCounted get() = totals.openedDateCounted
+}
+
+private data class BatchTotals(
+    val ids: List<String>,
+    val quantity: Long,
+    val dateAdded: CalendarDate,
+    val freshness: Set<Freshness>,
+    val dateCount: Int,
+    val openedDateCounted: Boolean,
+)
+
+private fun totalsInUseOrder(batches: List<RowBatch>, checkActive: () -> Unit): BatchTotals {
+    val ids = ArrayList<String>(batches.size)
+    val freshness = EnumSet.noneOf(Freshness::class.java)
+    var quantity = 0L
+    var added = batches.first().batch.dateAdded
+    var previous: CalendarDate? = null
+    var dateCount = 0
+    var opened = false
+    for (i in batches.indices) {
+        if (i > 0 && i % 64 == 0) checkActive()
+        val row = batches[i]
+        val batch = row.batch
+        ids.add(batch.id)
+        quantity += batch.quantity
+        if (dateOrder.compare(added, batch.dateAdded) < 0) added = batch.dateAdded
+        freshness.add(row.freshness)
+        val date = row.goodUntil?.date
+        if (date != null && date != previous) dateCount++
+        previous = date
+        when (row.goodUntil?.source) {
+            GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> opened = true
+            else -> Unit
         }
+    }
+    return BatchTotals(ids, quantity, added, freshness, dateCount, opened)
+}
+
+private val dateOrder = Comparator<CalendarDate> { a, b ->
+    when {
+        a.year != b.year -> a.year.compareTo(b.year)
+        a.month != b.month -> a.month.compareTo(b.month)
+        else -> a.day.compareTo(b.day)
     }
 }
 
@@ -196,7 +237,7 @@ data class InventoryContent(
                 SortKey.NAME -> compareBy(direction(String.CASE_INSENSITIVE_ORDER)) { it.name }
                 SortKey.CATEGORY -> compareBy(direction<String>()) { it.category.key }
                 SortKey.QUANTITY -> compareBy(direction<Long>()) { it.quantity }
-                SortKey.DATE_ADDED -> compareBy(direction<CalendarDate>()) { it.dateAdded }
+                SortKey.DATE_ADDED -> compareBy(direction(dateOrder)) { it.dateAdded }
                 SortKey.EXPIRY -> compareBy(nullsLast(direction<Int>())) { it.daysLeft }
             }
         }
