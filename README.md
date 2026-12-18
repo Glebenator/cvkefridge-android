@@ -346,10 +346,14 @@ It does not poll in the background. Use **Pause sync** to work separately. Use *
 - Check the Wi-Fi and both addresses. The phones need different private IPv4 addresses on one subnet.
   A VPN, a mobile network or Wi-Fi that isolates devices prevents sync. A new address may need approval.
 - If a phone loses its key, unpair on both phones. Compare a new code before you share again.
-- If there is a conflict, each phone keeps its log. Use **Undo** if it is still available. Then try again.
-  Otherwise, save a private backup of each phone. Compare the copies. Agree on one inventory and add missing
-  entries to it. Back it up. Restore this file on the other phone only if you agree to replace its records
-  and photos. A restore stops sharing. Pair again to share the restored history.
+- If there is a conflict, each phone keeps its log. Check both inventories. If you want to cancel an offline
+  change and **Undo** is still available, use it. Then tap **Sync now**. A change that depends on the
+  cancelled action can still stop sync.
+- If the conflict remains, pause sync on both phones. You can keep separate copies. To use one inventory,
+  first save a private backup of each phone. Compare the copies. Agree on one inventory and add missing
+  entries to it. Save a new backup. Restore it on the other phone only if you agree to replace its records
+  and photos. A restore stops sharing on that phone. Unpair the first phone. Pair again only if you want
+  to share the restored history.
 - An interruption can occur after one phone saves the result. Open both apps and tap **Sync now**.
   Each phone checks the immutable change IDs again. It saves each change only once.
 
@@ -374,10 +378,30 @@ prefix. It checks the full result on both phones before either saves it. Each ph
 and replaces it in one file move. The two file moves are separate.
 
 The checks use the [backup limits](#file-checks), a limit on repeated scans of the log and a 60-second
-transfer limit. A split requires both linked changes, the same origin and consecutive times. Undo must cancel
-both parts. Independent purchases can combine. Two uses of the same batch can combine only if both exact
-quantities fit. Other changes to the same batch, conflicting parent records, different changes with one ID,
-and duplicate barcodes can stop sync. The app does not choose a winner.
+transfer limit. Independent purchases can combine. Two uses of the same batch can combine only if both exact
+quantities fit. Other changes to the same batch, conflicting food or storage records, different changes with
+one ID and duplicate barcodes can stop sync. The app does not choose a winner.
+
+### Splits and Undo
+
+A split has two linked records from one phone at consecutive times. The remaining quantity and the new
+portion must add up to the quantity before the split. **Undo** must cancel both records together. If a
+portion has a second split, its Undo must come before the Undo of the first split.
+
+For example, both phones show 6 cups of soup. One phone splits off 4 cups and cancels the split offline.
+The other phone records the use of 1 cup. After sync, both phones show 5 cups and one use of 1 cup.
+This works even if the two phones record changes at the same time. The cancelled split stays in the log.
+It has no effect on stock after a restart or another sync.
+
+The app checks the exact quantity for each active split. For a cancelled split, it checks the links, food,
+times, portion and storage history. It checks the old quantity when the records show what the phone saw.
+The order of changes from different phones cannot always show this. For example, the other phone can
+change or delete an empty storage area while the first phone cancels a move to it.
+
+Sync stops if one phone cancels a shared split and the other phone edits either portion. A change to the
+food can also stop sync. The app can refuse changes if one phone edits the same stock between a split and
+its Undo, gives two records the same time, or cancels a split from another phone after a related edit.
+Use the steps in [If sync stops](#if-sync-stops) if the app cannot resolve the conflict.
 
 ## Local backup and restore
 

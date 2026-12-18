@@ -51,12 +51,12 @@
     <string name="sharing_paused_body">You can change this inventory offline. When you resume, the phones check both logs before they combine the changes.</string>
     <string name="sharing_resume">Resume sync</string>
     <string name="sharing_conflict">Sync stopped. Both copies are intact.</string>
-    <string name="sharing_stock_conflict">The phones made changes to the same stock, food or storage area. The app cannot combine them safely.</string>
+    <string name="sharing_stock_conflict">The app cannot safely combine changes to the same stock, food or storage area. If Undo is still available for an offline change you want to cancel, use it. Then tap Sync now. A change that depends on it can still stop sync.</string>
     <string name="sharing_barcode_conflict">The same barcode belongs to different foods on the two phones.</string>
     <string name="sharing_id_conflict">Two different records have the same ID. Check which inventory is correct.</string>
     <string name="sharing_invalid_log">A change is missing, incomplete or invalid. Check the inventory on each phone.</string>
     <string name="sharing_too_large">The combined log exceeds a size or processing limit. The app kept all records. You can continue to use each phone separately.</string>
-    <string name="sharing_recovery">If Undo is available, undo the conflicting action and try again. Otherwise, save a private backup of each phone. Compare both copies. Agree on one inventory and add any missing entries to it. Save a new backup. Restore it on the other phone, then pair again. A restore also replaces the photos on that phone.</string>
+    <string name="sharing_recovery">If the conflict remains, pause sync on both phones. You can keep separate copies. To use one inventory, first save a private backup of each phone. Compare the copies. Add missing entries to the copy you both choose. Save a new backup. Restore it on the other phone only if you agree to replace its records and photos. Unpair the first phone. Then pair again.</string>
     <string name="sharing_failed">Sync did not finish</string>
     <string name="sharing_pair_failed">Pairing did not finish</string>
     <string name="sharing_failed_body">Check Wi-Fi, storage space and the addresses on both phones. Try again. The app checks for changes it already has.</string>
