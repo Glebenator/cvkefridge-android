@@ -120,23 +120,17 @@ fun AddFoodScreen(
     val areas = ready.inventory.storageAreas
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
-    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    val separator = remember(locale) { DecimalFormatSymbols.getInstance(locale).decimalSeparator }
     var form by rememberSaveable(stateSaver = jsonSaver<AddFoodForm>()) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)
-        val existing = screen.productId?.let(ready.inventory::product)
+        val existing = screen.productId?.let(products::get)
         val initial = when {
             existing != null -> {
                 val values = checkNotNull(stock).batches.values(existing.id, forScan = scan != null)
-                val repeat = AddFoodForm.again(existing, values, area, separator)
-                if (scan == null) repeat else repeat.copy(
-                    barcode = scan.barcode,
-                    unitSpecified = true,
-                    expiry = AddFoodForm.scannedExpiry(scan),
-                    dateType = AddFoodForm.scannedDateType(scan),
-                )
+                AddFoodForm.again(existing, values, area, separator, scan)
             }
             scan != null -> AddFoodForm.scanned(scan, area, separator).withUsualArea(ready.foods, areas)
-            else -> AddFoodForm(storageAreaId = area)
+            else -> AddFoodForm(storageAreaId = area, selectedProductId = screen.productId)
         }
         mutableStateOf(if (screen.openAreaId == area) initial.withArea(area) else initial)
     }
@@ -242,6 +236,7 @@ fun AddFoodScreen(
     val suggested = form.estimate(areas, ready.foods, ready.today)
     val nameError = when {
         conflict != null -> stringResource(R.string.error_barcode_owner, conflict.name)
+        form.selectedProductId != null && existing == null -> stringResource(R.string.notice_stock_changed)
         form.checked -> form.nameError()?.let { stringResource(it.foodMessage()) }
         else -> null
     }

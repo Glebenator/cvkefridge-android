@@ -421,10 +421,12 @@ class FridgeViewModel(
         _lookup.value = LookupState.Looking(code)
         lookupJob = viewModelScope.launch {
             val ready = _state.value as? FridgeUiState.Ready
-            val known = when {
-                ready == null -> null
-                ready.stock != null -> ready.stock.products.withBarcode(barcode)
-                else -> withContext(work) { ScannedFoods.productWithBarcode(ready.inventory.products, barcode) }
+            val known = withContext(work) {
+                when {
+                    ready == null -> null
+                    ready.stock != null -> ready.stock.products.withBarcode(barcode)
+                    else -> ScannedFoods.productWithBarcode(ready.inventory.products, barcode)
+                }
             }
             _lookup.value = if (known != null) {
                 LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.IN_INVENTORY).withDate(code), known.id)

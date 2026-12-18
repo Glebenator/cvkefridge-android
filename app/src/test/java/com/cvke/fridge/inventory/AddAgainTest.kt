@@ -6,6 +6,7 @@ import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
+import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
@@ -15,8 +16,13 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import com.cvke.fridge.lookup.ScanSource
+import com.cvke.fridge.lookup.Scanned
+import com.cvke.fridge.lookup.ScannedCode
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -188,5 +194,66 @@ class AddAgainTest {
             .again(AddAgain.values(inventory, "milk"), '.')
         assertEquals(Triple("Milk", "freezer", "1"), Triple(form.name, form.storageAreaId, form.quantity))
         assertEquals(ExpiryInput.None, form.expiry)
+    }
+
+    @Test
+    fun aRestoredRepeatKeepsTheSelectedProductEvenWhenNamesMatch() {
+        val first = Product("a", "Milk", Category.DAIRY, MeasureUnit.L, null, "f-milk")
+        val selected = first.copy(id = "b", barcode = "036000291452", note = "For coffee")
+        val products = FoodSuggestions.Products(listOf(first, selected))
+        val values = AgainValues("fridge", 1_500)
+        val form = AddFoodForm.again(selected, values, "fridge", ',')
+        val recent = AddFoodForm().selecting(Suggestion.OfProduct(selected), foods, inventory.storageAreas).again(values, ',')
+        for (draft in listOf(form, recent)) {
+            val restored = Json.decodeFromString<AddFoodForm>(Json.encodeToString(draft))
+            assertEquals("1,5", restored.quantity)
+            assertEquals("For coffee", restored.note)
+            assertEquals(selected, restored.product(products))
+            val action = checkNotNull(restored.action(products, inventory.storageAreas, foods, today))
+            assertEquals(selected.id, action.productId)
+            assertNull(restored.action(listOf(first), inventory.storageAreas, foods, today))
+            assertNull(restored.action(listOf(first, selected.copy(name = "Cream")), inventory.storageAreas, foods, today))
+            assertNull(restored.editingName("Tea").selectedProductId)
+            assertEquals(AddFoodForm(), restored.next())
+        }
+    }
+
+    @Test
+    fun anExhaustedProductUsesOnlyTheNewPackageDateAndTheReviewedQuantityAndArea() {
+        val product = Product("milk", "Milk", Category.DAIRY, MeasureUnit.L, "036000291452", "f-milk", "For coffee", "Keep cold")
+        val old = Batch(
+            "old", product.id, 1_500, "fridge", today.plusDays(-10)!!,
+            ExpiryDate(today.plusDays(-2)!!, ExpirySource.PRINTED, DateType.USE_BY),
+            openedDate = today.plusDays(-5), frozenDate = today.plusDays(-8), thawedDate = today.plusDays(-6),
+        )
+        val log = listOf(
+            ChangeBody.ProductSaved(product), ChangeBody.BatchAdded(old), ChangeBody.BatchUsed(old.id, old.quantity, today),
+        ).mapIndexed { i, body -> Change("c$i", i.toLong(), "phone", body) }
+        val inventory = Inventory.replay(log)
+        val stock = FoodStock.of(inventory, splitSources = BatchSplits.sources(log))
+        assertFalse(product.id in stock.batches.active)
+        val code = ScannedCode("0036000291452", today.plusDays(10), DateKind.BEST_BEFORE)
+        val known = checkNotNull(stock.products.withBarcode(code.barcode))
+        val scan = Scanned(code.barcode, ScanSource.IN_INVENTORY)
+        val values = stock.batches.values(known.id, forScan = true)
+        val repeat = AddFoodForm.again(known, values, "freezer", ',', scan.withDate(code))
+        assertEquals("1,5", repeat.quantity)
+        assertEquals("fridge", repeat.storageAreaId)
+        val corrected = repeat.withArea("freezer").copy(quantity = "2,25", quantityEdited = true)
+        val draft = Json.decodeFromString<AddFoodForm>(Json.encodeToString(corrected))
+        fun added(form: AddFoodForm): Batch {
+            val action = checkNotNull(form.action(stock.products, inventory.storageAreas, foods, today))
+            val plan = InventoryActions.plan(action, inventory, today, foods) { "new" } as Planned.Changes
+            return (plan.bodies.single() as ChangeBody.BatchAdded).batch
+        }
+        val printed = ExpiryDate(checkNotNull(code.date), ExpirySource.PRINTED, DateType.BEST_BEFORE)
+        val expected = Batch("new", product.id, 2_250, "freezer", today, printed)
+        assertEquals(expected, added(draft))
+        assertEquals(expected.copy(expiry = null), added(draft.withExpiry(ExpiryInput.None)))
+        assertEquals(expected.copy(expiry = foods.estimate("f-milk", StorageKind.FREEZER, today)), added(draft.withExpiry(ExpiryInput.Suggested)))
+        for (source in listOf(null, scan)) {
+            val fresh = AddFoodForm.again(known, values, "freezer", ',', source)
+            assertEquals(Batch("new", product.id, 1_500, "fridge", today, foods.estimate("f-milk", StorageKind.FRIDGE, today)), added(fresh))
+        }
     }
 }
