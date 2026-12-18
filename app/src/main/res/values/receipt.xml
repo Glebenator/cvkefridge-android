@@ -1,0 +1,39 @@
+<!-- Explain receipt capture, review and the result of a save. -->
+<resources>
+    <string name="receipt_scan">Scan a receipt</string>
+    <string name="receipt_allow">Read a receipt with the camera</string>
+    <string name="receipt_ask">Allow camera access to take a picture of your receipt. You can check each item before you save it.</string>
+    <string name="receipt_denied">Allow the camera to read a receipt, or add food by hand.</string>
+    <string name="receipt_no_camera">You can add food by hand without a camera.</string>
+    <string name="receipt_camera_failed">Close other apps that use the camera. Try again or add food by hand.</string>
+    <string name="receipt_hint">Keep the receipt level. Fit the food names and prices in the picture.</string>
+    <string name="receipt_camera_description">Camera preview for the grocery receipt.</string>
+    <string name="receipt_privacy">Your phone reads the receipt. The app does not save or send the picture or the full text. Only the food entries you approve go into your inventory and backups.</string>
+    <string name="receipt_capture">Read receipt</string>
+    <string name="receipt_reading">Reading the receipt…</string>
+    <string name="receipt_unreadable">The app could not read any food items. Check the light and focus. Try again or add food by hand.</string>
+    <string name="receipt_review">Receipt</string>
+    <string name="receipt_instructions">Check names, quantities and storage. Add dates from the packages.</string>
+    <string name="receipt_edit">Edit item</string>
+    <string name="receipt_add">Add missing food</string>
+    <string name="receipt_include">Include item %1$d, %2$s</string>
+    <string name="receipt_edit_label">Edit item %1$d, %2$s</string>
+    <string name="receipt_quantity_area">%1$s • %2$s</string>
+    <string name="receipt_check_name">Check the name before you select this item.</string>
+    <string name="receipt_set_amount">Enter the quantity and check the unit.</string>
+    <string name="receipt_duplicate">More than one food has this name. Enter a different name to keep this purchase separate.</string>
+    <string name="receipt_clean_name">Enter only the food name and package size. Remove prices, dates and payment details.</string>
+    <string name="receipt_apply">Include this item</string>
+    <string name="receipt_cancel_title">Discard these items?</string>
+    <string name="receipt_cancel_body">The app will discard your changes to this receipt. Your inventory will stay the same.</string>
+    <string name="receipt_discard">Discard receipt</string>
+    <string name="receipt_keep">Keep checking</string>
+    <plurals name="receipt_save">
+        <item quantity="one">Save %1$d item</item>
+        <item quantity="other">Save %1$d items</item>
+    </plurals>
+    <plurals name="receipt_added">
+        <item quantity="one">Added %1$d item from the receipt.</item>
+        <item quantity="other">Added %1$d items from the receipt.</item>
+    </plurals>
+</resources>

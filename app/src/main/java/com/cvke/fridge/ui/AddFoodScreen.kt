@@ -1,4 +1,4 @@
-// Add a batch from a typed name, a saved product or a package scan.
+// Add a batch from a name or package and open the receipt scanner from an empty form.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.clickable
@@ -103,6 +103,7 @@ fun AddFoodScreen(
     onManageAreas: () -> Unit,
     onScanDate: (token: String) -> Unit,
     onScan: (String?) -> Unit,
+    onScanReceipt: () -> Unit,
     onClose: () -> Unit,
     onSaved: (scanNext: Boolean) -> Unit,
 ) {
@@ -256,8 +257,9 @@ fun AddFoodScreen(
     )
     val canScan = scan == null && (screen.productId == null || draft > 0) && !makingPhoto && !saving
     var confirmScan by rememberSaveable { mutableStateOf(false) }
+    fun emptyDraft() = form.copy(checked = false) == form.next().copy(areaKept = screen.openAreaId == form.storageAreaId) && photo == null
     fun requestScan() {
-        if (form.copy(checked = false) == form.next().copy(areaKept = screen.openAreaId == form.storageAreaId) && photo == null) onScan(null) else confirmScan = true
+        if (emptyDraft()) onScan(null) else confirmScan = true
     }
     if (confirmScan) {
         AlertDialog(
@@ -311,7 +313,16 @@ fun AddFoodScreen(
         FormColumn(padding) {
             if (scan != null) ScanNote(scan)
 
-            if (showBanner) ScanCard(::requestScan)
+            if (showBanner) {
+                ScanCard(::requestScan)
+                if (emptyDraft()) {
+                    PhotoAction(
+                        R.drawable.ic_camera, R.string.receipt_scan, "scan_receipt",
+                        onClick = { if (emptyDraft() && !viewModel.formWrite.value.blocksSave(token)) onScanReceipt() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             TextField(
                 value = form.name,
                 onValueChange = { if (it != form.name) changeName(form.editingName(it)) },
@@ -547,7 +558,7 @@ private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSource
 }
 
 @Composable
-private fun FoodForms(foods: List<Food>, selected: String?, enabled: Boolean, modifier: Modifier, onSelect: (Food) -> Unit) {
+internal fun FoodForms(foods: List<Food>, selected: String?, enabled: Boolean, modifier: Modifier, onSelect: (Food) -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(R.string.food_form_prompt),

@@ -1,7 +1,8 @@
-// Scan a product barcode and show the lookup result.
+// Manage scanner access and camera previews and show barcode lookup results.
 package com.cvke.fridge.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.SystemClock
@@ -93,7 +94,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,6 +110,7 @@ import com.cvke.fridge.scan.ScanCamera
 import com.cvke.fridge.scan.ScanDebouncer
 import com.cvke.fridge.scan.ScanRead
 import com.cvke.fridge.scan.ScanWindowSpec
+import com.cvke.fridge.scan.cameraGranted
 import com.cvke.fridge.scan.deviceToday
 import com.cvke.fridge.scan.scannedCode
 import com.cvke.fridge.ui.theme.BrandSpinner
@@ -212,10 +213,11 @@ internal fun ScannerScaffold(
     onScanWindow: ((ScanWindowSpec) -> Unit)? = null,
     actions: @Composable (CameraUiState) -> Unit = {},
     overlay: @Composable () -> Unit = {},
+    cameraControls: @Composable (CameraUiState) -> Unit = {},
     panel: @Composable (CameraUiState) -> Unit,
 ) {
-    val (access, requestCamera) = rememberCameraAccess()
     val state by camera.state.collectAsStateWithLifecycle()
+    val (access, requestCamera) = rememberCameraAccess(state.status)
     val granted = access == CameraAccess.GRANTED
     DisposableEffect(camera) { onDispose { camera.close() } }
     SideEffect { camera.isPaused = !reading }
@@ -275,11 +277,16 @@ internal fun ScannerScaffold(
                             .testTag(config.panelTag),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (granted) cameraControls(state)
                         panel(if (granted) state else CameraUiState())
                     }
                 }
             }
-            if (wide) {
+            if (!granted && config.combineAccessAndPanel) {
+                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).testTag(config.panelTag)) {
+                    AccessMessage(access, requestCamera, config) { panel(CameraUiState()) }
+                }
+            } else if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight(), content = cameraArea)
                     controls(Modifier.width(minOf(width * 0.45f, 420.dp)).fillMaxHeight())
@@ -298,7 +305,7 @@ internal class ScannerConfig(
     @param:StringRes val title: Int,
     val screenTag: String,
     val panelTag: String,
-    val windowHeightRatio: Float,
+    val windowHeightRatio: Float?,
     @param:StringRes val askTitle: Int,
     @param:StringRes val deniedBody: Int,
     @param:StringRes val noneBody: Int,
@@ -306,6 +313,8 @@ internal class ScannerConfig(
     @param:StringRes val hint: Int,
     @param:StringRes val slowHint: Int,
     @param:StringRes val description: Int,
+    @param:StringRes val askBody: Int = R.string.camera_ask_body,
+    val combineAccessAndPanel: Boolean = false,
 )
 
 private val BARCODE_SCANNER = ScannerConfig(
@@ -325,29 +334,32 @@ private val BARCODE_SCANNER = ScannerConfig(
 private val BARCODE_PICTURE = PixelSize(1280, 720)
 
 @Composable
-private fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
+private fun rememberCameraAccess(status: CameraStatus): Pair<CameraAccess, () -> Unit> {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val hasCamera = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
-    fun isGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     fun mayAskAgain() = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true
 
-    var granted by remember { mutableStateOf(isGranted()) }
+    var granted by remember { mutableStateOf(context.cameraGranted()) }
     var refused by rememberSaveable { mutableStateOf(false) }
     var blocked by rememberSaveable { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf(false) }
+    fun refresh(denied: Boolean = false) {
+        val before = granted
+        granted = context.cameraGranted()
+        val rationale = mayAskAgain()
+        refused = !granted && (refused || denied || before || rationale)
+        blocked = !granted && !rationale && (blocked || denied)
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        granted = allowed
-        if (!allowed) {
-            refused = true
-            blocked = !mayAskAgain()
-        }
+        asking = false
+        refresh(denied = !allowed)
     }
     LifecycleResumeEffect(Unit) {
-        granted = isGranted()
-        if (granted) blocked = false
-        if (mayAskAgain()) refused = true
+        refresh()
         onPauseOrDispose {}
     }
+    LaunchedEffect(status) { if (status == CameraStatus.FAILED) refresh() }
     val access = when {
         !hasCamera -> CameraAccess.NONE
         granted -> CameraAccess.GRANTED
@@ -355,7 +367,18 @@ private fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
         refused -> CameraAccess.DENIED
         else -> CameraAccess.ASK
     }
-    return access to { launcher.launch(Manifest.permission.CAMERA) }
+    return access to {
+        refresh()
+        if (!asking && !blocked && !granted && hasCamera) {
+            asking = true
+            try {
+                launcher.launch(Manifest.permission.CAMERA)
+            } catch (_: SecurityException) {
+                asking = false
+                refresh(denied = true)
+            }
+        }
+    }
 }
 
 @Composable
@@ -392,7 +415,9 @@ private fun CameraView(
         }
     }
     val description = stringResource(texts.description)
-    val windowModifier = if (onScanWindow == null) {
+    val windowModifier = if (windowHeightRatio == null) {
+        Modifier.onSizeChanged { camera.setViewport(it.width, it.height) }
+    } else if (onScanWindow == null) {
         Modifier
     } else {
         Modifier.onSizeChanged { size ->
@@ -423,7 +448,7 @@ private fun CameraView(
                 coordinateTransformer = transformer,
             )
         }
-        ScanWindow(windowHeightRatio, highlightWindow)
+        if (windowHeightRatio != null) ScanWindow(windowHeightRatio, highlightWindow)
         overlay()
         if (reading) Surface(
             Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 480.dp),
@@ -494,22 +519,33 @@ private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
 }
 
 @Composable
-private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: ScannerConfig) {
+private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: ScannerConfig, controls: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
+    var noSettings by remember(access) { mutableStateOf(false) }
     when (access) {
         CameraAccess.ASK -> Message(
-            R.drawable.ic_camera, texts.askTitle, R.string.camera_ask_body, "camera_ask",
-            "camera_allow", R.string.camera_allow, onAllow,
+            R.drawable.ic_camera, texts.askTitle, texts.askBody, "camera_ask",
+            "camera_allow", R.string.camera_allow, controls, onAllow,
         )
         CameraAccess.DENIED -> Message(
             R.drawable.ic_camera_off, R.string.camera_denied_title, texts.deniedBody, "camera_denied",
-            "camera_allow", R.string.camera_allow, onAllow,
+            "camera_allow", R.string.camera_allow, controls, onAllow,
         )
-        CameraAccess.BLOCKED -> Message(
+        CameraAccess.BLOCKED -> if (noSettings) {
+            Message(R.drawable.ic_camera_off, R.string.camera_denied_title, R.string.camera_settings_unavailable, "camera_blocked", controls = controls)
+        } else Message(
             R.drawable.ic_camera_off, R.string.camera_denied_title, R.string.camera_blocked_body, "camera_blocked",
-            "camera_settings", R.string.camera_open_settings,
-        ) { openAppSettings(context) }
-        CameraAccess.NONE -> Message(R.drawable.ic_camera_off, R.string.camera_none_title, texts.noneBody, "camera_none")
+            "camera_settings", R.string.camera_open_settings, controls,
+        ) {
+            try {
+                openAppSettings(context)
+            } catch (_: ActivityNotFoundException) {
+                noSettings = true
+            } catch (_: SecurityException) {
+                noSettings = true
+            }
+        }
+        CameraAccess.NONE -> Message(R.drawable.ic_camera_off, R.string.camera_none_title, texts.noneBody, "camera_none", controls = controls)
         CameraAccess.GRANTED -> Unit
     }
 }
@@ -522,6 +558,7 @@ private fun Message(
     tag: String,
     actionTag: String? = null,
     @StringRes actionLabel: Int? = null,
+    controls: (@Composable () -> Unit)? = null,
     onAction: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -547,6 +584,9 @@ private fun Message(
         )
         if (onAction != null) {
             Button(onAction, Modifier.testTag(checkNotNull(actionTag))) { Text(stringResource(checkNotNull(actionLabel))) }
+        }
+        if (controls != null) {
+            Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { controls() }
         }
     }
 }

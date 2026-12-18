@@ -66,6 +66,8 @@ fun FridgeApp(
     }
     val scanning = backStack.any { it is Screen.Scan }
     LaunchedEffect(scanning) { if (!scanning) viewModel.cancelLookup() }
+    val inReceipt = Screen.Receipt in backStack
+    LaunchedEffect(inReceipt) { if (!inReceipt) viewModel.closeReceipt() }
     val inBackup = Screen.Backup in backStack
     LaunchedEffect(inBackup) { if (!inBackup) viewModel.backup.reset() }
     fun follow(request: FridgeViewModel.EntryRequest) {
@@ -129,6 +131,12 @@ fun FridgeApp(
                     onManageAreas = { open(Screen.StorageAreas) },
                     onScanDate = { open(Screen.ScanDate(it)) },
                     onScan = { photo -> open(Screen.Scan(screen.openAreaId, photo)) },
+                    onScanReceipt = {
+                        if (backStack.lastOrNull() == screen) {
+                            viewModel.startReceipt(screen.openAreaId)
+                            open(Screen.Receipt)
+                        }
+                    },
                     onClose = { close(screen) },
                     onSaved = { scanNext ->
                         close(screen)
@@ -140,6 +148,26 @@ fun FridgeApp(
                                 scanner.draftPhoto?.let { viewModel.discardFormPhoto(PreparedPhoto(it)) }
                             }
                             if (!scanNext) close(scanner)
+                        }
+                    },
+                )
+            }
+            entry<Screen.Receipt> { screen ->
+                val session = remember { viewModel.receipt }
+                if (session == null) {
+                    LaunchedEffect(screen) { close(screen) }
+                } else ReceiptScreen(
+                    viewModel = viewModel,
+                    session = session,
+                    snackbar = snackbar,
+                    readsWithoutCamera = scanReads,
+                    onManageAreas = { open(Screen.StorageAreas) },
+                    onScanDate = { open(Screen.ScanDate(it)) },
+                    onClose = { if (backStack.lastOrNull() == screen) close(screen) },
+                    onSaved = {
+                        if (backStack.lastOrNull() == screen) {
+                            close(screen)
+                            (backStack.lastOrNull() as? Screen.AddFood)?.let(::close)
                         }
                     },
                 )
@@ -226,7 +254,7 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
 }
 
 private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
-    is NoticeMessage.Added, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, is NoticeMessage.Moved,
+    is NoticeMessage.Added, is NoticeMessage.ReceiptAdded, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, is NoticeMessage.Moved,
     is NoticeMessage.Split, NoticeMessage.RemindersOn -> NoticeTone.DONE
     is NoticeMessage.Deleted, is NoticeMessage.BatchDeleted, NoticeMessage.PhotoRemoved ->
         NoticeTone.REMOVED
@@ -243,6 +271,7 @@ private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
 @Composable
 internal fun noticeText(message: NoticeMessage): String = when (message) {
     is NoticeMessage.Added -> stringResource(R.string.notice_added, message.name)
+    is NoticeMessage.ReceiptAdded -> pluralStringResource(R.plurals.receipt_added, message.count, message.count)
     is NoticeMessage.Taken -> stringResource(
         if (message.outcome == Outcome.USED) R.string.notice_used else R.string.notice_thrown_away,
         quantityText(message.quantity, message.unit),

@@ -1,4 +1,4 @@
-// Find dates in a still image of a package.
+// Decode still images for the scanners and find printed dates on a package.
 package com.cvke.fridge.scan
 
 import android.graphics.Bitmap
@@ -228,7 +228,7 @@ private inline fun <T> Bitmap.useRecycled(block: (Bitmap) -> T): T = try {
 private fun Bitmap.rotated(degrees: Int): Bitmap =
     Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, false)
 
-private class StillSource private constructor(
+internal class StillSource private constructor(
     private val still: CapturedStill,
     private val decoder: BitmapRegionDecoder?,
 ) {
@@ -240,7 +240,7 @@ private class StillSource private constructor(
         if (crop.isEmpty || crop.left < 0 || crop.top < 0 || crop.right > bounds.right || crop.bottom > bounds.bottom) bounds else crop
     }
 
-    fun decode(region: NormalizedRect, maxSide: Int): Bitmap? {
+    fun decode(region: NormalizedRect, maxSide: Int, rotate: Boolean = true): Bitmap? {
         val rect = ScanGeometry.cropToBuffer(region, crop, still.rotationDegrees)
         if (rect.isEmpty) return null
         var sample = 1
@@ -255,12 +255,14 @@ private class StillSource private constructor(
             } else {
                 val bitmap = still.bitmap ?: return null
                 val cut = Bitmap.createBitmap(bitmap, rect.left, rect.top, rect.width, rect.height)
-                if (sample == 1) cut else cut.scale(rect.width / sample, rect.height / sample).also { cut.recycle() }
+                if (sample == 1) cut else cut.scale(rect.width / sample, rect.height / sample).also {
+                    if (cut !== bitmap) cut.recycle()
+                }
             }
         } catch (_: IllegalArgumentException) {
             null
         } ?: return null
-        if (still.rotationDegrees % 360 == 0) return raw
+        if (!rotate || still.rotationDegrees % 360 == 0) return raw
         val upright = raw.rotated(still.rotationDegrees)
         if (upright !== raw) raw.recycle()
         return upright

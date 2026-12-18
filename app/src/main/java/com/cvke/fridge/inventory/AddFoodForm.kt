@@ -91,11 +91,7 @@ data class AddFoodForm(
     fun separateName(products: Products, foods: FoodTable, existing: Product? = product(products)): String? {
         if (existing != null || selectedProductId != null || products.named(name) == null) return null
         val label = barcode ?: foodId?.let(foods::food)?.subtitle?.take(40)
-        val base = Names.clean(name)
-        return generateSequence(1) { it + 1 }.map { index ->
-            val suffix = if (label != null && index == 1) " ($label)" else " (${index + 1})"
-            Names.truncate(base, Names.MAX_FOOD_LENGTH - suffix.length) + suffix
-        }.first { candidate -> products.named(candidate) == null }
+        return Names.separate(name, label) { products.named(it) != null }
     }
 
     fun food(foods: FoodTable): Food? = foodId?.let(foods::food)
