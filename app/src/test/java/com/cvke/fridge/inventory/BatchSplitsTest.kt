@@ -25,6 +25,7 @@ import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.history.HistoryContent
 import com.cvke.fridge.reminder.ReminderRules
 import com.cvke.fridge.ui.FoodDetail
+import com.cvke.fridge.ui.FoodPage
 import com.cvke.fridge.ui.InventoryContent
 import com.cvke.fridge.ui.NO_TIPS
 import java.util.UUID
@@ -106,6 +107,14 @@ class BatchSplitsTest {
         val detail = FoodDetail.of(stock, product.id, later, foods, NO_TIPS)!!
         assertEquals(6000L, detail.total)
         assertEquals(listOf(one.id, cold.id, four.id), detail.batches.map { it.id })
+        val fromFreezer = FoodPage(detail, HistoryContent.lines(stock), listOf(four.id))
+        assertEquals(listOf(four.id), fromFreezer.selectedIds)
+        assertEquals(3000L, fromFreezer.selected.single().quantity)
+        assertEquals(ice.id, fromFreezer.selectedArea)
+        assertEquals(HistoryContent.lines(before), fromFreezer.history)
+        val all = FoodPage(detail, HistoryContent.lines(stock), null)
+        assertEquals(listOf(one.id, cold.id, four.id), all.selectedIds)
+        assertEquals(null, all.selectedArea)
         assertEquals(GoodUntil(later.plusDays(1)!!, GoodUntilSource.THAWED), detail.batches[0].goodUntil)
         assertEquals(GoodUntil(batch.expiry!!.date, GoodUntilSource.PRINTED), detail.batches[1].goodUntil)
         assertEquals(GoodUntil(today.plusDays(90)!!, GoodUntilSource.FROZEN), detail.batches[2].goodUntil)

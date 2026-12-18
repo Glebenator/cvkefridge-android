@@ -19,6 +19,7 @@ import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
+import com.cvke.fridge.history.HistoryLine
 
 data class BatchLine(
     val source: Batch,
@@ -88,6 +89,13 @@ data class SplitOption(val moveTo: StorageArea?) {
 }
 
 data class TipLine(val id: String, val text: String, val sourceName: String)
+
+internal class FoodPage(val detail: FoodDetail, lines: List<HistoryLine>, batchIds: List<String>?) {
+    val history = lines.filter { it.productId == detail.product.id }
+    val selected = batchIds?.toHashSet()?.let { ids -> detail.batches.filter { it.id in ids } } ?: detail.batches
+    val selectedIds = selected.map { it.id }
+    val selectedArea = selected.map { it.area.id }.distinct().singleOrNull()
+}
 
 data class FoodDetail(
     val product: Product,
