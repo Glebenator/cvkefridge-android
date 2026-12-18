@@ -16,7 +16,10 @@ data class Notice(
     val undo: InventoryAction.Undo? = null,
     val retry: InventoryAction? = null,
     val restorePhoto: RemovedPhoto? = null,
-)
+) {
+    internal val canRestorePhoto: Boolean
+        get() = restorePhoto != null || message is NoticeMessage.Deleted || retry is InventoryAction.Undo
+}
 
 internal class Notices {
     private val current = MutableStateFlow<Notice?>(null)

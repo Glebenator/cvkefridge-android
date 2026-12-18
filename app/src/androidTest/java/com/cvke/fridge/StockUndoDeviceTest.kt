@@ -28,16 +28,20 @@ import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.household.HouseholdLog
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.ui.FormWrite
+import com.cvke.fridge.ui.FridgeUiState
 import com.cvke.fridge.ui.FridgeViewModel
 import com.cvke.fridge.ui.Notice
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StockUndoDeviceTest : DeviceTest() {
@@ -216,6 +220,38 @@ class StockUndoDeviceTest : DeviceTest() {
         assertEquals(10, saved.changes.size)
         assertEquals(food, saved.inventory.products.single())
         assertEquals(listOf(pot), saved.inventory.batches)
+    }
+
+    @Test
+    fun deletingAProductKeepsItsPhotoUntilASilentSaveEndsUndo() {
+        openFood()
+        tapOnFood("photo_choose")
+        waitFor(hasTestTag("food_photo"))
+        val photo = File(checkNotNull(model.photos.value[food.id]).path)
+        val delete = InventoryAction.DeleteProduct(food.id)
+        scenario!!.onActivity { model.perform(delete) }
+        val offer = undoNotice()
+        assertTrue(photo.isFile)
+        scenario!!.onActivity { model.noticeAction(offer) }
+        rule.waitUntil(10_000) { (model.state.value as? FridgeUiState.Ready)?.inventory?.product(food.id) == food }
+        assertTrue(photo.isFile)
+        scenario!!.onActivity { model.perform(delete) }
+        rule.waitUntil(10_000) { model.notice.value?.message is NoticeMessage.Deleted }
+        val latest = checkNotNull(model.notice.value)
+        assertTrue(photo.isFile)
+        scenario!!.onActivity {
+            model.noticeShown(offer.id)
+            model.noticeAction(offer)
+            assertSame(latest, model.notice.value)
+            model.perform(InventoryAction.SaveStorageArea(null, "Shelf", StorageKind.PANTRY), "shelf")
+            model.noticeAction(latest)
+        }
+        rule.waitUntil(10_000) { model.formWrite.value == FormWrite.Saved("shelf") }
+        rule.waitUntil(10_000) { !photo.exists() }
+        assertNull(model.notice.value)
+        val saved = checkedLog()
+        assertEquals(6, saved.changes.size)
+        assertNull(saved.inventory.product(food.id))
     }
 
     @Test

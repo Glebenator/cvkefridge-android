@@ -311,6 +311,23 @@ class StockUndoTest {
     }
 
     @Test
+    fun anExpiredDeleteReleasesItsPhotoButAFailedUndoKeepsItForRetry() = runBlocking {
+        val phone = Phone()
+        val deletion = phone.start(InventoryAction.DeleteProduct(food.id))
+        assertTrue(deletion.canRestorePhoto)
+        phone.failWrite = true
+        phone.save(deletion.undo!!, deletion)
+        val retry = phone.notice!!
+        assertTrue(retry.canRestorePhoto)
+        phone.failWrite = false
+        phone.save(InventoryAction.SaveStorageArea(null, "Shelf", StorageKind.PANTRY))
+        assertNull(phone.notice)
+        phone.save(retry.retry!!, retry)
+        assertNull(phone.stock.product(food.id))
+        phone.verify()
+    }
+
+    @Test
     fun replacementDismissalAndReloadEndStockActionsButAPhotoHasItsOwnUndo() = runBlocking {
         val phone = Phone()
         val old = phone.start(take)
@@ -328,5 +345,6 @@ class StockUndoTest {
         phone.notices.post(NoticeMessage.PhotoRemoved, restorePhoto = photo)
         phone.save(InventoryAction.SaveStorageArea(null, "Shelf", StorageKind.PANTRY))
         assertSame(photo, phone.notice?.restorePhoto)
+        assertTrue(phone.notice!!.canRestorePhoto)
     }
 }

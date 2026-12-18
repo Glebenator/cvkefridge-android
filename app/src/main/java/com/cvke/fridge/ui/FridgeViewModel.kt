@@ -384,7 +384,10 @@ class FridgeViewModel internal constructor(
                     return@launch fail(NoticeMessage.StockChanged)
                 }
                 show(next)
+                val previous = notice.value
                 notices.saved(planned, added)
+                val releasedPhoto = previous?.canRestorePhoto == true && notice.value == null
+                if (releasedPhoto || action is InventoryAction.Undo) cleanPhotos()
                 inventoryChanged(next.inventory)
                 sharing.changed()
                 planned
@@ -395,7 +398,6 @@ class FridgeViewModel internal constructor(
                 if (id != null) adoptPhoto(id, photo)
             }
             if (formToken != null) _formWrite.value = FormWrite.Saved(formToken)
-            if (action is InventoryAction.Undo) cleanPhotos()
         }
     }
 
@@ -479,6 +481,7 @@ class FridgeViewModel internal constructor(
 
     private fun cleanPhotos() = launchIo {
         mutex.withLock {
+            if (notice.value?.canRestorePhoto == true) return@withLock
             val inventory = loaded?.inventory ?: return@withLock
             withContext(work) { photoStore.clean(inventory.products.mapTo(HashSet()) { it.id }) }
         }
