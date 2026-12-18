@@ -104,7 +104,8 @@ class ReminderDeviceTest : DeviceTest() {
 
     @Test
     fun notificationPermissionIsExplainedBeforeAndroidAsksAndTheSettingsCanTurnItOn() {
-        assertFalse("Remove the debug app from the device before the device tests", granted())
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (needsPermission) assertFalse("Remove the debug app from the device before the device tests", granted())
         start(SampleInventory.changes(today()))
 
         waitFor(hasTestTag("reminder_offer"))
@@ -112,24 +113,34 @@ class ReminderDeviceTest : DeviceTest() {
         assertTrue(windowPackages().none { it.isQuestionOfAndroid() })
         rule.onNodeWithTag("reminder_offer_turn_on").performClick()
 
-        rule.onNodeWithTag("notifications_explain").assertIsDisplayed()
-        rule.onNodeWithTag("notifications_continue").performClick()
-        waitForWindowOf { it.isQuestionOfAndroid() }
-        rule.waitUntil(TIMEOUT_MILLIS) { settings().permissionAsked }
-
-        closeWindowOf { it.isQuestionOfAndroid() }
+        if (needsPermission) {
+            rule.onNodeWithTag("notifications_explain").assertIsDisplayed()
+            rule.onNodeWithTag("notifications_continue").performClick()
+            waitForWindowOf { it.isQuestionOfAndroid() }
+            rule.waitUntil(TIMEOUT_MILLIS) { settings().permissionAsked }
+            closeWindowOf { it.isQuestionOfAndroid() }
+        }
         waitUntilGone(hasTestTag("reminder_offer"))
-        assertFalse(settings().enabled)
-        assertTrue(settings().offerDismissed)
+        if (needsPermission) {
+            assertFalse(settings().enabled)
+            assertTrue(settings().offerDismissed)
+        } else {
+            rule.onNodeWithTag("notifications_explain").assertDoesNotExist()
+            assertTrue(windowPackages().none { it.isQuestionOfAndroid() })
+            assertFalse(settings().permissionAsked)
+            assertTrue(settings().enabled)
+        }
 
         rule.onNodeWithTag("tab_settings").performClick()
         waitFor(hasTestTag("settings_screen"))
-        rule.onNodeWithTag("reminders_switch").assertIsOff().performClick()
-        rule.onNodeWithTag("notifications_off").assertIsDisplayed()
-        rule.onNodeWithTag("notifications_open_settings").performClick()
-        waitForWindowOf { it.isSettingsOfAndroid() }
-        allowNotifications()
-        closeWindowOf { it.isSettingsOfAndroid() }
+        if (needsPermission) {
+            rule.onNodeWithTag("reminders_switch").assertIsOff().performClick()
+            rule.onNodeWithTag("notifications_off").assertIsDisplayed()
+            rule.onNodeWithTag("notifications_open_settings").performClick()
+            waitForWindowOf { it.isSettingsOfAndroid() }
+            allowNotifications()
+            closeWindowOf { it.isSettingsOfAndroid() }
+        }
 
         waitFor(hasTestTag("reminders_switch") and isOn())
         assertTrue(settings().enabled)
