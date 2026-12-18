@@ -1,3 +1,4 @@
+// Check expiry estimates against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.dateOf
@@ -10,7 +11,6 @@ class ExpiryEstimateVectorsTest {
 
     @Test
     fun estimate() {
-        // The vector file has its own table of foods, in the format of foods.json.
         val table = FoodTable.decode(SpecFiles.text("vectors/$file"))
         for (case in SpecFiles.cases(file)) {
             val kind = StorageKind.fromKey(case.str("storageKind")) ?: throw AssertionError("Unknown storage kind in $case")

@@ -1,3 +1,4 @@
+// Configure the Android build, signing, shared food tables and tests.
 import java.util.Properties
 
 plugins {
@@ -6,8 +7,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// The upload key stays out of Git. Set it in keystore.properties (Git ignores this file) or in CVKE_UPLOAD_*
-// environment variables. See README.md. Without an upload key, the release build is unsigned.
 val keystoreProperties = providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties")).asText
     .map { text -> Properties().apply { load(text.reader()) } }
 
@@ -26,11 +25,9 @@ android {
         applicationId = "com.cvke.fridge"
         minSdk = 29
         targetSdk = 37
-        // Increase versionCode for each upload to Google Play. Play refuses a code that it already has.
         versionCode = 1
         versionName = "0.1.0"
 
-        // The runner of the device tests replaces the internet with a fake server. See DeviceTestRunner.kt.
         testInstrumentationRunner = "com.cvke.fridge.DeviceTestRunner"
     }
 
@@ -49,7 +46,6 @@ android {
 
     buildTypes {
         debug {
-            // A debug build and the Play build can be on the same phone. They have separate data.
             applicationIdSuffix = ".debug"
         }
         release {
@@ -73,12 +69,10 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = true
-        // Dependency updates need a compatibility review, not a network-dependent build failure.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 }
 
-/** Copies the tables of the shared specification into a folder that the build adds to the assets. */
 abstract class CopySpecTables : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -95,8 +89,6 @@ abstract class CopySpecTables : DefaultTask() {
     }
 }
 
-// The app reads `spec/foods.json`, `spec/storage-hints.json`, and `spec/before-date-tips.json` as the assets
-// `foods.json`, `storage-hints.json`, and `before-date-tips.json`. The files are not in Git a second time.
 androidComponents {
     onVariants { variant ->
         val copy = tasks.register<CopySpecTables>("copy${variant.name.replaceFirstChar(Char::uppercase)}SpecTables") {

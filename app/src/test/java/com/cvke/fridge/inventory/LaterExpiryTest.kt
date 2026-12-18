@@ -1,10 +1,10 @@
+// Check new dates when the person extends the life of a batch.
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.CalendarDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The later expiry date for "+1 day", "+1 week", and an expired batch. */
 class LaterExpiryTest {
     private val today = date("2026-11-13")
 

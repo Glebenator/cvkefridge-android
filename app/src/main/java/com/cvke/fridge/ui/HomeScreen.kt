@@ -1,3 +1,4 @@
+// Show stock totals, the calendar and food that needs attention.
 package com.cvke.fridge.ui
 
 import androidx.compose.animation.Crossfade
@@ -86,15 +87,6 @@ import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 
-/**
- * Home, the first screen: a greeting, a compact totals card, an interactive expiry calendar (month or week view with
- * freshness dots on days that have food expiring), and the agenda below it.
- *
- * By default, the agenda below the calendar shows the batches that need attention (expired and expiring soon) so
- * overdue items are never hidden on an earlier month. Tapping any day in the calendar focuses the agenda on all active
- * batches expiring on that day (including fresh future items). Tapping the same day again, or selecting "Needs
- * attention", returns to the default agenda.
- */
 @Composable
 fun HomeScreen(
     viewModel: FridgeViewModel,
@@ -116,7 +108,6 @@ fun HomeScreen(
     var about by rememberSaveable { mutableStateOf(false) }
     if (about) AboutSheet(onClose = { about = false })
 
-    // Calendar UI state: preserved across tab switches and configuration changes.
     var selectedDateText by rememberSaveable { mutableStateOf<String?>(null) }
     var weekMode by rememberSaveable { mutableStateOf(true) }
     val today = ready?.today
@@ -137,7 +128,6 @@ fun HomeScreen(
             Modifier
                 .widthIn(max = Size.contentMax)
                 .fillMaxWidth()
-                // The space at the bottom keeps the content clear of the add button.
                 .padding(top = insets.calculateTopPadding() + 16.dp, bottom = Size.addButtonsClearance)
                 .padding(side),
         ) kitchen@ {
@@ -252,14 +242,12 @@ fun HomeScreen(
             } else {
                 NeedsAttention(content, photos, onViewAll, onOpenFood, onUndated = { onShowFreshness(Freshness.NO_EXPIRY_DATE) })
             }
-            // The offer is for a person with food that can expire. The permission question comes after "Turn on".
             val offer = reminders?.takeIf { !it.enabled && !it.offerDismissed && content?.foods?.any { row -> row.goodUntil != null } == true }
             if (offer != null) {
                 NotificationAccessHost(
                     asked = offer.permissionAsked,
                     onAsked = viewModel::notificationPermissionAsked,
                     onTurnOn = { viewModel.setRemindersOn(on = true, fromOffer = true) },
-                    // The person said no to the notifications. Home does not offer reminders again.
                     onNotAllowed = viewModel::dismissReminderOffer,
                 ) { _, turnOn, _ ->
                     ReminderOffer(offer, onTurnOn = turnOn, onDismiss = viewModel::dismissReminderOffer, Modifier.padding(top = 16.dp))
@@ -269,9 +257,6 @@ fun HomeScreen(
     }
 }
 
-/**
- * Interactive expiry calendar card: month or week grid with freshness dots on days that have active batches expiring.
- */
 @Composable
 private fun ExpiryCalendarCard(
     today: CalendarDate,
@@ -387,7 +372,6 @@ private fun ExpiryCalendarCard(
     }
 }
 
-/** One tappable day cell in the calendar grid: day number, today/selected ring, and freshness dots below. */
 @Composable
 private fun CalendarDayTile(
     cell: CalendarDayCell,
@@ -476,7 +460,6 @@ private fun CalendarDayTile(
     }
 }
 
-/** The agenda for one date that the person tapped on the calendar. */
 @Composable
 private fun SelectedDayAgenda(
     date: CalendarDate,
@@ -529,7 +512,6 @@ private fun SelectedDayAgenda(
     }
 }
 
-/** "Good morning" before 12:00, "Good afternoon" before 17:00, and then "Good evening", for the clock of the device. */
 @Composable
 private fun greeting(): String {
     var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
@@ -624,7 +606,6 @@ private fun TotalsCard(content: InventoryContent?, onShowFreshness: (Freshness) 
     }
 }
 
-/** The group of the expired and the expiring batches, as full-width agenda cards. "View all" opens My Fridge. */
 @Composable
 private fun NeedsAttention(
     content: InventoryContent?,
@@ -656,7 +637,6 @@ private fun NeedsAttention(
             content.attention.isEmpty() && undated == 0 -> AttentionPhase.NONE
             else -> AttentionPhase.LIST
         }
-        // The content comes in the place of the loading line with a fade. The cards and the numbers change at once.
         Crossfade(phase, animationSpec = tween(Motion.ENTER_MILLIS, easing = Motion.standard), label = "attention") { shown ->
             when (shown) {
                 AttentionPhase.LOADING -> Notice(stringResource(R.string.loading), "loading") { BrandSpinner() }
@@ -706,13 +686,8 @@ private fun AgendaBatchList(
         }
     }
 }
-/** What the group of the batches that need attention shows. */
 private enum class AttentionPhase { LOADING, NONE, LIST }
 
-/**
- * Full-width calendar-agenda card for one batch: a freshness accent bar on the start edge, product photo/category tile,
- * name, quantity + optional storage area + category, and good-until status.
- */
 @Composable
 private fun AgendaBatchCard(
     batch: AgendaBatch,
@@ -790,10 +765,6 @@ private fun formatMonthYear(month: CalendarMonth, locale: Locale): String {
     return raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }
 
-/**
- * About: the icon and the name of the product, its version, and the maker. The maker is "Made by" with the cvke
- * letters, as the design system of the owner says. The sheet comes up from the bottom edge.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AboutSheet(onClose: () -> Unit) {

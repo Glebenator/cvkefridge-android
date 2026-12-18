@@ -1,3 +1,4 @@
+// Check the food table against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.json
@@ -37,7 +38,6 @@ class FoodTableVectorsTest {
         assertEquals(expect.getValue("afterDate"), JsonObject(classes.mapValues { SpecFiles.element(it.value) }))
         val categories = Category.entries.associate { entry -> entry.key to table.foods.count { it.category == entry } }
         assertEquals(expect.getValue("category"), JsonObject(categories.mapValues { SpecFiles.element(it.value) }))
-        // A new fact in the vector file must get a check here.
         val checked = setOf(
             "count", "withDays", "withUsualKind", "common", "aliases", "withTips", "withOpenedDays", "afterDate", "category",
             "samples",
@@ -104,7 +104,6 @@ class FoodTableVectorsTest {
         assertEquals(emptyList<String>(), food.aliases)
         assertEquals(emptyMap<StorageKind, String>(), food.tips)
         assertEquals(emptyMap<StorageKind, Int>(), food.openedDays)
-        // A food with no afterDate key is strict (rule 4).
         assertEquals(AfterDateClass.STRICT, food.afterDate)
     }
 }

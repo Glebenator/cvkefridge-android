@@ -1,3 +1,4 @@
+// Let the person select how much food to use or discard.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,6 @@ import com.cvke.fridge.inventory.leavesUnopenedRest
 import com.cvke.fridge.inventory.withoutDialog
 import java.text.DecimalFormatSymbols
 
-/** With one item left there is no quantity to choose. Otherwise keep the request until the dialog closes. */
 @Composable
 internal fun rememberTakeHandler(ready: FridgeUiState.Ready?, onPerform: (InventoryAction) -> Unit): (TakeRequest) -> Unit {
     var taking by rememberSaveable(stateSaver = jsonSaver<TakeRequest?>()) { mutableStateOf(null) }
@@ -51,16 +51,6 @@ internal fun rememberTakeHandler(ready: FridgeUiState.Ready?, onPerform: (Invent
     }
 }
 
-/**
- * The dialog that records a quantity of a food as used or as thrown away. The field starts with all of the oldest
- * batch, and the person can type a different quantity. A quantity that is more than the oldest batch has comes from
- * the next batches also. The dialog closes when the batches of the [request] are not in the inventory.
- *
- * When a use leaves a part of a batch that has no opened date, the dialog has the check box "Record the rest as opened
- * today" (ADR 0013 in the cvkefridge repository). It is not selected at the start: a batch can be more than one
- * package, and the app does not know if the rest is in an opened package. The opened date is in the same action, so
- * "Undo" removes it with the use.
- */
 @Composable
 fun TakeDialog(
     request: TakeRequest,

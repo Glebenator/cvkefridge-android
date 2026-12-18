@@ -1,3 +1,4 @@
+// Record the date and its source on food forms.
 @file:UseSerializers(CalendarDateSerializer::class)
 
 package com.cvke.fridge.inventory
@@ -15,30 +16,21 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
-/** What the person selected for the expiry date in a form. */
 @Serializable
 sealed interface ExpiryInput {
-    /** The estimated date of the app. It follows the food, the storage area, and the date added. */
     @Serializable
     data object Suggested : ExpiryInput
 
-    /** The printed date that the person entered. The app does not change it. */
     @Serializable
     data class Printed(val date: CalendarDate) : ExpiryInput
 
-    /**
-     * The date that the person chose because the food was still good (see [LaterExpiry]). It stays a chosen date while
-     * the person does not select another date in the form.
-     */
     @Serializable
     data class Chosen(val date: CalendarDate) : ExpiryInput
 
-    /** No expiry date. */
     @Serializable
     data object None : ExpiryInput
 
     companion object {
-        /** The selection that shows the expiry date of a batch as it is. */
         fun of(expiry: ExpiryDate?): ExpiryInput = when (expiry?.source) {
             null -> None
             ExpirySource.PRINTED -> Printed(expiry.date)
@@ -48,13 +40,7 @@ sealed interface ExpiryInput {
     }
 }
 
-/** The expiry date that a form saves. */
 object ExpiryChoice {
-    /**
-     * The expiry date for the selection. [suggested] is the estimated date, or null when there is no estimate.
-     * [dateType] is what the package says about a printed date, or null when it is not known. Only a printed date gets
-     * it (rule 1 of the shared specification).
-     */
     fun expiry(input: ExpiryInput, suggested: ExpiryDate?, dateType: DateType? = null): ExpiryDate? = when (input) {
         ExpiryInput.Suggested -> suggested
         is ExpiryInput.Printed -> ExpiryDate(input.date, ExpirySource.PRINTED, dateType)
@@ -62,11 +48,6 @@ object ExpiryChoice {
         ExpiryInput.None -> null
     }
 
-    /**
-     * The estimated date for a batch that the person edits. While the storage area and the date added are those of
-     * the [original] batch, it is the estimated date that the batch has. After a change of one of them, it is the new
-     * [estimate]. Without an estimate for the new conditions, there is no suggested date.
-     */
     fun suggestionForEdit(original: Batch, storageAreaId: String, dateAdded: CalendarDate, estimate: ExpiryDate?): ExpiryDate? {
         val kept = original.expiry?.takeIf { it.source == ExpirySource.ESTIMATED }
         val unchanged = storageAreaId == original.storageAreaId && dateAdded == original.dateAdded

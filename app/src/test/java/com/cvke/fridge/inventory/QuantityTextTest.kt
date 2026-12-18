@@ -1,9 +1,9 @@
+// Check local number formats and exact quantities in thousandths.
 package com.cvke.fridge.inventory
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The text of a quantity field, to and from thousandths. */
 class QuantityTextTest {
     @Test
     fun aNumberWithAPointOrACommaIsAQuantity() {

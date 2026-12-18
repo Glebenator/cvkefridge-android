@@ -1,3 +1,4 @@
+// Check freezer moves against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.batch
@@ -11,7 +12,6 @@ import org.junit.Test
 class FreezeCheckVectorsTest {
     private val file = "freeze-check.json"
 
-    // The vector file has its own table of foods, in the format of foods.json.
     private val foods = FoodTable.decode(SpecFiles.text("vectors/$file"))
 
     @Test

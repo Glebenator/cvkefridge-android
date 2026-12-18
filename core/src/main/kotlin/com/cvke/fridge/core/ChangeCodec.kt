@@ -1,3 +1,4 @@
+// Read and write changes in the shared change log format.
 package com.cvke.fridge.core
 
 import kotlinx.serialization.json.Json
@@ -12,14 +13,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-/**
- * Reads and writes the changes in `spec/vectors/change-log.json` and the iOS change log.
- *
- * The encoder writes explicit nulls. Older logs can omit product note and storageText, and the dateType,
- * openedDate, frozenDate and thawedDate of an added or edited batch. Only a printed expiry can have a date type.
- */
 object ChangeCodec {
-    /** @throws IllegalArgumentException for malformed changes, missing required keys or invalid values. */
     fun decode(json: String): Change {
         val root = Json.parseToJsonElement(json).asObject("The change")
         return Change(
@@ -30,7 +24,6 @@ object ChangeCodec {
         )
     }
 
-    /** The JSON text of the change. [decode] gives the same change back. */
     fun encode(change: Change): String = buildJsonObject {
         put("id", change.id)
         put("at", change.at)
@@ -196,7 +189,6 @@ object ChangeCodec {
     private fun <T> JsonObject.enumOrNull(key: String, fromKey: (String) -> T?): T? =
         textOrNull(key)?.let { fromKey(it) ?: fail("Unknown value of $key: $it") }
 
-    /** The expiry date with its date type. A missing `dateType` key is null. */
     private fun JsonObject.expiry(): ExpiryDate? {
         val date = dateOrNull("expiryDate")
         val source = enumOrNull("expirySource", ExpirySource::fromKey)
@@ -210,7 +202,6 @@ object ChangeCodec {
         return ExpiryDate(date, source, dateType)
     }
 
-    /** The opened date, the frozen date, or the thawed date at the [key]. A missing key is null. */
     private fun JsonObject.optionalDate(key: String): CalendarDate? = if (key in this) dateOrNull(key) else null
 }
 

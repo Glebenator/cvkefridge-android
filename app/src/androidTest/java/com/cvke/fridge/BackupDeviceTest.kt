@@ -1,3 +1,4 @@
+// Check backup and restore through the Android document picker and local files.
 package com.cvke.fridge
 
 import android.content.ContentValues
@@ -44,7 +45,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Only the system picker is replaced. The app reads and writes real files through ContentResolver. */
 internal object TestBackupFiles {
     class Pick<T> : ActivityResultContract<T, Uri?>() {
         var uri: Uri? = null
@@ -172,7 +172,6 @@ class BackupDeviceTest : DeviceTest() {
         waitFor(hasText(app.getString(R.string.backup_safety_saved)))
         assertEquals(current, log())
         assertArrayEquals(priorBytes, previous.readBytes())
-        // A provider change after the review cannot change what the person approved.
         app.contentResolver.openOutputStream(input, "wt")!!.use { it.write(0) }
         tap("backup_restore")
         tap("backup_confirm")
@@ -231,7 +230,6 @@ class BackupDeviceTest : DeviceTest() {
         waitFor(hasText(app.getString(R.string.backup_saved)))
         TestBackupFiles.open.uri = input
         tap("backup_choose")
-        // A provider must never overwrite the selected nonempty file with the safety copy.
         tap("backup_safety")
         waitFor(hasText(app.getString(R.string.backup_save_failed)))
         tap("backup_cancel")
@@ -286,7 +284,6 @@ class BackupDeviceTest : DeviceTest() {
         val saved = photo("local", Color.BLUE)
         val original = saved.readBytes()
         val source = document()
-        // Make an internally consistent file. Its index and ZIP checksums match the truncated JPEG.
         val truncated = File.createTempFile("broken", ".jpg", app.cacheDir)
         val zip = File.createTempFile("broken", ".zip", app.cacheDir)
         try {
@@ -310,7 +307,6 @@ class BackupDeviceTest : DeviceTest() {
     @Test
     fun emptyPhoneCanReviewCancelAndRestoreWithoutASafetyCopy() {
         val input = document()
-        // The phone that made the backup had its clock one day ahead.
         val tomorrow = System.currentTimeMillis() + 86_400_000L
         val changes = localChanges().map { it.copy(at = tomorrow + it.at) }
         runBlocking {
@@ -333,13 +329,11 @@ class BackupDeviceTest : DeviceTest() {
         tap("backup_confirm")
         waitFor(hasText(app.getString(R.string.backup_restored)))
         assertEquals(changes, log())
-        // Cancelling a later picker must not leave this success message on the screen.
         TestBackupFiles.open.uri = null
         tap("backup_choose")
         waitUntilGone(hasTestTag("backup_result"))
         assertEquals(changes, log())
 
-        // An edit belongs to the receiving phone and must replay after the imported records.
         tap("back")
         waitFor(hasTestTag("add_food"))
         rule.onNodeWithTag("add_food").performClick()
@@ -368,7 +362,6 @@ class BackupDeviceTest : DeviceTest() {
         TestBackupFiles.open.uri = input
         tap("backup_choose")
         waitFor(hasTestTag("backup_preview"))
-        // Replacing only a photo leaves the change log unchanged.
         val photo = photo("local", Color.BLUE)
         val bytes = photo.readBytes()
         tap("backup_restore")

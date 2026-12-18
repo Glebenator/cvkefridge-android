@@ -1,3 +1,4 @@
+// Check the stock lists and totals that the inventory screens show.
 package com.cvke.fridge.ui
 
 import com.cvke.fridge.core.Batch
@@ -21,7 +22,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The content of the screens for a given inventory and date. The freshness rules have their own tests in `:core`. */
 class InventoryContentTest {
     private val today = date("2026-11-11")
 
@@ -113,7 +113,6 @@ class InventoryContentTest {
 
     @Test
     fun anOpenedBatchGivesASecondDateThatIsNotAnExpiryDate() {
-        // Two cartons with the same printed date. One is opened: juice keeps 7 days in the fridge after that.
         val juice = Food("f-juice", "Juice", null, Category.BEVERAGE, emptyList(), emptyMap(), openedDays = mapOf(StorageKind.FRIDGE to 7))
         val changes = listOf(
             ChangeBody.ProductSaved(Product("juice", "Juice", Category.BEVERAGE, MeasureUnit.PCS, null, "f-juice")),
@@ -129,10 +128,8 @@ class InventoryContentTest {
         val row = InventoryContent.of(Inventory.replay(changes), today, FoodTable(listOf(juice))).foods.single()
         assertEquals(2, row.dateCount)
         assertTrue(row.openedDateCounted)
-        // The opened carton is first, and the row has its date and its source.
         assertEquals(GoodUntil(date("2026-11-13"), GoodUntilSource.OPENED), row.goodUntil)
         assertEquals(2, row.daysLeft)
-        // The batch on Home has the source also, so the card says that the date is an estimate after opening.
         val attention = InventoryContent.of(Inventory.replay(changes), today, FoodTable(listOf(juice))).attention.single()
         assertEquals("b2" to GoodUntilSource.OPENED, attention.id to attention.goodUntil.source)
     }
@@ -153,7 +150,6 @@ class InventoryContentTest {
         assertEquals(0, used.foodCount)
         assertEquals(emptyList<AttentionBatch>(), used.attention)
         assertEquals(emptyList<FoodRow>(), used.foods)
-        // A storage area with no food stays in the list, so that its tab does not go away.
         assertEquals(listOf("fridge" to 0, "freezer" to 0), used.areas.map { it.id to it.foodCount })
     }
 
@@ -166,7 +162,6 @@ class InventoryContentTest {
         assertEquals(emptyList<String>(), keys("freezer", null, "jam"))
         assertEquals(listOf("milk/fridge", "milk/freezer"), keys(null, Category.DAIRY, ""))
         assertEquals(listOf("milk/fridge"), keys("fridge", Category.DAIRY, ""))
-        // The search text is also in the category, the unit, and the name of the storage area.
         assertEquals(listOf("milk/fridge", "milk/freezer"), keys(null, null, "dairy"))
         assertEquals(listOf("jam/pantry", "rice/pantry", "tea/pantry"), keys(null, null, "pantry"))
     }
@@ -198,11 +193,9 @@ class InventoryContentTest {
             sample.filtered(FoodFilter(areaId, freshness = freshness.toSet())).rows.map { it.key }
         assertEquals(listOf("milk/fridge"), keys(Freshness.EXPIRING))
         assertEquals(listOf("eggs/fridge"), keys(Freshness.EXPIRED))
-        // The two values together show the food that has one of them.
         assertEquals(listOf("eggs/fridge", "milk/fridge"), keys(Freshness.EXPIRING, Freshness.EXPIRED))
         assertEquals(emptyList<String>(), keys(Freshness.EXPIRING, areaId = "pantry"))
 
-        // A food with an expired batch and an expiring batch is one row, and each of the two filters shows it.
         val mixed = content(
             product("milk", "Milk"),
             batch("b1", "milk", "fridge", "2026-11-01", "2026-11-10"),
@@ -217,16 +210,13 @@ class InventoryContentTest {
 
     @Test
     fun aFilterValueThatIsNotThereShowsAll() {
-        // No storage area has this identifier.
         val gone = sample.filtered(FoodFilter(areaId = "cellar"))
         assertEquals(null, gone.areaId)
         assertEquals(7, gone.rows.size)
-        // The Pantry has no dairy.
         val noDairy = sample.filtered(FoodFilter(areaId = "pantry", category = Category.DAIRY))
         assertEquals("pantry", noDairy.areaId)
         assertEquals(null, noDairy.category)
         assertEquals(listOf("jam/pantry", "rice/pantry", "tea/pantry"), noDairy.rows.map { it.key })
-        // A storage area with no food is a storage area. It does not show all.
         val empty = content(product("milk", "Milk"), batch("b1", "milk", "fridge", "2026-11-05", null))
             .filtered(FoodFilter(areaId = "freezer"))
         assertEquals("freezer", empty.areaId)
@@ -245,30 +235,24 @@ class InventoryContentTest {
         assertEquals(1, all.expiringCount)
         assertEquals(1, all.expiredCount)
 
-        // The menu has the categories with food in the storage area.
         val freezer = sample.filtered(FoodFilter(areaId = "freezer"))
         assertEquals(1, freezer.areaFoodCount)
         assertEquals(listOf(Category.DAIRY to 1), categories(freezer))
         assertEquals(0, freezer.expiringCount)
 
-        // A category count is for the selected freshness. A category with no such food is not in the menu.
         val expired = sample.filtered(FoodFilter(freshness = setOf(Freshness.EXPIRED)))
         assertEquals(1, expired.allCategoriesCount)
         assertEquals(listOf(Category.OTHER to 1), categories(expired))
-        // The selected category stays in the menu with a count of 0.
         val expiredDairy = sample.filtered(FoodFilter(category = Category.DAIRY, freshness = setOf(Freshness.EXPIRED)))
         assertEquals(listOf(Category.DAIRY to 0, Category.OTHER to 1), categories(expiredDairy))
-        // The count of a freshness chip does not change when the chip is on.
         assertEquals(1, expired.expiringCount)
         assertEquals(1, expired.expiredCount)
 
-        // A freshness count is for the selected category.
         val dairy = sample.filtered(FoodFilter(category = Category.DAIRY))
         assertEquals(1, dairy.expiringCount)
         assertEquals(0, dairy.expiredCount)
         assertEquals(7, dairy.allCategoriesCount)
 
-        // All counts are for the search text. The number of foods in the storage area is not.
         val search = sample.filtered(FoodFilter(query = "eggs"))
         assertEquals(7, search.areaFoodCount)
         assertEquals(1, search.allCategoriesCount)
@@ -293,7 +277,6 @@ class InventoryContentTest {
     @Test
     fun sortHasTheOtherOrdersInBothDirections() {
         fun keys(key: SortKey, ascending: Boolean) = InventoryContent.sort(sample.foods, key, ascending).map { it.key }
-        // Rows that are equal keep the order of the storage areas.
         assertEquals(
             listOf("eggs/fridge", "ham/fridge", "jam/pantry", "milk/fridge", "milk/freezer", "rice/pantry", "tea/pantry"),
             keys(SortKey.NAME, true),

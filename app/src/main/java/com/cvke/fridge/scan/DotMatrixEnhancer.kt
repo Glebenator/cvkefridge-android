@@ -1,16 +1,10 @@
+// Improve the contrast of dot matrix text for date recognition.
 package com.cvke.fridge.scan
 
 import android.graphics.Bitmap
 import kotlin.math.ceil
 import kotlin.math.exp
 
-/**
- * Image preprocessing presets for the passes of [StillDateReader] after the pass on the original picture finds no date.
- *
- * Industrial continuous-inkjet (CIJ) dates are printed as discrete dots with visible gaps on curved, glossy packaging.
- * Area-downscaling followed by a small Gaussian blur fuses the dots into continuous strokes, and local background
- * subtraction removes specular glare and curved-bottle shading.
- */
 enum class EnhancePreset(
     val label: String,
     val targetWidth: Int,
@@ -18,20 +12,15 @@ enum class EnhancePreset(
     val contrastGain: Float,
     val invert: Boolean = false,
 ) {
-    /** Medium dot-pitch fusion for dark ink on lighter packaging. */
     DOT_MEDIUM("Dot 400", targetWidth = 400, blurSigma = 1.9f, contrastGain = 3.5f),
 
-    /** Stronger dot-pitch fusion for larger or close-up dot-matrix prints. */
     DOT_WIDE("Dot 320", targetWidth = 320, blurSigma = 1.9f, contrastGain = 3.5f),
 
-    /** Inverted contrast for light/white inkjet prints on dark bottles or cans. */
     LIGHT_ON_DARK("Light-on-dark", targetWidth = 360, blurSigma = 1.8f, contrastGain = 3.5f, invert = true),
 
-    /** Local contrast with no blur, for faint, glossy, or etched print: the strokes stay sharp. */
     LOCAL_CONTRAST("Contrast", targetWidth = 1280, blurSigma = 0f, contrastGain = 2.5f),
 }
 
-/** Enhanced grayscale image as packed ARGB_8888 pixels, ready for [Bitmap.createBitmap]. */
 class EnhancedImage(
     val width: Int,
     val height: Int,
@@ -40,21 +29,12 @@ class EnhancedImage(
     fun toBitmap(): Bitmap = Bitmap.createBitmap(argbPixels, width, height, Bitmap.Config.ARGB_8888)
 }
 
-/** Luminance processing for dot-matrix and low-contrast dates in still pictures. */
 object DotMatrixEnhancer {
-    /**
-     * Enhances a colour picture of [width] by [height] pixels with [preset]. [readRow] puts the ARGB pixels of one row
-     * into its array, so the picture is read one row at a time with no copy of all its pixels.
-     */
     fun enhanceArgb(width: Int, height: Int, preset: EnhancePreset, readRow: (y: Int, row: IntArray) -> Unit): EnhancedImage? {
         val (luma, dstW, dstH) = downscaleLuma(width, height, preset.targetWidth, readRow) ?: return null
         return enhanceDownscaled(luma, dstW, dstH, preset)
     }
 
-    /**
-     * The luminance of a colour picture of [width] by [height] pixels, with area averaging to at most [targetWidth]
-     * pixels wide. [readRow] puts the ARGB pixels of one row into its array.
-     */
     internal fun downscaleLuma(
         width: Int,
         height: Int,
@@ -86,7 +66,6 @@ object DotMatrixEnhancer {
         return Triple(sums, dstW, dstH)
     }
 
-    /** Applies Gaussian dot-fusion blur and local background contrast normalization to a downscaled luma buffer. */
     internal fun enhanceDownscaled(
         luma: FloatArray,
         width: Int,

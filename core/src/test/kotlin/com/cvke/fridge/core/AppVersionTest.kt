@@ -1,3 +1,4 @@
+// Check the app version format.
 package com.cvke.fridge.core
 
 import org.junit.Assert.assertEquals

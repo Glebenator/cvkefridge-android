@@ -1,3 +1,4 @@
+// Prepare inventory lists and totals for Home and My Fridge.
 package com.cvke.fridge.ui
 
 import com.cvke.fridge.core.Batch
@@ -16,7 +17,6 @@ import com.cvke.fridge.core.UseFirst
 import com.cvke.fridge.reminder.ReminderRules
 import kotlinx.serialization.Serializable
 
-/** The data for one Home agenda card. Only the calendar agenda shows the storage area. */
 internal interface AgendaBatch {
     val id: String
     val productId: String
@@ -31,12 +31,6 @@ internal interface AgendaBatch {
     val areaName: String? get() = null
 }
 
-/**
- * One expired or expiring batch on Home.
- *
- * @property quantity A whole number of thousandths.
- * @property goodUntil The good-until date of the batch and its source (rule 5.2 of the shared specification).
- */
 data class AttentionBatch(
     override val id: String,
     override val productId: String,
@@ -50,13 +44,6 @@ data class AttentionBatch(
     override val dateType: DateType? = null,
 ) : AgendaBatch
 
-/**
- * One active batch placed on a day of the Home expiry calendar.
- *
- * @property quantity A whole number of thousandths.
- * @property areaName The name of the storage area of the batch.
- * @property goodUntil The good-until date of the batch and its source (rule 5.2 of the shared specification).
- */
 data class CalendarBatch(
     override val id: String,
     override val productId: String,
@@ -71,7 +58,6 @@ data class CalendarBatch(
     override val dateType: DateType? = null,
 ) : AgendaBatch
 
-/** A storage area, with the number of foods in it. The number is 0 for a storage area with no food. */
 data class AreaSummary(val id: String, val name: String, val foodCount: Int, val kind: StorageKind)
 
 data class RowBatch(val batch: Batch, val goodUntil: GoodUntil?, val daysLeft: Int?) {
@@ -116,15 +102,6 @@ data class FoodRow(
     }
 }
 
-/**
- * The filters of My Fridge.
- *
- * @property areaId The storage area, or null for all.
- * @property category The category, or null for all.
- * @property freshness The freshness values to show. A food is shown when one of its batches has one of them. The
- *   empty set shows all food.
- * @property query The search text.
- */
 @Serializable
 data class FoodFilter(
     val areaId: String? = null,
@@ -134,25 +111,8 @@ data class FoodFilter(
     val reminderLeadDays: Int? = null,
 )
 
-/** A category in the menu of the categories, with the number of foods that its menu item shows. */
 data class CategoryCount(val category: Category, val foodCount: Int)
 
-/**
- * What My Fridge shows for a [FoodFilter]. Each count is the number of rows that the list has when the person selects
- * that value and does not change the other filters.
- *
- * @property areaId The storage area of the filter, or null for all. It is also null when the storage area of the
- *   filter is not there.
- * @property category The category of the filter, or null for all. It is also null when the category of the filter has
- *   no food in the storage area.
- * @property areaFoodCount The number of foods in the storage area, with no other filter.
- * @property categories The categories that the menu shows, in the order of [Category]: each category with a count
- *   above 0, and the category of the filter.
- * @property allCategoriesCount The count for "All categories".
- * @property expiringCount The count for "Expiring".
- * @property expiredCount The count for "Expired".
- * @property rows The rows that agree with all filters, in the order of [InventoryContent.foods].
- */
 data class FilteredFoods(
     val areaId: String?,
     val category: Category?,
@@ -165,11 +125,6 @@ data class FilteredFoods(
     val rows: List<FoodRow>,
 )
 
-/**
- * The sort orders of My Fridge. They are the sort orders of FridgeFriend.
- *
- * @property ascendingFirst The direction that the order starts with.
- */
 enum class SortKey(val ascendingFirst: Boolean) {
     NAME(true),
     EXPIRY(true),
@@ -178,19 +133,6 @@ enum class SortKey(val ascendingFirst: Boolean) {
     CATEGORY(true),
 }
 
-/**
- * What the two screens show, calculated from the inventory and the date of today. The days left, the freshness, and the
- * use-first order come from the good-until date of each batch (rule 5.2 of the shared specification).
- *
- * @property attention The first expired and expiring batches, in the use-first order.
- * @property expiredCount The number of all expired batches.
- * @property expiringCount The number of all expiring batches.
- * @property areas All storage areas: Fridge, Freezer, and then the others by name.
- * @property foods One row for each food in each storage area, in the order of [areas] and then by name.
- * @property foodCount The number of products with an active batch.
- * @property scheduled Active batches by good-until date, ordered by name and then batch ID within each day.
- * @property sample True when a change in the log comes from the sample of the debug build.
- */
 data class InventoryContent(
     val attention: List<AttentionBatch>,
     val expiredCount: Int,
@@ -203,10 +145,6 @@ data class InventoryContent(
 ) {
     val undatedCount = foods.sumOf { row -> row.batches.count { it.goodUntil == null } }
 
-    /**
-     * The rows and the counts for [filter]. The search text is compared with the name, the category, the unit, the
-     * name of the storage area, and the note. Case has no effect.
-     */
     fun filtered(filter: FoodFilter, categoryLabels: Map<Category, String> = emptyMap()): FilteredFoods {
         val area = areas.firstOrNull { it.id == filter.areaId }
         val inArea = if (area == null) foods else foods.filter { it.areaId == area.id }
@@ -216,14 +154,12 @@ data class InventoryContent(
             text.isEmpty() || listOfNotNull(row.name, row.category.key, categoryLabels[row.category], row.unit?.key, row.areaName, row.note)
                 .any { it.contains(text, ignoreCase = true) }
         }
-        // The counts of one filter are for the rows that agree with the search text and with the other filter.
         val withFreshness = found.mapNotNull { it.matching(filter) }
         val withCategory = found.filter { category == null || it.category == category }
         return FilteredFoods(
             areaId = area?.id,
             category = category,
             areaFoodCount = inArea.size,
-            // A category with a count of 0 gives an empty list, so the menu does not have it. The selected category stays.
             categories = Category.entries
                 .map { entry -> CategoryCount(entry, withFreshness.count { it.category == entry }) }
                 .filter { it.foodCount > 0 || it.category == category },
@@ -236,19 +172,15 @@ data class InventoryContent(
     }
 
     companion object {
-        /** The largest number of batches that Home shows. */
         const val ATTENTION_COUNT = 5
 
-        /** The content for [today]. [foods] gives the opened days for the good-until date. */
         fun of(inventory: Inventory, today: CalendarDate, foods: FoodTable, sample: Boolean = false): InventoryContent {
             val products = inventory.products.associateBy { it.id }
             val dates = inventory.goodUntilDates(foods)
             val areas = inventory.storageAreas.sortedWith(areaOrder)
             val areaNames = areas.associate { it.id to it.name }
-            // A batch is on a screen only with its product and its storage area.
             val active = inventory.activeBatches.filter { it.productId in products && it.storageAreaId in areaNames }
 
-            // Grouping this list keeps the use-first order within each food row.
             val useFirst = UseFirst.order(active, dates::of)
             val dated = useFirst.mapNotNull { batch ->
                 val goodUntil = dates.of(batch) ?: return@mapNotNull null
@@ -297,10 +229,6 @@ data class InventoryContent(
             )
         }
 
-        /**
-         * The rows in a sort order. Rows that are equal keep their order. [SortKey.EXPIRY] uses the good-until date.
-         * A row with no good-until date is last in both directions of [SortKey.EXPIRY].
-         */
         fun sort(foods: List<FoodRow>, key: SortKey, ascending: Boolean): List<FoodRow> {
             fun <T : Comparable<T>> direction(order: Comparator<T> = naturalOrder()): Comparator<T> =
                 if (ascending) order else order.reversed()

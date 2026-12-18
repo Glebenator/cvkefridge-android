@@ -1,3 +1,4 @@
+// Start the Compose screens and handle navigation requests from Android.
 package com.cvke.fridge
 
 import android.content.Intent
@@ -51,7 +52,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             applyDebugRequest(intent)
-            // A start from the list of recent apps gives the first intent again. It is not a new tap on the reminder.
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) applyEntryPoint(intent)
         }
         val pickPhoto = app.photoPicker()
@@ -59,7 +59,6 @@ class MainActivity : ComponentActivity() {
         val backupPicker = app.backupPicker()
         val scanReads = app.scanReadsWithoutCamera()
         setContent {
-            // The colours wait for the small settings file, so the screen does not change its colours after the start.
             val appearance by viewModel.appearance.collectAsStateWithLifecycle()
             val settings = appearance ?: return@setContent
             CompositionLocalProvider(LocalPhotoLoader provides app.photoLoader) {
@@ -85,7 +84,6 @@ class MainActivity : ComponentActivity() {
         EntryPoint.from(intent)?.let(viewModel::requestEntry)
     }
 
-    /** The debug build can change the change log from an intent. The release build does nothing here. */
     private fun applyDebugRequest(intent: Intent) {
         lifecycleScope.launch { if (DebugRequests.apply(intent, app.changeLog, deviceToday())) viewModel.load() }
     }

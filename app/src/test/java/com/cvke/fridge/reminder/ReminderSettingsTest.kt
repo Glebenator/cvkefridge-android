@@ -1,3 +1,4 @@
+// Check the default and saved reminder preferences.
 package com.cvke.fridge.reminder
 
 import androidx.datastore.core.CorruptionException
@@ -11,7 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** The default reminder settings, and the file that keeps them. */
 class ReminderSettingsTest {
     private fun read(text: String) = runBlocking { ReminderSettingsSerializer.readFrom(ByteArrayInputStream(text.encodeToByteArray())) }
 

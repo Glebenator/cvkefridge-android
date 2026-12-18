@@ -1,9 +1,9 @@
+// Check how Android notification settings affect reminder access.
 package com.cvke.fridge.reminder
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The notification access from what Android says. */
 class NotificationAccessTest {
     private fun access(
         sdk: Int = 35,
@@ -16,7 +16,6 @@ class NotificationAccessTest {
 
     @Test
     fun android13AndLaterAsksExplainsAgainAndThenSendsToTheSettings() {
-        // A permission that is off is also off for areNotificationsEnabled.
         assertEquals(NotificationAccess.ASK, access(granted = false, appEnabled = false))
         assertEquals(NotificationAccess.DENIED, access(granted = false, appEnabled = false, mayAskAgain = true, asked = true))
         assertEquals(NotificationAccess.BLOCKED, access(granted = false, appEnabled = false, asked = true))
@@ -33,7 +32,6 @@ class NotificationAccessTest {
     fun theReminderCategoryCanBeOffAlone() {
         assertEquals(NotificationAccess.CHANNEL_OFF, access(channelOff = true))
         assertEquals(NotificationAccess.CHANNEL_OFF, access(sdk = 29, channelOff = true))
-        // The notifications of the whole app come first.
         assertEquals(NotificationAccess.BLOCKED, access(appEnabled = false, channelOff = true))
     }
 }

@@ -1,3 +1,4 @@
+// Show, filter and sort the stock in My Fridge.
 package com.cvke.fridge.ui
 
 import androidx.annotation.StringRes
@@ -70,17 +71,6 @@ import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 import com.cvke.fridge.ui.theme.Size
 
-/**
- * My Fridge, the screen that lists all food. Its contents start from the My Fridge screen of FridgeFriend
- * (`app/(tabs)/fridge.tsx` in the `basic_ff` repository): a search field, filters for the storage area and the
- * category, a sort control, and one card for each food in each storage area. The storage areas are tabs below the top
- * app bar, and the menu of the top app bar opens the screen that creates and edits them. The category and the freshness are in one row of chips that does not scroll sideways
- * (`docs/research/competitor-apps.md` in the cvkefridge repository, sections 6 and 6A). The parts are Material 3
- * components. The buttons that add food are on the tabs screen, and the empty state has them also. A card records
- * its food as used or as thrown away (see [FoodCard]).
- *
- * The screen does not keep the [filter]. It calls [onFilterChange], because Home can also set the filter.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MyFridgeScreen(
@@ -107,7 +97,6 @@ fun MyFridgeScreen(
     val view = remember(content, filter, labels) { content?.filtered(filter, labels) }
     val rows = remember(view, sortKey, ascending) { view?.let { InventoryContent.sort(it.rows, sortKey, ascending) }.orEmpty() }
 
-    // The dialog for a quantity that is used or thrown away. A swipe needs no dialog: it takes all of the oldest batch.
     val take = rememberTakeHandler(ready, viewModel::perform)
     val delete = rememberDeleteHandler(ready, viewModel::perform)
     fun act(row: FoodRow, action: CardAction) {
@@ -120,7 +109,6 @@ fun MyFridgeScreen(
         }
     }
 
-    // A new filter starts at the top of the list. The position stays when the person comes back to the screen.
     val list = rememberLazyListState()
     var shownFilter by rememberSaveable(stateSaver = jsonSaver<FoodFilter>()) { mutableStateOf(filter) }
     LaunchedEffect(filter) {
@@ -150,7 +138,6 @@ fun MyFridgeScreen(
         CenteredLazyColumn(
             listModifier = Modifier.testTag("my_fridge_screen"),
             state = list,
-            // The space at the bottom keeps the last card clear of the add button.
             contentPadding = PaddingValues(top = 12.dp, bottom = Size.addButtonsClearance),
         ) {
             item(key = "header") {
@@ -169,13 +156,11 @@ fun MyFridgeScreen(
             when {
                 state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(viewModel::load, Modifier.padding(side)) }
                 view == null -> item(key = "loading") { ListMessage(stringResource(R.string.loading), "loading") }
-                // All storage areas have no food, or the storage area of the tab has no food.
                 view.areaFoodCount == 0 -> item(key = "none") {
                     EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
                 }
                 rows.isEmpty() -> item(key = "no_match") {
                     ListMessage(stringResource(R.string.list_no_match), "list_no_match") {
-                        // The search field has its own button to clear the text.
                         if (view.category != null || filter.freshness.isNotEmpty()) {
                             TextButton(
                                 onClick = { onFilterChange(filter.copy(category = null, freshness = emptySet(), reminderLeadDays = null)) },
@@ -199,16 +184,10 @@ fun MyFridgeScreen(
     }
 }
 
-/**
- * The storage areas as Material tabs: "All", and then one tab for each storage area. The tabs have equal widths and
- * fill the row while they fit. With more storage areas, the row scrolls. Screen readers hear "Storage area" with the
- * name, and the selected tab.
- */
 @Composable
 private fun AreaTabs(areas: List<AreaSummary>, selectedId: String?, onSelect: (String?) -> Unit, modifier: Modifier = Modifier) {
     val group = stringResource(R.string.filter_storage_area)
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        // The row rounds this width to whole pixels, so calculate it in pixels. Then the tabs are not wider than the row.
         val equalWidth = with(LocalDensity.current) { (constraints.maxWidth / (areas.size + 1)).toDp() }
         PrimaryScrollableTabRow(
             selectedTabIndex = areas.indexOfFirst { it.id == selectedId } + 1,
@@ -232,7 +211,6 @@ private fun AreaTabs(areas: List<AreaSummary>, selectedId: String?, onSelect: (S
     }
 }
 
-/** The search field, with the shape and the colours of a Material search bar. It filters while the person types. */
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -272,10 +250,6 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
     }
 }
 
-/**
- * The row of the category chip and the two freshness chips. A chip goes to the next line when the row is too narrow,
- * for example with large text. The row does not scroll sideways.
- */
 @Composable
 private fun FilterRow(view: FilteredFoods, filter: FoodFilter, onFilterChange: (FoodFilter) -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -305,7 +279,6 @@ private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
             },
             leadingIcon = { Icon(painterResource(view.category?.icon() ?: R.drawable.ic_categories), null, Modifier.size(FilterChipDefaults.IconSize)) },
             label = { Text(selectedLabel ?: group, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            // The chip opens a list. It is not a check box.
             modifier = Modifier
                 .semantics {
                     role = Role.DropdownList
@@ -330,10 +303,6 @@ private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
     }
 }
 
-/**
- * A chip that shows or hides the food of one freshness, with the number of foods. The two chips can be on together.
- * Screen readers hear "Freshness" with the label and the number.
- */
 @Composable
 private fun FreshnessChip(
     freshness: Freshness,
@@ -376,10 +345,6 @@ private fun FreshnessChip(
     )
 }
 
-/**
- * The sort actions of the top app bar: a button that opens the list of sort orders, and a button for the direction.
- * A new order starts in its own first direction.
- */
 @Composable
 private fun SortActions(sortKey: SortKey, ascending: Boolean, onChange: (SortKey, Boolean) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -424,7 +389,6 @@ private fun SortActions(sortKey: SortKey, ascending: Boolean, onChange: (SortKey
     }
 }
 
-/** The menu of the top app bar. It opens the screen of the storage areas. */
 @Composable
 private fun MoreMenu(onManageAreas: () -> Unit) {
     OverflowMenu("my_fridge_menu", stringResource(R.string.more_actions)) {

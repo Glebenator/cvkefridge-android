@@ -1,3 +1,4 @@
+// Show the app settings and data management options.
 package com.cvke.fridge.ui
 
 import android.os.Build
@@ -64,20 +65,6 @@ import com.cvke.fridge.ui.theme.Size
 import java.time.Instant
 import java.time.ZoneId
 
-/**
- * Settings has controls for reminders, wallpaper colours and the local backup.
- *
- * The switch turns reminders on with the explanation of the notification permission before Android asks (see
- * [NotificationAccessHost]). While reminders are on, the screen has the time, the lead time, and the date of the next
- * reminder, which it says is approximate. When Android does not show the reminders, for example because the person
- * turned the notifications off in the settings of Android, the screen says so and has the action that fixes it. The
- * screen reads the access again each time it comes back.
- *
- * "Wallpaper colours" is on at the start. Off gives the colours of CVKE Fridge (ADR 0008). Android 10 and 11 have no
- * wallpaper colours, so the switch is not there.
- *
- * @param insets The insets of the top edge and the sides. The navigation bar is below the screen.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -92,7 +79,6 @@ fun SettingsScreen(
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("settings_screen")) {
         TopAppBar(title = { Text(stringResource(R.string.settings), Modifier.semantics { heading() }) })
-        // The settings come from small files. The screen is empty for the short time of the first read.
         if (settings == null || appearance == null) return@Column
         if (timeDialog) {
             TimeDialog(settings.minuteOfDay, onConfirm = { viewModel.setReminderTime(it); timeDialog = false }, onDismiss = { timeDialog = false })
@@ -104,7 +90,6 @@ fun SettingsScreen(
             Modifier.fillMaxSize().padding(insets.horizontalPadding()),
             contentAlignment = Alignment.TopCenter,
         ) {
-            // The space at the bottom keeps the last setting clear of the add button.
             Column(
                 Modifier
                     .widthIn(max = Size.contentMax)
@@ -131,7 +116,6 @@ fun SettingsScreen(
                         SettingItem(stringResource(R.string.reminders_time), timeText(settings.time), "reminders_time") { timeDialog = true }
                         SettingItem(stringResource(R.string.reminders_lead), leadText(settings.leadDays), "reminders_lead") { leadDialog = true }
                         if (access == NotificationAccess.ALLOWED) NextReminder(settings, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        // Only the debug build has this button. The release build has no control here.
                         TestReminderButton(viewModel::sendTestReminder, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
@@ -158,7 +142,6 @@ fun SettingsScreen(
     }
 }
 
-/** The title of a group of settings. */
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -169,7 +152,6 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** One setting that is on or off. A tap on the row changes it, and screen readers hear one switch. */
 @Composable
 private fun SwitchItem(title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit, tag: String) {
     ListItem(
@@ -181,7 +163,6 @@ private fun SwitchItem(title: String, body: String, checked: Boolean, onChange: 
     )
 }
 
-/** One setting with its value. A tap opens the dialog that changes it. */
 @Composable
 private fun SettingItem(title: String, value: String, tag: String, onClick: () -> Unit) {
     ListItem(
@@ -192,7 +173,6 @@ private fun SettingItem(title: String, value: String, tag: String, onClick: () -
     )
 }
 
-/** Why Android does not show the reminders, with the action that fixes it. */
 @Composable
 private fun AccessProblem(access: NotificationAccess, onFix: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -213,7 +193,6 @@ private fun AccessProblem(access: NotificationAccess, onFix: () -> Unit, modifie
                 Icon(painterResource(R.drawable.ic_bell_off), contentDescription = null)
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
             }
-            // The button has the error colours of the scheme, so it belongs to the card.
             Button(
                 onClick = onFix,
                 modifier = Modifier.align(Alignment.End).testTag("notification_access_fix"),
@@ -223,10 +202,6 @@ private fun AccessProblem(access: NotificationAccess, onFix: () -> Unit, modifie
     }
 }
 
-/**
- * The date and the time of the next reminder, and that the time is approximate. The text is calculated again each
- * time the screen comes back, for example after midnight or a change of the time zone.
- */
 @Composable
 private fun NextReminder(settings: ReminderSettings, modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(Instant.now()) }
@@ -249,11 +224,6 @@ private fun NextReminder(settings: ReminderSettings, modifier: Modifier = Modifi
     }
 }
 
-/**
- * The Material time picker for the time of the reminder, with the clock of the settings of Android (12 or 24 hours).
- * A button changes between the dial and the keyboard. On a short screen, for example a phone that is turned, the
- * keyboard input is first, because the dial does not fit.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeDialog(minuteOfDay: Int, onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
@@ -283,7 +253,6 @@ private fun TimeDialog(minuteOfDay: Int, onConfirm: (Int) -> Unit, onDismiss: ()
     }
 }
 
-/** The lead times as a list with one selection. A tap selects a lead time and closes the dialog. */
 @Composable
 private fun LeadDialog(selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
@@ -304,5 +273,4 @@ private fun LeadDialog(selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> 
     )
 }
 
-/** The window height below which the dial of the time picker does not fit. */
 private val SHORT_SCREEN = 520.dp

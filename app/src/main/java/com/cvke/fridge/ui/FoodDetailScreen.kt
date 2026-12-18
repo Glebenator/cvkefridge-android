@@ -1,3 +1,4 @@
+// Show the product, its batches and the available stock actions.
 package com.cvke.fridge.ui
 
 import androidx.annotation.DrawableRes
@@ -68,38 +69,6 @@ import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.photo.ProductPhoto
 
-/**
- * The screen of one food: the product, and its batches in the use-first order. Each batch shows its quantity, its
- * days left in the colour of its freshness, its good-until date with its source, its storage area, its date added, and
- * its opened date. The days left of a card on My Fridge are short, so the full date is here
- * (`docs/research/competitor-apps.md` in the cvkefridge repository, section 8.2).
- *
- * A batch that is not opened has "Opened today", which records the opened date with one tap (ADR 0013). A batch that
- * is expiring or expired has "Still good?" only when rule 9 of the shared specification gives the later-date offer
- * (ADR 0014). If not, the card says why in one line. Below the batches, the before-date tips of the expiring batches
- * show with the names of their sources (ADR 0015).
- *
- * A food with no active batch, for example after the person used all of it, says so and has "Add again". "Add again"
- * and "Add a batch" open the add form with the storage area of the newest batch and the usual quantity.
- *
- * "Used" and "Thrown away" are two buttons with space between them, below the product. They take from the oldest
- * batch first. The menu of a batch has the same two actions for that batch, "Edit", and "Delete batch". "Delete food"
- * is only in the menu of the top app bar, because a delete is for a mistake. The person can undo each of these
- * actions from the snackbar. With only one item left, "Used" and "Thrown away" record it with no dialog for a
- * quantity.
- *
- * Below the batches, the history of the food shows what was used and what was thrown away, the newest first, with the
- * totals. It shows the first entries, and "Show all" shows the others.
- *
- * Below the product, the note of the product, or "Add a note" (see [FoodNote]).
- *
- * The product can have a photo. "Take a photo" opens the camera app, and "Choose a photo" opens the photo picker of
- * Android (see [rememberPhotoSources]). The photo is at the top of the screen, with "Change photo" and "Remove photo".
- * "Change photo" has the same two sources. The person can undo a remove. The photo is decorative, because the name of
- * the food is below it.
- *
- * When the product is not in the inventory, for example after a delete, the screen closes.
- */
 @Composable
 fun FoodDetailScreen(
     viewModel: FridgeViewModel,
@@ -123,14 +92,12 @@ fun FoodDetailScreen(
         detail?.product?.let { product -> StorageAdvices.of(product.storageText, product.foodId?.let { ready?.foods?.food(it) }) }
     }
 
-    // The history of the product, the newest first. The history of the app is calculated off the main thread.
     val history = remember(ready?.history, screen.productId) {
         ready?.history?.lines?.filter { it.productId == screen.productId }.orEmpty()
     }
     val today = ready?.today
     var allHistory by rememberSaveable { mutableStateOf(false) }
 
-    // The picker and the camera app give their result also after Android stopped the app while they were open.
     val photo = photos[screen.productId]
     val addingPhoto = screen.productId in photoImports
     val sources = rememberPhotoSources(contracts, viewModel::newCameraCapture) { viewModel.setPhoto(screen.productId, it) }
@@ -182,7 +149,6 @@ fun FoodDetailScreen(
                 )
             }
             if (detail.batches.isEmpty()) {
-                // The core keeps a product when its batches end. "Add again" adds a batch to it.
                 item(key = "none") {
                     EmptyState(stringResource(R.string.food_no_batches), "no_batches") {
                         Button({ onAddBatch(null) }, Modifier.padding(top = 16.dp).testTag("add_again")) {
@@ -235,11 +201,9 @@ fun FoodDetailScreen(
                     }
                 }
             }
-            // The before-date tips are for the batches that are expiring now, so they come before the storage tips.
             if (detail.tips.isNotEmpty()) {
                 item(key = "before_date_tips") { BeforeDateTipsCard(detail.tips, detail.tipsAttribution, Modifier.padding(top = 8.dp)) }
             }
-            // The storage tips are below the batches, so that "Used" and "Thrown away" stay near the top.
             storageAdvice?.let { advice ->
                 item(key = "storage_advice") { StorageAdviceCard(advice, Modifier.padding(top = 8.dp)) }
             }
@@ -259,11 +223,6 @@ fun FoodDetailScreen(
     }
 }
 
-/**
- * The product: the icon of its category, its name in full, and its category with the sum of its batches. A product
- * with a photo shows the photo above, in the place of the icon. A product with no photo has "Take a photo" and "Choose a
- * photo" below.
- */
 @Composable
 private fun ProductHeader(detail: FoodDetail, showIcon: Boolean, sources: PhotoSources?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -293,16 +252,11 @@ private fun ProductHeader(detail: FoodDetail, showIcon: Boolean, sources: PhotoS
     }
 }
 
-/**
- * The photo of the product, cropped to the width of the screen and not higher than 280 dp or 40% of the window, with
- * "Change photo" and "Remove photo". While the app makes a new photo, the screen says so, and screen readers hear it.
- */
 @Composable
 private fun FoodPhoto(photo: ProductPhoto?, adding: Boolean, sources: PhotoSources, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // On a phone on its side, the photo leaves space for the name and the batches.
             val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
             val height = min(min(maxWidth * 0.75f, 280.dp), windowHeight * 0.4f)
             Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
@@ -327,11 +281,6 @@ private fun FoodPhoto(photo: ProductPhoto?, adding: Boolean, sources: PhotoSourc
     }
 }
 
-/**
- * The two ends of a batch as two buttons with different looks, one at each side of the screen. A person then does
- * not select the wrong one (`docs/research/competitor-apps.md` in the cvkefridge repository, section 8.2, item 10).
- * Each button opens the dialog for the quantity.
- */
 @Composable
 private fun TakeButtons(onUsed: () -> Unit, onThrownAway: () -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,13 +293,8 @@ private fun TakeButtons(onUsed: () -> Unit, onThrownAway: () -> Unit, modifier: 
     }
 }
 
-/** The number of entries that the history of a food shows before the person selects "Show all". */
 private const val FOOD_HISTORY_COUNT = 5
 
-/**
- * The start of the history of the food: the heading, and for each outcome the quantity and the number of batches, for
- * example "Used: 3 l from 2 batches".
- */
 @Composable
 private fun FoodHistoryHeader(lines: List<HistoryLine>, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -378,7 +322,6 @@ private fun FoodHistoryTotal(total: OutcomeTotal, @PluralsRes label: Int) {
     )
 }
 
-/** One entry of the history of the food: the outcome in words with its icon, the quantity, and the day. */
 @Composable
 private fun FoodHistoryLine(line: HistoryLine, today: CalendarDate?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -409,7 +352,6 @@ private fun FoodHistoryLine(line: HistoryLine, today: CalendarDate?, modifier: M
     }
 }
 
-/** The menu of the top app bar. It has the delete of the food, which is for a mistake. */
 @Composable
 private fun FoodMenu(onDelete: () -> Unit) {
     OverflowMenu("food_menu", stringResource(R.string.more_actions)) {
@@ -427,34 +369,6 @@ private fun BatchDetailText(text: String, tag: String? = null) {
     )
 }
 
-/**
- * One batch: its quantity, its days left, its good-until date with the source, its storage area, its date added, and
- * its opened date. The menu at the end of the card has the actions for this batch.
- *
- * A printed date says its date type when the batch has one: "Printed date, use by: 18 Nov 2026". A good-until date
- * that comes from the opened date is an estimate, and the card says so: "Estimated date after opening". The expiry
- * date of the batch then stays on the card, below that date, so that the person sees why the date moved.
- *
- * A batch with no opened date has "Opened today". It records the opened date with one tap, and the message has
- * "Undo". The edit form corrects or removes the date.
- *
- * A batch that the freeze check permits has "Move to freezer" (rule 11 of the shared specification, ADR 0016 in the
- * cvkefridge repository). It gives the batch the frozen date of today, and the date of the batch then comes from the
- * time in the freezer. A batch in a freezer has "Move to fridge". It gives the batch the thawed date of today, and the
- * batch is then good for 1 day. Each move has "Undo" in its message. With more than one freezer or fridge, the button
- * opens a menu with them.
- *
- * The time of a food in the freezer is an estimate. A batch with a date from its frozen date has "Change date", which
- * opens the date picker. The date that the person selects is "Your date", and the message has "Undo". When the table
- * of foods has no time in the freezer for the food, the card says that the estimate is a general one.
- *
- * A batch that is expiring or expired has "Still good?" with "+1 day", "+1 week", and "Other date", when rule 9 of the
- * shared specification gives the later-date offer. The new date comes from [LaterExpiry], and the message has "Undo".
- * With no offer, the card says why in one line. Below that line, an expired batch has "Thrown away", and a batch with a
- * date from its opened date has "Edit batch".
- *
- * @param today The date of today, or null before the inventory is read.
- */
 @Composable
 private fun BatchCard(
     batch: BatchLine,
@@ -487,8 +401,6 @@ private fun BatchCard(
                 )
                 if (goodUntil != null) {
                     BatchDetailText(
-                        // The good-until date is the expiry date, or a date from the opened date, the frozen date, or
-                        // the thawed date (rule 5.2).
                         if (expiry != null && goodUntil.source == GoodUntilSource.of(expiry.source)) {
                             expiryDateLine(expiry)
                         } else {
@@ -598,12 +510,6 @@ private fun ActionChip(
     )
 }
 
-/**
- * "Move to freezer" or "Move to fridge" on a batch. With one storage area in [targets], a tap moves the batch to it.
- * With more than one, a tap opens a menu with their names. With none, the button is not there.
- *
- * @param description What the button does, for a screen reader.
- */
 @Composable
 private fun MoveChip(
     @StringRes label: Int,
@@ -630,11 +536,6 @@ private fun MoveChip(
     }
 }
 
-/**
- * In the place of "Still good?": why the batch has no later-date offer, in one line (rule 9 of the shared
- * specification). The actions below the line are actions of the menu of the batch: "Edit batch" opens the edit form,
- * where the person corrects the opened date, and "Thrown away" records the batch as thrown away.
- */
 @Composable
 private fun NoLaterDate(
     reason: String,
@@ -667,12 +568,6 @@ private fun NoLaterDate(
     }
 }
 
-/**
- * The before-date tips of the expiring batches of the food (rule 10 of the shared specification, ADR 0015 in the
- * cvkefridge repository). Each text has the words of its source, as they are in the table, and the name of the source
- * is below it. The card has no check mark: a tip is advice about the food in general, and the card says so. The last
- * line is the statement that the licences of the sources ask for.
- */
 @Composable
 private fun BeforeDateTipsCard(tips: List<TipLine>, attribution: String?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -716,10 +611,6 @@ private fun BeforeDateTipsCard(tips: List<TipLine>, attribution: String?, modifi
     }
 }
 
-/**
- * "Still good?" with the quick choices for a later expiry date, and "Other date", which opens the date picker. The
- * picker starts at the expiry date or at today, whichever is later.
- */
 @Composable
 private fun LaterExpiryRow(expiry: CalendarDate, today: CalendarDate, onMove: (CalendarDate) -> Unit, modifier: Modifier = Modifier) {
     val pickDate = rememberDatePick(maxOf(expiry, today), onConfirm = onMove)

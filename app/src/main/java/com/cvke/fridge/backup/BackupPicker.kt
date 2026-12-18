@@ -1,3 +1,4 @@
+// Select a local backup file with the Android document picker.
 package com.cvke.fridge.backup
 
 import android.content.Context
@@ -6,7 +7,6 @@ import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 
-/** Use Android's document picker for one local file. Do not request access to the folder. */
 class BackupPicker(
     val create: ActivityResultContract<String, Uri?> = CreateBackup(),
     val open: ActivityResultContract<Array<String>, Uri?> = OpenBackup(),

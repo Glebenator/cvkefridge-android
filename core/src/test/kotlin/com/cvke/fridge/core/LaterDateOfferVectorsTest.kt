@@ -1,3 +1,4 @@
+// Check offers of later dates against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.batch
@@ -11,7 +12,6 @@ import org.junit.Test
 class LaterDateOfferVectorsTest {
     private val file = "later-date-offer.json"
 
-    // The vector file has its own table of foods, in the format of foods.json.
     private val foods = FoodTable.decode(SpecFiles.text("vectors/$file"))
 
     @Test

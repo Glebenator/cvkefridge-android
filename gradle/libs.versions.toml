@@ -1,3 +1,4 @@
+# Set library and plugin versions for the app, the core module and their tests.
 [versions]
 agp = "9.4.1"
 kotlin = "2.2.10"
@@ -31,12 +32,8 @@ androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
-# The bundled model: the scanner works with no connection and with no Google Play services.
 mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitBarcodeScanning" }
-# The bundled model for the Latin alphabet: the date scanner reads text with no connection and with no Google Play
-# services. The unbundled model (play-services-mlkit-text-recognition) is downloaded later, so the app does not use it.
 mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
-# A typed store for the reminder settings. The app has its own serializer, so it needs no protobuf.
 androidx-datastore-core = { module = "androidx.datastore:datastore-core", version.ref = "datastore" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation" }
@@ -44,7 +41,6 @@ androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "testRunner" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "testJunit" }
-# Compose testing brings Espresso 3.5.0, which calls an input API that Android 17 removed.
 androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "espresso" }
 
 [plugins]

@@ -1,3 +1,4 @@
+// Prepare the local inventory and run tests on the app screens.
 package com.cvke.fridge
 
 import android.content.Intent
@@ -15,11 +16,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
 
-/**
- * The base of the device tests. A test writes the change log first and then starts the activity, so the screens read
- * the log through the production code path, and the test waits until the inventory is on the screen. Each write of
- * the app goes to the real change log on the device. The product lookup goes to [FakeServer], not to the internet.
- */
 abstract class DeviceTest {
     @get:Rule
     val rule = createEmptyComposeRule()
@@ -28,13 +24,10 @@ abstract class DeviceTest {
     protected val changeLog get() = app.changeLog
     protected var scenario: ActivityScenario<MainActivity>? = null
 
-    /** Writes the change log and starts the activity, with the [intent] of a start from a notification or the launcher. */
     protected fun start(changes: List<Change>, intent: Intent? = null) {
         runBlocking { changeLog.replace(changes) }
-        // The cache of an earlier run of the tests is not used. Each test of this run looks up its own barcodes.
         File(app.filesDir, "product-lookups.json").delete()
         scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
-        // The app reads the change log after the start. The add button is there when the inventory is loaded.
         waitFor(hasTestTag("add_food"))
     }
 
@@ -43,10 +36,8 @@ abstract class DeviceTest {
         return checkNotNull(CalendarDate.ofInstant(now, TimeZone.getDefault().getOffset(now) / 1000))
     }
 
-    /** The replay of the change log on the device. */
     protected fun inventory(): Inventory = runBlocking { Inventory.replay(changeLog.read()) }
 
-    /** Waits for a node. A write runs after the tap, so its result is not on the screen at once. */
     protected fun waitFor(matcher: SemanticsMatcher) {
         rule.waitUntil(TIMEOUT_MILLIS) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     }

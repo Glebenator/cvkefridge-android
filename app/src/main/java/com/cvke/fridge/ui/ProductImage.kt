@@ -1,3 +1,4 @@
+// Load the product photo or show the food category image.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.Image
@@ -26,13 +27,8 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.photo.PhotoLoader
 import com.cvke.fridge.photo.ProductPhoto
 
-/** The loader of the product photos. With no loader, for example in a preview, the screens show the category icons. */
 val LocalPhotoLoader = staticCompositionLocalOf<PhotoLoader?> { null }
 
-/**
- * The photo for a box of [width] x [height] pixels, or null while it loads or when it cannot load. A photo in the
- * cache of the loader is there in the first frame, so a list that scrolls back does not show the icon first.
- */
 @Composable
 fun rememberPhoto(photo: ProductPhoto?, width: Int, height: Int): ImageBitmap? {
     val loader = LocalPhotoLoader.current
@@ -42,10 +38,6 @@ fun rememberPhoto(photo: ProductPhoto?, width: Int, height: Int): ImageBitmap? {
     return bitmap
 }
 
-/**
- * The small picture of a product: its photo, or the icon of its category when it has no photo, in the same rounded
- * square. The photo is decorative, because the name of the food is next to it.
- */
 @Composable
 fun ProductTile(
     photo: ProductPhoto?,
@@ -68,7 +60,6 @@ fun ProductTile(
     }
 }
 
-/** The photo of a product at the size of the box of the [modifier], cropped to fill it. The [placeholder] colour shows while it loads. */
 @Composable
 fun ProductPhotoImage(photo: ProductPhoto, shape: Shape, placeholder: Color, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.clip(shape).background(placeholder)) {

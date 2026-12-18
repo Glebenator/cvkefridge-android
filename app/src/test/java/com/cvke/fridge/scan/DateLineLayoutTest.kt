@@ -1,3 +1,4 @@
+// Check how the scanner groups text near a printed date.
 package com.cvke.fridge.scan
 
 import org.junit.Assert.assertEquals

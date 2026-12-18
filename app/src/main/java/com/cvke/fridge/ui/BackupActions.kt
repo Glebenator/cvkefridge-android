@@ -1,3 +1,4 @@
+// Coordinate file selection and results for backup and restore.
 package com.cvke.fridge.ui
 
 import android.net.Uri
@@ -37,7 +38,6 @@ internal data class BackupState(
     val progress: PhotoCount? = null,
 )
 
-/** Owned by the activity view model. A rotation keeps the preview. A new process must check the file again. */
 internal class BackupActions(
     private val scope: CoroutineScope,
     private val storage: LocalBackup,
@@ -67,7 +67,6 @@ internal class BackupActions(
         }
     }
 
-    /** A picker result or a successful safety copy can never take this step. */
     fun confirm() {
         val copy = prepared ?: return
         start(BackupWork.RESTORE) { _, progress ->
@@ -82,14 +81,12 @@ internal class BackupActions(
     }
 
     private fun pickerCancelled() {
-        // Do not leave an earlier success message on the screen for a file that was never saved.
         _state.value = _state.value.copy(message = null)
     }
 
     fun cancel() {
         if (_state.value.work != BackupWork.SAVE) return reset()
         job?.cancel()
-        // Keep the review open if the person cancelled a safety copy.
         _state.value = BackupState(review = _state.value.review, message = BackupMessage.SAVE_CANCELLED)
     }
 
@@ -113,7 +110,6 @@ internal class BackupActions(
         job = scope.launch {
             try {
                 _state.value = operation(before) { completed, total ->
-                    // Report large sets in steps of about five percent. Ignore late reports after cancellation.
                     if (total >= 20 && (completed == total || completed % ((total + 19) / 20) == 0)) {
                         val count = if (completed < total) PhotoCount(completed, total) else null
                         _state.update { if (isActive && it.work == work) it.copy(progress = count) else it }
@@ -129,7 +125,6 @@ internal class BackupActions(
                     onUnreadableLog()
                     return@launch
                 }
-                // A document provider can also throw a runtime exception when access goes away.
                 if (failure !is IOException && failure !is RuntimeException) throw failure
                 val message = when {
                     failure is InventoryChanged -> BackupMessage.CHANGED

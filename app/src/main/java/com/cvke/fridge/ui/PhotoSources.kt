@@ -1,3 +1,4 @@
+// Let the person choose a photo from the camera or photo picker.
 package com.cvke.fridge.ui
 
 import android.Manifest
@@ -45,31 +46,10 @@ class PhotoContracts(
     val takePhoto: ActivityResultContract<Uri, Boolean>,
 )
 
-/**
- * The two sources of a product photo: the camera app of the phone, and the photo picker of Android.
- *
- * @property canTake False when the phone has no camera or no camera app. Then the screens show only "Choose a photo".
- * @property take Takes a picture with the camera app.
- * @property choose Opens the photo picker.
- */
 class PhotoSources(val canTake: Boolean, val take: () -> Unit, val choose: () -> Unit)
 
-/** What the camera access asks of the person now. */
 private enum class CameraDialog { NONE, EXPLAIN, BLOCKED }
 
-/**
- * The sources of a product photo, with their dialogs. [onPicture] gets the address of the picture.
- *
- * The photo picker needs no permission. The camera app needs the camera permission, because the manifest declares it
- * for the scanner: Android refuses the camera app until the person allows the camera. Before Android asks, a dialog
- * explains why. When Android does not ask again, a dialog says so and opens the settings of the app. The person can
- * always choose a photo instead.
- *
- * The camera app writes the picture into a file of the app (see [com.cvke.fridge.photo.CameraCaptures]). The address
- * of the file stays when Android stops the app while the camera app is open, so the picture is not lost.
- *
- * @param newCapture Makes the address of a new file for a picture.
- */
 @Composable
 fun rememberPhotoSources(
     contracts: PhotoContracts,
@@ -91,7 +71,6 @@ fun rememberPhotoSources(
     val camera = rememberLauncherForActivityResult(contracts.takePhoto) { taken ->
         val uri = capture?.let(Uri::parse)
         capture = null
-        // With no picture, the empty file goes at the next start.
         if (taken && uri != null) onPicture(uri)
     }
     fun startCamera() {
@@ -108,7 +87,6 @@ fun rememberPhotoSources(
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         when {
             allowed -> startCamera()
-            // Android did not show the question, or the person selected "Don't ask again".
             activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false -> dialog = CameraDialog.BLOCKED
         }
     }
@@ -147,7 +125,6 @@ fun rememberPhotoSources(
     )
 }
 
-/** "Take a photo" and "Choose a photo", for a product with no photo. With no camera, only "Choose a photo". */
 @Composable
 fun PhotoButtons(sources: PhotoSources, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +135,6 @@ fun PhotoButtons(sources: PhotoSources, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Change photo", with a menu of the two sources. With no camera, it opens the photo picker at once. */
 @Composable
 fun ChangePhotoButton(sources: PhotoSources) {
     OptionMenu(anchor = { open ->
@@ -169,7 +145,6 @@ fun ChangePhotoButton(sources: PhotoSources) {
     }
 }
 
-/** A text button of a photo, with its icon. */
 @Composable
 fun PhotoButton(@DrawableRes icon: Int, @StringRes label: Int, tag: String, onClick: () -> Unit) {
     TextButton(onClick, Modifier.testTag(tag), contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {

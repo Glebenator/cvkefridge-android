@@ -1,14 +1,11 @@
+<!-- Provide the text for the app screens, notifications and widgets. -->
 <resources>
     <string name="app_name">CVKE Fridge</string>
 
-    <!-- The text of the two screens starts from the text of FridgeFriend (the basic_ff repository). -->
-
-    <!-- Tabs -->
     <string name="tab_home">Home</string>
     <string name="tab_my_fridge">My Fridge</string>
     <string name="tab_history">History</string>
 
-    <!-- Home -->
     <string name="greeting_morning">Good morning</string>
     <string name="greeting_afternoon">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
@@ -17,11 +14,9 @@
     <string name="home_first_title">Add your first item</string>
     <string name="home_first_body">See what expires soon so you can decide what to use first.</string>
     <string name="hero_label">Total items</string>
-    <!-- Shows in the place of a number that is not loaded. -->
     <string name="hero_no_value">—</string>
     <string name="metric_expiring">Expiring</string>
     <string name="metric_expired">Expired</string>
-    <!-- For screen readers: what a tap on "Expiring" or "Expired" does. -->
     <string name="metric_show">Show in My Fridge</string>
     <string name="attention_title">Needs attention</string>
     <string name="attention_view_all">View all</string>
@@ -36,13 +31,11 @@
         <item quantity="one">This also deletes %1$d history entry.</item>
         <item quantity="other">This also deletes %1$d history entries.</item>
     </plurals>
-    <!-- %1$d is the number of days in which a batch is "expiring". -->
     <plurals name="attention_none_body">
         <item quantity="one">Nothing has expired, and nothing expires in the next day.</item>
         <item quantity="other">Nothing has expired, and nothing expires in the next %1$d days.</item>
     </plurals>
 
-    <!-- The expiry calendar on Home. -->
     <string name="calendar_previous_month">Previous month</string>
     <string name="calendar_next_month">Next month</string>
     <string name="calendar_previous_week">Previous week</string>
@@ -51,104 +44,74 @@
     <string name="calendar_week_view">Week</string>
     <string name="calendar_month_view">Month</string>
     <string name="calendar_day_empty">Nothing expires on this day.</string>
-    <!-- %1$s is a formatted date, for example "18 Nov 2026". -->
     <string name="calendar_jump_next">Next expiry: %1$s</string>
-    <!-- %1$s is a full formatted date, %2$d is the number of batches expiring that day. -->
     <plurals name="calendar_day_description">
         <item quantity="one">%1$s, %2$d item</item>
         <item quantity="other">%1$s, %2$d items</item>
     </plurals>
-    <!-- %1$s is a full formatted date. -->
     <string name="calendar_day_empty_description">%1$s, no items</string>
 
-    <!-- About -->
     <string name="about">About</string>
-    <!-- %1$s is the version with the build number, for example "0.1.0 (1)". -->
     <string name="about_version">Version %1$s</string>
-    <!-- The logo of the maker comes after these words. -->
     <string name="about_made_by">Made by</string>
-    <!-- For screen readers: the name in the logo of the maker. -->
     <string name="about_maker" translatable="false">cvke</string>
 
-    <!-- The two screens -->
     <string name="loading">Loading…</string>
     <string name="no_items">No items yet</string>
 
-    <!-- The days left of a batch or a food. "d" is the short form of "days". -->
     <string name="expired_days_ago">Expired %1$dd ago</string>
     <string name="expired_yesterday">Expired yesterday</string>
     <string name="expires_today">Expires today</string>
     <string name="expires_tomorrow">Expires tomorrow</string>
     <string name="expires_in_days">Expires in %1$dd</string>
     <string name="no_expiry">No date set</string>
-    <!-- The days left when the app suggested the expiry date. %1$s is the text, for example "Expires in 3d". -->
     <string name="expiry_estimated">%1$s, estimated</string>
-    <!-- The days left when the date comes from the opened date of the batch. This date is an estimate. %1$s is the
-         text, for example "Expires in 3d". -->
     <string name="expiry_estimated_opened">%1$s, estimated after opening</string>
-    <!-- The days left when the date comes from the frozen date or from the thawed date of the batch. These dates are
-         estimates. %1$s is the days left. -->
     <string name="expiry_estimated_frozen">%1$s, estimated for the freezer</string>
     <string name="expiry_estimated_thawed">%1$s, estimated after thawing</string>
 
-    <!-- My Fridge -->
     <string name="search_placeholder">Search items</string>
     <string name="search_clear">Clear search</string>
-    <!-- The tab of all storage areas. The other tabs have the names of the storage areas. -->
     <string name="area_all">All</string>
-    <!-- The chip that opens the list of categories, when no category is selected. Also for screen readers: the group. -->
     <string name="filter_category">Category</string>
     <string name="category_all">All categories</string>
     <string name="filter_expiring">Expiring</string>
     <string name="filter_expired">Expired</string>
-    <!-- For screen readers: the groups of the tabs and of the two freshness chips. -->
     <string name="filter_storage_area">Storage area</string>
     <string name="filter_freshness">Freshness</string>
-    <!-- For screen readers: one tab or chip. %1$s is the group, %2$s the value, for example "Storage area: Freezer". -->
     <string name="filter_description">%1$s: %2$s</string>
-    <!-- For screen readers: a filter with its number of foods. %1$s is the filter, for example "Dairy, 3 items". -->
     <plurals name="filter_count_description">
         <item quantity="one">%1$s, %2$d item</item>
         <item quantity="other">%1$s, %2$d items</item>
     </plurals>
-    <!-- There is food, but none for the filters and the search text. -->
     <string name="list_no_match">No matching items</string>
     <string name="filter_clear">Clear filters</string>
     <plurals name="expiry_date_count">
         <item quantity="one">%1$d expiry date</item>
         <item quantity="other">%1$d expiry dates</item>
     </plurals>
-    <!-- The dates of the batches of a food, when one of them comes from an opened date and is thus not an expiry date. -->
     <plurals name="date_count">
         <item quantity="one">%1$d date</item>
         <item quantity="other">%1$d different dates</item>
     </plurals>
 
-    <!-- History: what was used and what was thrown away. -->
     <string name="history_title">History</string>
     <string name="history_filter_all">All</string>
     <string name="history_filter_used">Used</string>
     <string name="history_filter_thrown_away">Thrown away</string>
-    <!-- The headers of the days. The other days show the date. -->
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
     <string name="history_empty">Nothing used or thrown away yet</string>
     <string name="history_empty_body">When you record food as used or as thrown away, it shows here.</string>
-    <!-- The filter shows one outcome, and the history has no entry with it. -->
     <string name="history_none_used">Nothing used yet</string>
     <string name="history_none_thrown_away">Nothing thrown away yet</string>
-    <!-- For screen readers: one entry. %1$s is the name of the food, %2$s the quantity, %3$s "Used" or "Thrown away",
-         %4$s the day: "Whole milk, 1 l, Used, Today". -->
     <string name="history_entry_description">%1$s, %2$s, %3$s, %4$s</string>
-    <!-- The summary at the top of History. -->
     <string name="history_summary_title">Used and thrown away</string>
     <string name="history_period_this_month">This month</string>
     <string name="history_period_last_month">Last month</string>
     <string name="history_period_all">All time</string>
-    <!-- For screen readers: the button that changes the period of the summary. %1$s is the period. -->
     <string name="history_period_description">Period: %1$s</string>
     <string name="history_summary_none">Nothing was used or thrown away in this time.</string>
-    <!-- Below the number of batches in the summary. -->
     <plurals name="history_batches_used">
         <item quantity="one">batch used</item>
         <item quantity="other">batches used</item>
@@ -162,21 +125,17 @@
         <item quantity="one">%1$d batch</item>
         <item quantity="other">%1$d batches</item>
     </plurals>
-    <!-- A sum of the quantities of foods that have no unit. %1$s is a number. -->
     <string name="history_total_no_unit">%1$s with no unit</string>
 
-    <!-- The sort control -->
     <string name="sort_name">Name</string>
     <string name="sort_expiry">Expiry</string>
     <string name="sort_date_added">Date added</string>
     <string name="sort_quantity">Quantity</string>
     <string name="sort_category">Category</string>
-    <!-- For screen readers. %1$s is the sort order, for example "Expiry". -->
     <string name="sort_change_key">Sort by %1$s</string>
     <string name="sort_ascending">Ascending order</string>
     <string name="sort_descending">Descending order</string>
 
-    <!-- Categories -->
     <string name="category_produce">Produce</string>
     <string name="category_dairy">Dairy &amp; eggs</string>
     <string name="category_meat">Meat &amp; fish</string>
@@ -191,10 +150,8 @@
     <string name="category_leftovers">Leftovers</string>
     <string name="category_other">Other</string>
 
-    <!-- The sign between two short values on one line, for example "2 l • Expires in 3d". -->
     <string name="meta_separator">•</string>
 
-    <!-- A quantity with its unit. %1$s is the number in the format of the locale. -->
     <string name="unit_pcs">%1$s pcs</string>
     <string name="unit_g">%1$s g</string>
     <string name="unit_kg">%1$s kg</string>
@@ -217,11 +174,9 @@
         <item quantity="other">%1$s cups</item>
     </plurals>
 
-    <!-- The change log could not be read. FridgeFriend has no text for this. -->
     <string name="load_failed">Couldn\'t load items. The inventory file can\'t be read.</string>
     <string name="action_try_again">Try again</string>
 
-    <!-- Actions that more than one screen has. -->
     <string name="action_back">Back</string>
     <string name="action_close">Close</string>
     <string name="action_ok">OK</string>
@@ -229,7 +184,6 @@
     <string name="action_save">Save</string>
     <string name="action_undo">Undo</string>
 
-    <!-- The form that adds food. Also the name of the button that opens it. -->
     <string name="add_food">Add food</string>
     <string name="action_save_and_add_another">Save and add another</string>
     <string name="field_name">Name</string>
@@ -255,86 +209,57 @@
     <string name="field_quantity">Quantity</string>
     <string name="field_unit">Unit</string>
     <string name="field_expiry_date">Expiry date</string>
-    <!-- Below the name field, when a product in the inventory has this name. -->
     <string name="add_food_separate">This differs from the existing food. Save as %1$s to keep them separate.</string>
     <string name="add_food_existing">This food is in your inventory. The form adds a batch to it.</string>
-    <!-- Below the name field, when the person had a food with this name before and has none of it now. -->
     <string name="add_food_again">You had this food before. The form adds a new batch to it.</string>
-    <!-- Below a suggested name that is the name of a product in the inventory. -->
     <string name="suggestion_in_inventory">In your inventory</string>
-    <!-- Below a suggested name of a food that the person had before and has none of now. -->
     <string name="suggestion_had_before">You had this before</string>
-    <!-- Above the suggestions of an empty name field: the foods that the person had before. -->
     <string name="suggestions_recent">Recent</string>
-    <!-- For screen readers: the button that removes a food from the recent foods. %1$s is the name of the food. -->
     <string name="recent_remove">Remove %1$s from Recent</string>
-    <!-- The last item in the list of the storage areas of a form. -->
     <string name="storage_areas_manage">Manage storage areas</string>
     <string name="error_storage_area">Select a storage area.</string>
 
-    <!-- The screen of one food. -->
-    <!-- The title while the food loads. -->
     <string name="food_title">Food</string>
     <plurals name="food_batches">
         <item quantity="one">%1$d batch</item>
         <item quantity="other">%1$d batches</item>
     </plurals>
-    <!-- On the batch that a use takes from first. -->
     <string name="food_use_first">Use first</string>
     <string name="food_no_batches">You have none of this food now</string>
     <string name="food_add_batch">Add a batch</string>
-    <!-- %1$s is a date. -->
     <string name="batch_printed_date">Printed date: %1$s</string>
-    <!-- A printed date with its date type: what the words on the package say about the date. -->
     <string name="batch_printed_date_use_by">Printed date, use by: %1$s</string>
     <string name="batch_printed_date_best_before">Printed date, best before: %1$s</string>
     <string name="batch_estimated_date">Estimated date: %1$s</string>
     <string name="batch_chosen_date">Your date: %1$s</string>
     <string name="batch_date_added">Added %1$s</string>
-    <!-- The date from the opened date of the batch and the opened days of its food. It is an estimate. -->
     <string name="batch_opened_estimated_date">Estimated date after opening: %1$s</string>
-    <!-- The opened date of a batch. %1$s is a date. -->
     <string name="batch_opened_date">Opened %1$s</string>
-    <!-- Below the opened date, when the table of foods has no opened days for the food in this storage area. -->
     <string name="batch_opened_no_estimate">No estimate after opening for this food here.</string>
-    <!-- The date from the frozen date of the batch and the days of its food for the freezer. It is an estimate. -->
     <string name="batch_frozen_estimated_date">Estimated date in the freezer: %1$s</string>
-    <!-- The date from the thawed date of the batch. It is an estimate. -->
     <string name="batch_thawed_estimated_date">Estimated date after thawing: %1$s</string>
-    <!-- The frozen date and the thawed date of a batch. %1$s is a date. -->
     <string name="batch_frozen_date">Frozen %1$s</string>
     <string name="batch_thawed_date">Thawed %1$s</string>
-    <!-- Below the frozen date, when the table of foods has no days for the freezer for the food. The date then comes
-         from the default freezer days, which are 30. -->
     <string name="batch_frozen_default_estimate">General estimate for frozen food: 1 month. You can change the date.</string>
-    <!-- The button on a batch in a freezer that opens the date picker for its date. -->
     <string name="action_change_frozen_date">Change date</string>
     <string name="action_change_frozen_date_description">Select a different date for this frozen batch</string>
-    <!-- The buttons on a batch that move it to a freezer, and out of a freezer. -->
     <string name="action_move_to_freezer">Move to freezer</string>
     <string name="action_move_to_freezer_description">Move this batch to a freezer today</string>
     <string name="action_move_to_fridge">Move to fridge</string>
     <string name="action_move_to_fridge_description">Move this batch out of the freezer today. It is then good for 1 day.</string>
-    <!-- The button on a batch that records it as opened today. -->
     <string name="action_opened_today">Opened today</string>
-    <!-- For screen readers: what the button does. -->
     <string name="action_opened_today_description">Record this batch as opened today</string>
 
-    <!-- In the place of "Still good?", for a batch that is expiring or expired and has no later-date offer. -->
     <string name="later_date_none_use_by">No later date: this batch has a use-by date.</string>
     <string name="later_date_none_strict">No later date for this kind of food.</string>
     <string name="later_date_none_opened">No later date: this date comes from the opened date. You can correct the opened date.</string>
     <string name="later_date_none_frozen">No later date: this date comes from the time in the freezer.</string>
     <string name="later_date_none_thawed">No later date: use thawed food in 1 day.</string>
 
-    <!-- The card with the before-date tips of a food. Each text has the words of its source. -->
     <string name="before_date_tips_title">Before the date</string>
-    <!-- %1$s is the name of the source of a tip. -->
     <string name="before_date_tip_source">Source: %1$s</string>
     <string name="before_date_tips_note">This advice is about the food in general. It is not a check of this food.</string>
-    <!-- The history of one food, below its batches. -->
     <string name="food_history">History</string>
-    <!-- %1$s is a quantity with its unit, %2$d the number of batches: "Used: 3 l from 2 batches". -->
     <plurals name="food_history_used">
         <item quantity="one">Used: %1$s from %2$d batch</item>
         <item quantity="other">Used: %1$s from %2$d batches</item>
@@ -343,47 +268,35 @@
         <item quantity="one">Thrown away: %1$s from %2$d batch</item>
         <item quantity="other">Thrown away: %1$s from %2$d batches</item>
     </plurals>
-    <!-- %1$d is the number of entries of the food. -->
     <plurals name="food_history_show_all">
         <item quantity="one">Show %1$d entry</item>
         <item quantity="other">Show all %1$d entries</item>
     </plurals>
 
-    <!-- A new batch of a food that the person had before. -->
     <string name="action_add_again">Add again</string>
-    <!-- For screen readers: the button of a history entry. %1$s is the name of the food. -->
     <string name="add_again_description">Add %1$s again</string>
 
-    <!-- Used and thrown away. -->
     <string name="action_used">Used</string>
     <string name="action_thrown_away">Thrown away</string>
-    <!-- The menu items that open the dialog for a quantity. -->
     <string name="action_used_quantity">Used…</string>
     <string name="action_thrown_away_quantity">Thrown away…</string>
     <string name="take_used_title">How much was used?</string>
     <string name="take_thrown_away_title">How much was thrown away?</string>
-    <!-- %1$s is the name of the food, %2$s a quantity with its unit. -->
     <string name="take_available">%1$s: you have %2$s. The quantity comes from the oldest batch first.</string>
-    <!-- %1$s is a quantity with its unit. -->
     <string name="error_take_too_much">You have only %1$s.</string>
-    <!-- The dialog for a used quantity, when a part of a batch with no opened date stays. -->
     <string name="take_open_rest">Record the rest as opened today</string>
 
-    <!-- Delete is for a mistake. -->
     <string name="action_delete">Delete</string>
     <string name="food_delete">Delete food</string>
     <string name="batch_delete">Delete batch</string>
-    <!-- For screen readers: the buttons that open a menu. %1$s is the name of the food. -->
     <string name="food_more_actions">More actions for %1$s</string>
     <string name="batch_more_actions">More actions for this batch</string>
     <string name="more_actions">More actions</string>
 
-    <!-- The screen of the storage areas. -->
     <string name="storage_areas">Storage areas</string>
     <string name="storage_area_add">Add a storage area</string>
     <string name="storage_area_edit">Edit storage area</string>
     <string name="action_edit">Edit</string>
-    <!-- On Fridge and Freezer, which the person cannot change or delete. -->
     <string name="storage_area_fixed">Fixed</string>
     <string name="storage_areas_none">Fridge and Freezer are always here. Add a storage area for a pantry, or for a second fridge or freezer.</string>
     <plurals name="item_count">
@@ -394,32 +307,24 @@
     <string name="storage_kind_help">The storage kind gives the estimated date of the food in this storage area.</string>
     <string name="error_area_name_too_long">The name is too long. Use 30 characters or fewer.</string>
     <string name="error_area_name_in_use">Another storage area has this name.</string>
-    <!-- %1$s is the name of the storage area. -->
     <string name="storage_area_in_use_title">%1$s has food in it</string>
-    <!-- %1$s is the name of the storage area, %2$d its number of foods. -->
     <plurals name="storage_area_in_use">
         <item quantity="one">%1$s has %2$d item. Move it to a different storage area, or record it as used or thrown away. Then delete the storage area.</item>
         <item quantity="other">%1$s has %2$d items. Move them to a different storage area, or record them as used or thrown away. Then delete the storage area.</item>
     </plurals>
 
-    <!-- The forms that edit a product and a batch. -->
     <string name="edit_food">Edit food</string>
     <string name="edit_batch">Edit batch</string>
     <string name="field_note">Note</string>
     <string name="field_note_placeholder">For example: opened on Sunday</string>
     <string name="food_note">Note</string>
     <string name="food_add_note">Add a note</string>
-    <!-- The card with the storage tips of a food, on the add form and on the screen of the food. -->
     <string name="storage_advice_title">Storage tips</string>
-    <!-- The text below has a check mark. It is the text on the package of this product. -->
     <string name="storage_advice_package">From the package</string>
     <string name="storage_advice_package_source">This text is about this product. It comes from Open Food Facts.</string>
-    <!-- %1$s is the name of a food of the table of foods, for example "Bananas". -->
     <string name="storage_advice_general">General advice for %1$s</string>
-    <!-- %1$s is a storage kind: Pantry, Fridge, or Freezer. -->
     <string name="storage_advice_usual">Usual place: %1$s</string>
     <string name="storage_advice_general_source">This advice is about the food in general, not about this product. It comes from the USDA FoodKeeper data.</string>
-    <!-- The time that a food keeps in a storage kind. It is an estimate. -->
     <plurals name="keep_time_days">
         <item quantity="one">About %d day.</item>
         <item quantity="other">About %d days.</item>
@@ -436,7 +341,6 @@
         <item quantity="one">About %d year.</item>
         <item quantity="other">About %d years.</item>
     </plurals>
-    <!-- The opened days of a food in a storage kind, as general advice. The time is an estimate. -->
     <plurals name="keep_time_opened_days">
         <item quantity="one">After opening: about %d day.</item>
         <item quantity="other">After opening: about %d days.</item>
@@ -458,57 +362,45 @@
     <string name="storage_kind_locked">%1$s. Move the food out of this area before changing its kind.</string>
     <string name="field_date_added">Date added</string>
 
-    <!-- The expiry date of a form. -->
     <string name="no_expiry_date">No expiry date</string>
     <string name="expiry_use_estimate">Use the estimated date</string>
-    <!-- Below an estimated date. %1$s says where the estimate comes from. -->
     <string name="expiry_help_estimated">%1$s Select the field to enter the printed date.</string>
-    <!-- An estimated date that the app cannot explain, for example after an edit of the batch. -->
     <string name="expiry_estimate_plain">The app suggested this date.</string>
     <string name="expiry_help_printed">Printed date, from the package.</string>
     <string name="expiry_help_chosen">Your date: you said that the food is still good. Select the field to enter a printed date.</string>
     <string name="expiry_help_none">This batch has no expiry date. Select the field to enter the printed date.</string>
     <string name="expiry_help_no_estimate">The app has no estimate for this food here. Select the field to enter the printed date.</string>
-    <!-- A food of the table of foods with the text that tells it from other foods: "Cheese, processed slices". -->
     <string name="food_with_subtitle">%1$s, %2$s</string>
-    <!-- %1$s is the food, %2$s the storage kind, %3$d the number of days: "Estimate for Butter (Fridge): 30 days." -->
     <plurals name="expiry_estimate_hint">
         <item quantity="one">Estimate for %1$s (%2$s): %3$d day.</item>
         <item quantity="other">Estimate for %1$s (%2$s): %3$d days.</item>
     </plurals>
 
-    <!-- The date type of a printed date in a form: what the words on the package say about the date. -->
     <string name="date_type_label">The package says</string>
     <string name="date_type_unknown">Not known</string>
 
-    <!-- The opened date of a batch in the edit form. -->
     <string name="field_opened_date">Opened date</string>
     <string name="opened_date_none">Not opened</string>
     <string name="opened_help_none">Select the field to enter the date on which you opened the package.</string>
     <string name="opened_help_no_estimate">The app has no estimate after opening for this food here.</string>
-    <!-- Below the storage area of the edit form, when the form moves the batch to a freezer or out of a freezer. -->
     <string name="edit_freeze_into">The batch gets the frozen date of today. Its date then comes from the time in the freezer.</string>
     <string name="edit_freeze_out">The batch gets the thawed date of today. Thawed food is good for 1 day.</string>
     <string name="edit_freeze_after_date">This batch is past its date. Don\'t freeze it.</string>
     <string name="edit_freeze_thawed">This batch was thawed. Don\'t freeze it again.</string>
     <string name="edit_freeze_in_freezer">This batch is in a freezer.</string>
-    <!-- The frozen date and the thawed date of a batch in the edit form. %1$s is a date. -->
     <string name="edit_frozen_note">Frozen %1$s. The date of this batch comes from the time in the freezer, not from its expiry date.</string>
     <string name="edit_thawed_note">Thawed %1$s. This batch is good for 1 day after that date. Its expiry date has no effect.</string>
     <string name="edit_frozen_remove">Remove frozen date</string>
     <string name="edit_thawed_remove">Remove thawed date</string>
-    <!-- %1$s is the food, %2$s the storage kind, %3$d the opened days: "Estimate for Orange juice (Fridge) after opening: 7 days." -->
     <plurals name="opened_estimate_hint">
         <item quantity="one">Estimate for %1$s (%2$s) after opening: %3$d day.</item>
         <item quantity="other">Estimate for %1$s (%2$s) after opening: %3$d days.</item>
     </plurals>
 
-    <!-- Storage kinds -->
     <string name="storage_kind_pantry">Pantry</string>
     <string name="storage_kind_fridge">Fridge</string>
     <string name="storage_kind_freezer">Freezer</string>
 
-    <!-- The units in the list of units. -->
     <string name="unit_name_none">No unit</string>
     <string name="unit_name_pcs">pcs</string>
     <string name="unit_name_g">g</string>
@@ -520,7 +412,6 @@
     <string name="unit_name_slice">slice</string>
     <string name="unit_name_cup">cup</string>
 
-    <!-- The problem of a field, below the field. -->
     <string name="error_barcode_owner">This barcode belongs to %1$s. Select that food or add a different food by hand.</string>
     <string name="error_name_empty">Enter a name.</string>
     <string name="error_name_too_long">The name is too long. Use 80 characters or fewer.</string>
@@ -531,11 +422,9 @@
     <string name="error_quantity_not_positive">Enter a quantity above 0.</string>
     <string name="error_quantity_too_large">The quantity is too large.</string>
 
-    <!-- A write to the change log failed. -->
     <string name="save_failed">Couldn\'t save the change. The inventory file can\'t be written.</string>
     <string name="save_failed_form">Couldn\'t save. The inventory file can\'t be written. Your entries are still here. Try again.</string>
 
-    <!-- The inventory changed, and an action is not possible now. -->
     <string name="refused_unknown_product">This food is no longer in the inventory.</string>
     <string name="refused_unknown_batch">This batch is no longer in the inventory.</string>
     <string name="refused_unknown_storage_area">This storage area is no longer there. Select a different one.</string>
@@ -545,19 +434,15 @@
     <string name="refused_duplicate_batch">Couldn\'t add the batch. Try again.</string>
     <string name="refused_cannot_undo">This can\'t be undone.</string>
 
-    <!-- The snackbar after an action. %1$s is the name of a food or of a storage area. -->
     <string name="notice_added">%1$s added</string>
     <string name="notice_deleted">%1$s deleted</string>
-    <!-- %1$s is a quantity with its unit, %2$s the name of the food: "1.5 l of Whole milk used". -->
     <string name="notice_used">%1$s of %2$s used</string>
     <string name="notice_thrown_away">%1$s of %2$s thrown away</string>
-    <!-- %1$d is the number of batches, %2$s the name of the food. -->
     <plurals name="notice_batches_deleted">
         <item quantity="one">%1$d batch of %2$s deleted</item>
         <item quantity="other">%1$d batches of %2$s deleted</item>
     </plurals>
 
-    <!-- A saved product photo also goes into a manual backup. -->
     <string name="photo_take">Take a photo</string>
     <string name="later_expiry_title">Still good?</string>
     <string name="later_expiry_day">+1 day</string>
@@ -567,9 +452,7 @@
     <string name="later_expiry_week_description">Still good: expires 1 week later</string>
     <string name="later_expiry_other_description">Still good: select a new expiry date</string>
     <string name="notice_expiry_moved">%1$s now expires on %2$s</string>
-    <!-- The snackbar after "Opened today". %1$s is the name of the food. -->
     <string name="notice_opened">%1$s recorded as opened</string>
-    <!-- The snackbar after "Move to freezer" or "Move to fridge". %1$s is the name of the food, %2$s the storage area. -->
     <string name="notice_moved">%1$s moved to %2$s</string>
     <string name="notice_freeze_not_permitted">This batch can\'t go into a freezer now.</string>
     <string name="photo_choose">Choose a photo</string>
@@ -584,14 +467,10 @@
     <string name="notice_photo_failed">Couldn\'t add the photo. Select a different picture.</string>
     <string name="notice_photo_not_removed">Couldn\'t remove the photo. Try again.</string>
 
-    <!-- The sample of the debug build. -->
     <string name="sample_note">Sample data</string>
 
-    <!-- The two ways to add food: the floating buttons, the empty states, and the scanner. -->
     <string name="action_scan_barcode">Scan a barcode</string>
-    <!-- The name below the add button in the middle of the navigation bar. -->
     <string name="action_add">Add</string>
-    <!-- The text of the large scan button at the top of the add form. -->
     <string name="scan_card_text">Look up food details</string>
     <string name="scan_replace_title">Start a new scan?</string>
     <string name="scan_replace_body">Saving a scanned food will replace this draft. Go back from the scanner to keep editing.</string>
@@ -603,14 +482,10 @@
     <string name="minus_sign">−</string>
     <string name="action_add_by_hand">Add by hand</string>
 
-    <!-- The scanner. -->
     <string name="scan_title">Scan a barcode</string>
     <string name="scan_hint">Point the camera at the barcode.</string>
-    <!-- After some seconds with no barcode. -->
     <string name="scan_hint_slow">Can\'t read the barcode? Hold it flat and still, 10 to 20 cm from the camera. Turn on the light, or type the barcode.</string>
-    <!-- What leaves the phone. Below the camera, and on the explanation of the camera permission. -->
     <string name="scan_privacy">We send the barcode to Open Food Facts to find the product. Camera images stay on your phone.</string>
-    <!-- For screen readers: the camera picture. A tap on it focuses the camera. -->
     <string name="scan_camera_description">Camera picture. Point the camera at a barcode.</string>
     <string name="torch_on">Turn on the light</string>
     <string name="torch_off">Turn off the light</string>
@@ -620,13 +495,11 @@
     <string name="zoom_reset">Reset zoom to 1x</string>
     <string name="action_type_barcode">Type the barcode</string>
 
-    <!-- The camera permission. The explanation comes before Android asks. -->
     <string name="camera_ask_title">Scan barcodes with the camera</string>
     <string name="camera_ask_body">CVKE Fridge uses the camera to read barcodes and printed dates and to take food photos when you ask. The app includes saved food photos in backups you make.</string>
     <string name="camera_allow">Allow the camera</string>
     <string name="camera_denied_title">Camera access is off</string>
     <string name="camera_denied_body">To scan a barcode, allow the camera. You can also type the barcode, or add the food by hand.</string>
-    <!-- The person selected "Don't allow" two times, or "Don't ask again". Android does not show its question again. -->
     <string name="camera_blocked_body">Android does not ask again. To scan, open the settings of the app, select Permissions, and allow the camera.</string>
     <string name="camera_open_settings">Open settings</string>
     <string name="camera_none_title">No camera on this device</string>
@@ -634,7 +507,6 @@
     <string name="camera_failed_title">The camera can\'t start</string>
     <string name="camera_failed_body">Another app can use the camera now. Close that app, or type the barcode.</string>
 
-    <!-- The product lookup. %1$s is a barcode. -->
     <string name="lookup_looking">Looking up barcode %1$s…</string>
     <string name="action_scan_again">Scan again</string>
     <string name="action_enter_by_hand">Enter by hand</string>
@@ -647,18 +519,15 @@
     <string name="lookup_server_title">Open Food Facts has a problem</string>
     <string name="lookup_server_body">Try again later, or enter the food by hand. The app keeps barcode %1$s with the food.</string>
 
-    <!-- The dialog for a typed barcode. -->
     <string name="field_barcode">Barcode</string>
     <string name="barcode_help">The 8, 12, 13, or 14 digits below the lines of the barcode.</string>
     <string name="error_barcode_not_a_barcode">Enter the 8, 12, 13, or 14 digits below the lines of the barcode.</string>
     <string name="error_barcode_check_digit">A digit is not correct. Check the digits.</string>
     <string name="action_look_up">Look up</string>
 
-    <!-- The date scanner: the camera reads the printed date on the package, on the phone. -->
     <string name="action_scan_date">Scan date</string>
     <string name="date_scan_title">Scan the printed date</string>
     <string name="date_scan_hint">Point the camera at the date on the package.</string>
-    <!-- After some seconds with no date. -->
     <string name="date_scan_hint_slow">Can\'t read the date? Hold the package still, 10 to 15 cm from the camera, with the date in the window. Turn on the light, or enter the date.</string>
     <string name="date_scan_privacy">The phone reads the text. Nothing leaves your phone, and the app keeps no picture.</string>
     <string name="date_scan_camera_description">Camera picture. Point the camera at the printed date.</string>
@@ -667,23 +536,15 @@
     <string name="date_camera_denied_body">To scan a date, allow the camera. You can also enter the date.</string>
     <string name="date_camera_none_body">Enter the date.</string>
     <string name="date_camera_failed_body">Another app can use the camera now. Close that app, or enter the date.</string>
-    <!-- The button that takes a photo of the date in the window and reads it now. -->
     <string name="action_read_date">Read the date</string>
-    <!-- While the phone reads the photo of the date. -->
     <string name="date_scan_reading">Reading the date…</string>
-    <!-- The photo of the date had no date that the phone could read. The camera reads again. -->
     <string name="date_scan_no_date">The phone found no date. Hold the package still, move the phone a bit farther back and use 2x zoom, or change the angle.</string>
-    <!-- After a photo with no date, the camera waits until the text in the window changes. -->
     <string name="date_scan_hint_move">Put the date in the window, or select Read the date.</string>
-    <!-- For screen readers: the photo of the date above the result. The app keeps it only while the result shows. -->
     <string name="date_result_photo_description">Photo of the text that the phone read</string>
-    <!-- The date that the camera read. The person must accept it: the app does not save it by itself. -->
     <string name="date_result_one_title">Is this the date on the package?</string>
     <string name="date_result_many_title">Which date is on the package?</string>
     <string name="date_result_many_body">The text can be more than one date. Select the date that the package shows.</string>
-    <!-- %1$s is the text that the camera read, for example "03/04/26". -->
     <string name="date_result_read">Read: %1$s</string>
-    <!-- %1$s is the kind of date that the label words give, for example "Best before". -->
     <string name="date_result_label">Label: %1$s</string>
     <string name="entry_discard_title">Leave this form?</string>
     <string name="entry_discard_body">Opening the new screen will discard unsaved changes.</string>
@@ -704,29 +565,22 @@
     <string name="date_kind_expiration">Expiry date</string>
     <string name="date_result_month_only">The package shows only the month. This is the last day of the month.</string>
     <string name="date_result_year_assumed">The package shows no year. Check the year.</string>
-    <!-- %1$d is the number of days, more than 30. -->
     <plurals name="date_result_long_ago">
         <item quantity="one">This date is more than %1$d day ago. The camera can read a digit wrong. Check the date on the package.</item>
         <item quantity="other">This date is more than %1$d days ago. The camera can read a digit wrong. Check the date on the package.</item>
     </plurals>
     <string name="action_use_date">Use this date</string>
-    <!-- For screen readers: a tap on a date of the list puts it in the form. -->
 
-    <!-- Below a printed date that came from a GS1 2D barcode. -->
     <string name="expiry_help_barcode">Printed date, from the barcode. Check it on the package. You can change it.</string>
-    <!-- %1$s is the kind of date: "Best before", "Expiry date". -->
     <string name="expiry_help_barcode_kind">Printed date (%1$s), from the barcode. Check it on the package. You can change it.</string>
 
-    <!-- The add form after a scan. %1$s is a barcode. -->
     <string name="action_save_and_scan_next">Save and scan next</string>
     <string name="scan_from_open_food_facts">From Open Food Facts. Check the values before you save.</string>
     <string name="scan_not_found">Open Food Facts has no product with this barcode. Type the name.</string>
     <string name="scan_not_looked_up">The app could not look up this barcode. Type the name.</string>
-    <!-- The lookup pause: Open Food Facts failed in the last 5 minutes, so the app sent no lookup for this barcode. -->
     <string name="scan_lookup_paused">Open Food Facts did not answer a few minutes ago, so the app did not look up this barcode. Type the name.</string>
     <string name="scan_barcode">Barcode %1$s. The app keeps it with the food, so the next scan finds it.</string>
 
-    <!-- The settings. The button on Home has this name for screen readers. -->
     <string name="settings">Settings</string>
     <string name="settings_reminders">Reminders</string>
     <string name="settings_appearance">Appearance</string>
@@ -734,7 +588,6 @@
     <string name="wallpaper_colours">Wallpaper colours</string>
     <string name="wallpaper_colours_body">Turn off to use warm, neutral colours.</string>
 
-    <!-- The manual Android backup. The file name uses a date and time that file managers can sort. -->
     <string name="backup_title">Backup and restore</string>
     <string name="backup_setting_body">Save your inventory to a file or restore it from a backup.</string>
     <string name="backup_filename" translatable="false">CVKE Fridge %1$s.zip</string>
@@ -787,29 +640,23 @@
     <string name="backup_empty_confirm_title">Restore this backup?</string>
     <string name="backup_empty_confirm_body">The app will restore the food records, history and photos from this file.</string>
 
-    <!-- The reminder settings. -->
     <string name="reminders_switch">Expiry reminders</string>
     <string name="reminders_switch_body">One notification a day names the food that expires soon or expired yesterday.</string>
     <string name="reminders_time">Time</string>
     <string name="reminders_lead">Remind me</string>
     <string name="reminders_lead_same_day">On the expiry date</string>
-    <!-- %1$d is the number of days before the expiry date. -->
     <plurals name="reminders_lead_days">
         <item quantity="one">%1$d day before the expiry date</item>
         <item quantity="other">%1$d days before the expiry date</item>
     </plurals>
-    <!-- %1$s is a time, for example "9:00 AM". -->
     <string name="reminders_next_today">Next reminder: today at about %1$s.</string>
     <string name="reminders_next_tomorrow">Next reminder: tomorrow at about %1$s.</string>
-    <!-- %1$s is a date, %2$s a time. -->
     <string name="reminders_next_date">Next reminder: %1$s at about %2$s.</string>
     <string name="reminders_next_note">The reminder comes only when food needs attention. The time is approximate: Android can send it later to save battery.</string>
-    <!-- The time picker. Also for screen readers: the buttons that change between the clock and the keyboard. -->
     <string name="reminders_time_title">Time of the reminder</string>
     <string name="time_input_keyboard">Type the time</string>
     <string name="time_input_clock">Select the time on a clock</string>
 
-    <!-- The offer of reminders on Home. %1$s is a time, for example "9:00 AM". -->
     <string name="reminders_offer_title">Get a reminder before food expires</string>
     <string name="reminders_offer_body">One notification a day at %1$s names the food that expires soon. You can change the time in Settings.</string>
     <string name="action_turn_on">Turn on</string>
@@ -819,48 +666,37 @@
     <string name="reminders_in_settings">You can turn on reminders in Settings at any time.</string>
     <string name="settings_not_saved">Couldn\'t save the setting. Try again.</string>
 
-    <!-- The explanation before Android asks for the notification permission. -->
     <string name="notifications_ask_title">Allow notifications</string>
     <string name="notifications_ask_body">Reminders are notifications. Next, Android asks if CVKE Fridge can send notifications. The app sends not more than one a day, and only when food needs attention. The app makes the reminder on your phone. No data leaves your phone.</string>
-    <!-- Notifications are off and only the settings of Android can turn them on. -->
     <string name="notifications_off_title">Notifications are off</string>
     <string name="notifications_blocked_body">Notifications for CVKE Fridge are off. To get reminders, open the settings and turn them on.</string>
     <string name="notifications_channel_off_body">The notification category Expiry reminders is off. To get reminders, open the settings and turn it on.</string>
-    <!-- On the settings screen, when reminders are on and Android does not show them. -->
     <string name="notifications_denied_status">Notifications for CVKE Fridge are not allowed, so reminders cannot show.</string>
     <string name="notifications_blocked_status">Notifications for CVKE Fridge are off in the settings of Android, so reminders cannot show.</string>
     <string name="notifications_channel_off_status">The notification category Expiry reminders is off in the settings of Android, so reminders cannot show.</string>
     <string name="action_allow_notifications">Allow notifications</string>
 
-    <!-- The reminder notification. -->
     <string name="reminder_channel_name">Expiry reminders</string>
     <string name="reminder_channel_description">One notification a day that names the food that expires soon or expired yesterday.</string>
-    <!-- %1$d is the number of foods in the reminder. -->
     <plurals name="reminder_title">
         <item quantity="one">%1$d item needs attention</item>
         <item quantity="other">%1$d items need attention</item>
     </plurals>
-    <!-- Between two names of food. The quotes keep the space. -->
     <string name="reminder_name_separator">", "</string>
-    <!-- %1$s is a list of names, %2$d the number of foods that are not in the list. -->
     <plurals name="reminder_names_more">
         <item quantity="one">%1$s and %2$d more</item>
         <item quantity="other">%1$s and %2$d more</item>
     </plurals>
-    <!-- The last line of the expanded reminder. %1$d is the number of foods that do not have a line. -->
     <plurals name="reminder_lines_more">
         <item quantity="one">And %1$d more</item>
         <item quantity="other">And %1$d more</item>
     </plurals>
-    <!-- One line for each food. %1$s is the days left, for example "Expires today, estimated", %2$s the name of the food. -->
     <string name="reminder_line">%1$s: %2$s</string>
-    <!-- The days left in a line of the reminder, in words. %1$d is the number of days. -->
     <plurals name="reminder_expires_in_days">
         <item quantity="one">Expires in %1$d day</item>
         <item quantity="other">Expires in %1$d days</item>
     </plurals>
 
-    <!-- The test reminder of the debug build. No release build shows these texts. -->
     <string name="test_reminder_sent" translatable="false">Test reminder sent</string>
     <string name="test_reminder_nothing" translatable="false">No food needs a reminder today, so there is no test reminder.</string>
     <string name="test_reminder_not_allowed" translatable="false">Android does not allow notifications for the app.</string>

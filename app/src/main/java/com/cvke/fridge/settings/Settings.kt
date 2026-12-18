@@ -1,3 +1,4 @@
+// Store and read the app preferences on this phone.
 package com.cvke.fridge.settings
 
 import androidx.datastore.core.CorruptionException
@@ -8,27 +9,12 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/**
- * How the app looks. The app keeps these settings in one small file with DataStore (see
- * [AppearanceSettingsSerializer]). Backups exclude these settings.
- *
- * @property wallpaperColours True when the colour scheme comes from the wallpaper of the phone on Android 12 and later
- *   (ADR 0007 and ADR 0008 in the cvkefridge repository). False gives the scheme from the green of FridgeFriend, as on
- *   Android 10 and 11. The colours of fresh, expiring, and expired, and the brand parts, do not change.
- */
 @Serializable
 data class AppearanceSettings(val wallpaperColours: Boolean = true)
 
 object AppearanceSettingsSerializer : Serializer<AppearanceSettings> by
     JsonSerializer(AppearanceSettings(), AppearanceSettings.serializer(), "appearance")
 
-/**
- * The list of recent foods of the add form. The app keeps it in one small file with DataStore, as the
- * [AppearanceSettings]. It is not in the change log: it does not change the inventory, and it stays on the phone.
- *
- * @property hidden The instant when the person removed each product from the list, in milliseconds from 1970, by the
- *   identifier of the product. A product comes back when it is added, used, or thrown away after that instant.
- */
 @Serializable
 data class RecentSettings(val hidden: Map<String, Long> = emptyMap())
 
@@ -40,7 +26,6 @@ private val json = Json {
     encodeDefaults = true
 }
 
-/** DataStore replaces damaged settings with the default value. Missing keys keep their defaults. */
 internal class JsonSerializer<T>(
     override val defaultValue: T,
     private val serializer: KSerializer<T>,

@@ -1,3 +1,4 @@
+// Connect the app screens and show the result of each action.
 package com.cvke.fridge.ui
 
 import android.net.Uri
@@ -42,26 +43,6 @@ import com.cvke.fridge.ui.theme.Motion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-/**
- * The app: the back stack of the screens, and the snackbar for the result of an action. The first screen has the
- * tabs. The other screens open above the tabs, with no navigation bar, and the system back gesture closes them with
- * the preview of the screen below. The back stack stays when Android stops the app in the background.
- *
- * The scanner opens the add form above itself. "Save and scan next" closes the form and shows the scanner again.
- * "Save" closes the form and the scanner. "Add by hand" returns to the draft or opens an empty form.
- * "Scan date" on a form opens the date scanner above the form. The accepted date goes to the form through the view
- * model, by the token of the form, with the date type that its label words give, and the date scanner closes.
- *
- * A tap on the reminder notification closes the screens above the tabs and shows My Fridge with the expiring and the
- * expired food, also when the app is open.
- *
- * The screens get the state of the view model and call it for each action. No screen keeps a copy of the inventory.
- *
- * @param pickPhoto Opens the photo picker for a product photo. The device tests give a source with no screen.
- * @param takePhoto Opens the camera app for a product photo. The device tests give a camera with no screen.
- * @param scanReads The reads of the scanners that do not come from the camera. The app has none; the device tests give
- *   fixed reads.
- */
 @Composable
 fun FridgeApp(
     viewModel: FridgeViewModel,
@@ -78,14 +59,11 @@ fun FridgeApp(
 
     val backStack = rememberNavBackStack(Screen.Tabs)
     fun open(screen: Screen) {
-        // Two fast taps do not open the same screen two times.
         if (backStack.lastOrNull() != screen) backStack.add(screen)
     }
     fun close(screen: Screen) {
         backStack.remove(screen)
     }
-    // A lookup stops when the scanner leaves the back stack, by its close button or by the back gesture. It does not
-    // stop when the screen turns.
     val scanning = backStack.any { it is Screen.Scan }
     LaunchedEffect(scanning) { if (!scanning) viewModel.cancelLookup() }
     val inBackup = Screen.Backup in backStack
@@ -222,10 +200,6 @@ fun FridgeApp(
     )
 }
 
-/**
- * The change from one screen to the next: a short slide with a fade, in the motion values of the design system. A
- * screen that opens comes from the end edge. A screen that closes goes back to it.
- */
 private fun screenChange(towardsEnd: Boolean): ContentTransform {
     val spec = tween<Float>(Motion.ENTER_MILLIS, easing = Motion.standard)
     val slide = tween<androidx.compose.ui.unit.IntOffset>(Motion.ENTER_MILLIS, easing = Motion.standard)
@@ -236,11 +210,6 @@ private fun screenChange(towardsEnd: Boolean): ContentTransform {
     }
 }
 
-/**
- * Shows the message of the view model in the [NoticeHost] of the screen. A message for an action that the person can
- * undo has the button "Undo". A message for a failed write has the button "Try again". A new message replaces the one
- * on the screen.
- */
 @Composable
 private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onAction: (Notice) -> Unit, onShown: (Long) -> Unit) {
     val text = notice?.let { noticeText(it.message) }

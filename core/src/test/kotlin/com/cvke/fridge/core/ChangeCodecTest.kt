@@ -1,3 +1,4 @@
+// Check the shared format for saved inventory changes.
 package com.cvke.fridge.core
 
 import kotlinx.serialization.json.JsonArray
@@ -7,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChangeCodecTest {
-    /** A `batchAdded` change. Each argument is JSON text. */
     private fun batchAdded(
         id: String = "\"c-1\"",
         at: String = "1",
@@ -25,10 +25,6 @@ class ChangeCodecTest {
         "\"expiryDate\":$expiryDate,\"expirySource\":$expirySource,\"dateType\":$dateType,\"openedDate\":$openedDate," +
         "\"frozenDate\":$frozenDate,\"thawedDate\":$thawedDate}}}"
 
-    /**
-     * A `batchEdited` change with no key for the date type, the opened date, the frozen date, and the thawed date, as the
-     * apps wrote it before these values.
-     */
     private val oldEdit = "{\"id\":\"c-2\",\"at\":2,\"origin\":\"phone-a\",\"body\":{\"type\":\"batchEdited\"," +
         "\"batchId\":\"b-1\",\"quantity\":500,\"storageAreaId\":\"fridge\",\"dateAdded\":\"2026-11-10\"," +
         "\"expiryDate\":\"2026-11-12\",\"expirySource\":\"printed\"}}"
@@ -82,7 +78,6 @@ class ChangeCodecTest {
         assertEquals(null, batch.openedDate)
         assertEquals(null, batch.frozenDate)
         assertEquals(null, batch.thawedDate)
-        // A change from before the frozen date and the thawed date has the two older keys.
         val older = batchAdded(openedDate = "\"2026-11-11\"").replace(",\"frozenDate\":null,\"thawedDate\":null", "")
         assertEquals(batchAdded(openedDate = "\"2026-11-11\""), ChangeCodec.encode(ChangeCodec.decode(older)))
         assertEquals(batchAdded(), ChangeCodec.encode(ChangeCodec.decode(old)))

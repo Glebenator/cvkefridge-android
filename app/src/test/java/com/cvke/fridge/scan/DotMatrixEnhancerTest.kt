@@ -1,3 +1,4 @@
+// Check the image processing for dot matrix text.
 package com.cvke.fridge.scan
 
 import org.junit.Assert.assertEquals
@@ -11,22 +12,18 @@ class DotMatrixEnhancerTest {
     fun darkDotsBridgeGapsIntoContinuousDarkStrokeWhileBrightGlareIsSuppressed() {
         val width = 120
         val height = 60
-        // Uniform mid-yellow background (luma 160), a horizontal row of discrete dark dots spaced 4px apart,
-        // and a bright vertical specular highlight (luma 245) crossing nearby.
         val luma = FloatArray(width * height) { 160f }
         val strokeY = 30
         for (x in 20..100 step 4) {
             luma[strokeY * width + x] = 20f
             luma[(strokeY + 1) * width + x] = 20f
         }
-        // Bright glare column at x = 62 (between dots).
         for (y in 0 until height) {
             luma[y * width + 62] = 245f
         }
 
         val result = DotMatrixEnhancer.enhanceDownscaled(luma, width, height, EnhancePreset.DOT_MEDIUM)
 
-        // Gap pixel between dots (x=30, dot at 28 and 32) becomes clearly darker than the flat background (~225).
         val bgPixel = grayOf(result.argbPixels[5 * width + 5])
         val gapPixel = grayOf(result.argbPixels[strokeY * width + 30])
         val glarePixel = grayOf(result.argbPixels[10 * width + 62])
@@ -60,7 +57,6 @@ class DotMatrixEnhancerTest {
 
     @Test
     fun aColourPictureGivesItsLuminanceWithAreaAveragingReadOneRowAtATime() {
-        // Four columns: white, black, red, blue. The picture is 8 pixels wide and goes to 4.
         val colours = intArrayOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFFFF0000.toInt(), 0xFF0000FF.toInt())
         var rowsRead = 0
         val (luma, width, height) = checkNotNull(
@@ -84,7 +80,6 @@ class DotMatrixEnhancerTest {
         val height = 80
         val result = checkNotNull(
             DotMatrixEnhancer.enhanceArgb(width, height, EnhancePreset.LOCAL_CONTRAST) { y, row ->
-                // A faint grey stroke one pixel high on a light background.
                 val value = if (y == 40) 150 else 170
                 row.fill((0xFF shl 24) or (value shl 16) or (value shl 8) or value)
             },

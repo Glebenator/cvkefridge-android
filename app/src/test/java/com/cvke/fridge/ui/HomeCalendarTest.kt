@@ -1,3 +1,4 @@
+// Check the dates and selection on the Home calendar.
 package com.cvke.fridge.ui
 
 import com.cvke.fridge.core.CalendarDate
@@ -34,7 +35,6 @@ class HomeCalendarTest {
 
     @Test
     fun monthCellsAlignToLocaleFirstDayOfWeekAndCoverFullWeeks() {
-        // December 2026 starts on a Tuesday (Dec 1) and has 31 days (ends on Thursday).
         val dec2026 = CalendarMonth(2026, 12)
         val today = d("2026-12-10")
 
@@ -58,7 +58,7 @@ class HomeCalendarTest {
 
     @Test
     fun weekCellsReturnSevenDaysContainingAnchor() {
-        val anchor = d("2026-12-10") // Thursday
+        val anchor = d("2026-12-10")
         val monWeek = HomeCalendar.weekCells(anchor, DayOfWeek.MONDAY, anchor, emptyMap())
         assertEquals(7, monWeek.size)
         assertEquals(d("2026-12-07"), monWeek.first().date)

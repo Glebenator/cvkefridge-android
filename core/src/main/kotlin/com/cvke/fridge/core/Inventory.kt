@@ -1,10 +1,6 @@
+// Rebuild products, batches and history from the change log.
 package com.cvke.fridge.core
 
-/**
- * What a use did to a batch.
- *
- * @property key The text of the value in the shared specification.
- */
 enum class Outcome(val key: String) {
     USED("used"),
     THROWN_AWAY("thrownAway");
@@ -14,7 +10,6 @@ enum class Outcome(val key: String) {
     }
 }
 
-/** One use or throw away of a batch. [quantity] is the quantity that was taken. */
 data class HistoryEntry(
     val changeId: String,
     val batchId: String,
@@ -25,11 +20,6 @@ data class HistoryEntry(
     val unit: MeasureUnit?,
 )
 
-/**
- * Why a change cannot apply.
- *
- * @property key The text of the value in the shared specification.
- */
 enum class RejectionReason(val key: String) {
     UNKNOWN_PRODUCT("unknownProduct"),
     UNKNOWN_STORAGE_AREA("unknownStorageArea"),
@@ -47,20 +37,8 @@ enum class RejectionReason(val key: String) {
     }
 }
 
-/** A change that could not apply, and the reason. */
 data class Rejection(val changeId: String, val reason: RejectionReason)
 
-/**
- * The inventory: the result of the replay of a change log.
- *
- * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/Inventory.swift` must give the same results for the same input.
- *
- * @property products The products, sorted by identifier.
- * @property storageAreas The storage areas, sorted by identifier.
- * @property batches All batches, active and ended, sorted by identifier.
- * @property history The uses and throw aways, in the order of the replay.
- * @property rejected The changes that could not apply, in the order of the replay.
- */
 data class Inventory(
     val products: List<Product>,
     val storageAreas: List<StorageArea>,
@@ -69,7 +47,6 @@ data class Inventory(
     val rejected: List<Rejection>,
     val batchIdsInAddOrder: List<String>,
 ) {
-    /** The batches with a quantity above 0. */
     val activeBatches: List<Batch>
         get() = batches.filter { it.isActive }
 
@@ -77,23 +54,13 @@ data class Inventory(
 
     fun batch(id: String): Batch? = batches.getOrNull(batches.binarySearchBy(id) { it.id })
 
-    /**
-     * Finds the good-until date of each batch of this inventory, with the opened days and the days for the freezer of
-     * [foods] (rule 5.2).
-     */
     fun goodUntilDates(foods: FoodTable): GoodUntilDates = GoodUntilDates(foods, products, storageAreas)
 
     companion object {
-        /**
-         * The inventory that results from the changes (rule 7 of `spec/rules.md`). The changes can be in any order
-         * and can contain the same change more than once.
-         */
         fun replay(changes: List<Change>): Inventory {
-            // 1. and 2. Sort by instant and then identifier. For an identifier that is more than once, keep the first.
             val ordered = changes.sortedWith(compareBy(Change::at, Change::id)).distinctBy(Change::id)
             val byId = ordered.associateBy { it.id }
 
-            // 3. Find the undone changes. The undo changes that cannot apply are rejected when they are reached.
             val undone = HashSet<String>()
             val undoRejections = HashMap<String, RejectionReason>()
             for (change in ordered) {
@@ -106,7 +73,6 @@ data class Inventory(
                 }
             }
 
-            // 4. and 5. Apply the changes.
             val state = State()
             for (change in ordered) {
                 if (change.id in undone) continue
@@ -136,7 +102,6 @@ data class Inventory(
 
         private fun isFixed(id: String) = id == StorageArea.fridge.id || id == StorageArea.freezer.id
 
-        /** Applies one change. The result is the reason when the change cannot apply, or null. */
         fun apply(change: Change, undoRejection: RejectionReason?): RejectionReason? {
             when (val body = change.body) {
                 is ChangeBody.ProductSaved -> products[body.product.id] = body.product
@@ -206,10 +171,6 @@ data class Inventory(
             return null
         }
 
-        /**
-         * Why a `batchFrozen` or a `batchThawed` change cannot move [batch] to the storage area, or null: the batch
-         * has ended, or the storage area is not there. The checks are in this order.
-         */
         private fun moveRejection(batch: Batch, storageAreaId: String): RejectionReason? = when {
             batch.quantity == 0L -> RejectionReason.BATCH_ENDED
             storageAreaId !in areas -> RejectionReason.UNKNOWN_STORAGE_AREA

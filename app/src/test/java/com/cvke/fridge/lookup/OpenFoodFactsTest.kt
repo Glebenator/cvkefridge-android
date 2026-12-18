@@ -1,3 +1,4 @@
+// Check requests to Open Food Facts and the handling of its responses.
 package com.cvke.fridge.lookup
 
 import java.io.IOException
@@ -9,16 +10,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The answers of Open Food Facts and the request of the client. The fixtures in `src/test/resources/openfoodfacts`
- * are answers of the API: `nutella.json` and `coca-cola.json` as the server gave them on 12 November 2026, and the
- * others made in the same format.
- */
 class OpenFoodFactsTest {
     private fun fixture(name: String): String =
         checkNotNull(javaClass.getResource("/openfoodfacts/$name")) { "No fixture $name" }.readText()
 
-    /** A transport that records the requests and gives the [answer]. */
     private class FakeTransport(private val answer: () -> HttpResponse) : HttpTransport {
         val requests = mutableListOf<Pair<String, Map<String, String>>>()
 
@@ -55,9 +50,7 @@ class OpenFoodFactsTest {
         fun storageText(text: String, language: String) =
             (OpenFoodFactsJson.decode(text, language) as OpenFoodFactsJson.Decoded.Product).product.storageText
         assertEquals("Bei -18 °C lagern.", storageText(body, "de"))
-        // No French text is in the answer, and the text in the main language is empty.
         assertEquals("Store at -18°C.", storageText(body, "fr"))
-        // A product with no storage text.
         assertEquals(null, storageText(fixture("nutella.json"), "en"))
     }
 
@@ -65,7 +58,6 @@ class OpenFoodFactsTest {
     fun theNameInTheLanguageOfTheDeviceComesFirst() {
         val english = OpenFoodFactsJson.decode(fixture("coca-cola.json"), "en") as OpenFoodFactsJson.Decoded.Product
         assertEquals("Coca-Cola", english.product.name)
-        // No Spanish field is in the answer, so the main name of the product comes first.
         val spanish = OpenFoodFactsJson.decode(fixture("coca-cola.json"), "es") as OpenFoodFactsJson.Decoded.Product
         assertEquals("Coca-Cola Original", spanish.product.name)
     }
@@ -73,7 +65,6 @@ class OpenFoodFactsTest {
     @Test
     fun emptyFieldsAreSkippedAndUnknownFieldsHaveNoEffect() {
         val messy = OpenFoodFactsJson.decode(fixture("messy.json"), "de") as OpenFoodFactsJson.Decoded.Product
-        // product_name is empty, so the English name is next. The decoder trims only the ends.
         assertEquals("GREEK  STYLE\tYOGURT", messy.product.name)
         assertEquals("6 x 150 g", messy.product.quantity)
         assertEquals(",  BIO&amp;GUT  , Hofmolkerei", messy.product.brands)
@@ -84,7 +75,6 @@ class OpenFoodFactsTest {
         assertEquals(LookupResult.NotFound, lookUp(FakeTransport { HttpResponse(404, fixture("not-found.json")) }))
         assertEquals(LookupResult.NotFound, lookUp(FakeTransport { HttpResponse(200, fixture("invalid-code.json")) }))
         assertEquals(LookupResult.NotFound, lookUp(FakeTransport { HttpResponse(200, fixture("no-name.json")) }))
-        // A 404 with a page that is not JSON is also "not found".
         assertEquals(LookupResult.NotFound, lookUp(FakeTransport { HttpResponse(404, "<html>Not found</html>") }))
     }
 

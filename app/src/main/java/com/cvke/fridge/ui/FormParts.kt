@@ -1,3 +1,4 @@
+// Provide shared form fields, date controls and save actions.
 package com.cvke.fridge.ui
 
 import androidx.annotation.DrawableRes
@@ -107,11 +108,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
 
-/**
- * A screen above the tabs: a top app bar with the [title] and a button that goes back, the [content], and the
- * snackbar at the bottom edge. The screen stays above the keyboard. A form has a close button ([close]), and its
- * buttons are in the [bottomBar]. A screen that puts the [snackbar] in a different place gives null.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubScreen(
@@ -148,7 +144,6 @@ fun SubScreen(
     )
 }
 
-/** The fields of a form, in a column that scrolls. The lines stay short on a wide screen. */
 @Composable
 fun FormColumn(padding: PaddingValues, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -160,7 +155,6 @@ fun FormColumn(padding: PaddingValues, modifier: Modifier = Modifier, content: @
     }
 }
 
-/** The bar with the buttons of a form, at the bottom edge. The buttons go to a second line when the bar is narrow. */
 @Composable
 fun FormButtons(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -173,7 +167,6 @@ fun FormButtons(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
     }
 }
 
-/** The loading line or the failed load, in the place of the content of a screen above the tabs. */
 @Composable
 fun NotReady(state: FridgeUiState, onTryAgain: () -> Unit, padding: PaddingValues) {
     Box(Modifier.padding(padding).fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
@@ -204,7 +197,6 @@ internal fun NoteField(
     )
 }
 
-/** Apply the date accepted in the scanner to its form before consuming the result. */
 @Composable
 internal fun ScannedDateEffect(viewModel: FridgeViewModel, token: String, onDate: (ScannedDate) -> Unit) {
     val dates by viewModel.scannedDates.collectAsStateWithLifecycle()
@@ -324,7 +316,6 @@ internal fun <T> SegmentedChoices(
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                // Keep all buttons the same height when a label wraps at large font sizes.
                 modifier = Modifier.fillMaxHeight().testTag(optionTag(option)),
                 label = { Text(optionLabel(option), textAlign = TextAlign.Center) },
             )
@@ -332,7 +323,6 @@ internal fun <T> SegmentedChoices(
     }
 }
 
-/** A field that shows a value and opens a dialog when the person selects it. It has the look of the text fields. */
 @Composable
 fun PickerField(
     label: String,
@@ -345,7 +335,6 @@ fun PickerField(
 ) {
     val source = remember { MutableInteractionSource() }
     val click by rememberUpdatedState(onClick)
-    // A text field that is read-only gives its taps to the interaction source.
     LaunchedEffect(source) { source.interactions.collect { if (it is PressInteraction.Release) click() } }
     OutlinedTextField(
         value = value,
@@ -368,7 +357,6 @@ fun PickerField(
     )
 }
 
-/** The quantity field: a number with the decimal keyboard. The [unit] shows after the number when the field has one. */
 @Composable
 fun QuantityField(
     value: String,
@@ -390,24 +378,6 @@ fun QuantityField(
     )
 }
 
-/**
- * The expiry date of a form. The field shows the date and says if it is an estimated date. A tap opens the date
- * picker for the printed date. "Scan date" opens the date scanner, which reads the printed date with the camera. The
- * other buttons below select no expiry date, or the estimated date again. Such a button is there only when it changes
- * the date.
- *
- * A printed date has the date type below it: what the package says about the date (ADR 0014 in the cvkefridge
- * repository). It is "Use by", "Best before", or "Not known", and it starts as "Not known". An estimated date and a
- * chosen date have no date type, so the control is not there for them.
- *
- * @param expiry The expiry date that the form saves now.
- * @param dateType The date type of the form. It shows for a printed date only.
- * @param onDateTypeChange The person selected a date type.
- * @param suggested The estimated date, or null when there is no estimate.
- * @param estimateHint Where the estimate comes from, or null.
- * @param printedNote The text below a printed date in the place of the usual text, for example that the date came from
- *   the barcode, or null.
- */
 @Composable
 fun ExpiryField(
     input: ExpiryInput,
@@ -476,7 +446,6 @@ fun ExpiryField(
         if (expiry?.source == ExpirySource.PRINTED) {
             val options = listOf(DateType.USE_BY, DateType.BEST_BEFORE, null)
             Column(Modifier.padding(top = 4.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Screen readers hear the label, and then each button as one of three choices.
                 Text(
                     stringResource(R.string.date_type_label),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -495,16 +464,6 @@ fun ExpiryField(
     }
 }
 
-/**
- * The opened date of a batch in the edit form (ADR 0013 in the cvkefridge repository). The field shows the date, or
- * "Not opened". A tap opens the date picker, which does not go past today. "Not opened" below the field removes the
- * date. The text below the field says where the estimate after opening comes from, or that the app has none.
- *
- * @param openedDate The opened date of the form, or null.
- * @param estimateHint Where the estimate after opening comes from, or null when the table of foods has no opened days
- *   for the food in the storage area of the form.
- * @param today The last date that the person can select.
- */
 @Composable
 fun OpenedDateField(
     openedDate: CalendarDate?,
@@ -550,13 +509,6 @@ internal fun rememberDatePick(
     return { open = true }
 }
 
-/**
- * The Material date picker in a dialog. The person can select a day in the calendar, or type the date. On a screen
- * that is not high, for example a phone on its side, the dialog starts with the text field.
- *
- * @param initial The date that is selected at the start, or null for none. The dialog never selects today by itself.
- * @param latest The last date that the person can select, or null for no limit.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateDialog(initial: CalendarDate?, onConfirm: (CalendarDate) -> Unit, onDismiss: () -> Unit, latest: CalendarDate? = null) {
@@ -586,16 +538,13 @@ fun DateDialog(initial: CalendarDate?, onConfirm: (CalendarDate) -> Unit, onDism
     }
 }
 
-/** The instant of the start of the date in UTC. The Material date picker uses this value for a date. */
 private fun utcMillis(date: CalendarDate): Long = date.toLocalDate().toEpochDay() * 86_400_000L
 
 private val dateFormatters = ConcurrentHashMap<Pair<Locale, FormatStyle>, DateTimeFormatter>()
 
-/** A date in the medium format of the locale, for example "18 Nov 2026". */
 @Composable
 fun dateText(date: CalendarDate): String = dateText(date.toLocalDate())
 
-/** A date in the full format of the locale, with the day of the week. */
 @Composable
 fun longDateText(date: CalendarDate): String = dateText(date.toLocalDate(), FormatStyle.FULL)
 
@@ -612,7 +561,6 @@ internal fun dateText(date: LocalDate, style: FormatStyle = FormatStyle.MEDIUM):
     }
 }
 
-/** Where the estimate comes from, or null when the food has no estimate for the storage kind. */
 @Composable
 fun estimateHint(food: Food?, kind: StorageKind?, opened: Boolean = false): String? {
     if (food == null || kind == null) return null
@@ -622,7 +570,6 @@ fun estimateHint(food: Food?, kind: StorageKind?, opened: Boolean = false): Stri
     return pluralStringResource(label, days, name, stringResource(kind.label()), days)
 }
 
-/** A write of a form failed: what failed and what to do, above the buttons. Screen readers hear it when it comes. */
 @Composable
 fun SaveFailedNote(reason: RejectionReason?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme

@@ -1,3 +1,4 @@
+// Check image sharpness and the position of the scan area.
 package com.cvke.fridge.scan
 
 import java.nio.ByteBuffer
@@ -5,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The place of the scan window in the pictures of the camera, and the sharpness of a part of a picture. */
 class ScanGeometryTest {
     private fun assertRect(expected: NormalizedRect, actual: NormalizedRect) {
         assertEquals(expected.left, actual.left, 0.002f)
@@ -22,7 +22,6 @@ class ScanGeometryTest {
 
     @Test
     fun aViewfinderThatCutsTheEdgesOfThePictureMovesTheWindowInTheFullPicture() {
-        // A 1000 x 1000 view shows the middle of a 1000 x 2000 picture (fill centre): the top and bottom quarters are cut.
         val spec = ScanWindowSpec(1000f, 1000f, left = 100f, top = 400f, right = 900f, bottom = 600f)
         assertRect(NormalizedRect(0.1f, 0.45f, 0.9f, 0.55f), ScanGeometry.windowInImage(spec, 1000, 2000))
     }
@@ -39,7 +38,6 @@ class ScanGeometryTest {
             assertTrue("$rotation: $pixels is in the crop", pixels.top >= crop.top && pixels.bottom <= crop.bottom)
             val upright = ScanGeometry.bufferToUpright(pixels, bufferWidth, bufferHeight, rotation)
             val visible = ScanGeometry.bufferToUpright(crop, bufferWidth, bufferHeight, rotation)
-            // The region in fractions of the visible crop, from the fractions of the full upright buffer.
             val inCrop = NormalizedRect(
                 (upright.left - visible.left) / visible.width,
                 (upright.top - visible.top) / visible.height,
@@ -52,7 +50,6 @@ class ScanGeometryTest {
 
     @Test
     fun aTurnOfNinetyDegreesPutsTheTopOfTheUprightPictureAtTheLeftOfTheBuffer() {
-        // The upright top strip of a buffer of 400 x 300 turned 90 degrees is the left column strip of the buffer.
         val pixels = ScanGeometry.cropToBuffer(NormalizedRect(0f, 0f, 1f, 0.25f), PixelRect(0, 0, 400, 300), 90)
         assertEquals(PixelRect(0, 0, 100, 300), pixels)
         val turned = ScanGeometry.cropToBuffer(NormalizedRect(0f, 0f, 1f, 0.25f), PixelRect(0, 0, 400, 300), 270)

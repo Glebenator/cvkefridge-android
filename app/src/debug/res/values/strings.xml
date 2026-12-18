@@ -1,9 +1,7 @@
+<!-- Provide the text for debug controls. -->
 <resources>
-    <!-- The debug build has its own name, so that you can find it next to the Play build. -->
     <string name="app_name">CVKE Fridge Debug</string>
-    <!-- The button on the settings screen that shows the reminder of today now. -->
     <string name="debug_send_test_reminder" translatable="false">Send a test reminder</string>
-    <!-- Date scanner debug inspector (debug builds only). -->
     <string name="debug_ocr_off" translatable="false">Debug</string>
     <string name="debug_ocr_on" translatable="false">Debug ●</string>
     <string name="debug_ocr_toggle_description" translatable="false">Toggle OCR debug overlay</string>

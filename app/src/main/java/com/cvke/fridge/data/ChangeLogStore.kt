@@ -1,3 +1,4 @@
+// Read and save the change log in private app storage.
 package com.cvke.fridge.data
 
 import android.util.AtomicFile
@@ -21,11 +22,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** A failure to read the phone log needs a different recovery action from a bad backup file. */
 internal class UnreadableChangeLog : IOException()
 internal class InventoryChanged : IOException()
 
-/** Each write replaces the log atomically, with one JSON change per line. */
 class ChangeLogStore(
     file: File,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -43,14 +42,12 @@ class ChangeLogStore(
         }
     }
 
-    /** Take the log lock before the photo lock. The review keeps only the digest of the phone log. */
     internal suspend fun <T> withSnapshot(operation: suspend (List<Change>, String) -> T): T = locked {
         val digest = MessageDigest.getInstance("SHA-256")
         val changes = readLines(digest)
         operation(changes, digest.digest().toHexString())
     }
 
-    /** Confirm the exact bytes under the lock, without decoding a second copy of a long log. */
     internal suspend fun withUnchangedLog(expected: String, install: suspend () -> Unit) = locked {
         val digest = MessageDigest.getInstance("SHA-256")
         readFile { input ->
@@ -62,7 +59,6 @@ class ChangeLogStore(
             }
         }
         if (digest.digest().toHexString() != expected) {
-            // An unreadable phone log must block further attempts until a read succeeds.
             readLines()
             throw InventoryChanged()
         }

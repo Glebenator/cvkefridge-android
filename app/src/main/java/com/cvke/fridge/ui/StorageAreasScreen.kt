@@ -1,3 +1,4 @@
+// List and manage storage areas.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.clickable
@@ -42,14 +43,6 @@ import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.NameError
 import com.cvke.fridge.inventory.StorageAreaForm
 
-/**
- * The storage areas: Fridge and Freezer, which are fixed, and the storage areas that the person created. Each one
- * shows its storage kind and its number of foods. The person can create a storage area, and edit or delete one that
- * is not fixed.
- *
- * The core does not delete a storage area with an active batch in it. The screen then says how many foods are there
- * and what to do. The person can undo a delete from the snackbar.
- */
 @Composable
 fun StorageAreasScreen(
     viewModel: FridgeViewModel,
@@ -58,9 +51,7 @@ fun StorageAreasScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val ready = state as? FridgeUiState.Ready
-    // The form of the dialog, or null when no dialog is open.
     var form by rememberSaveable(stateSaver = jsonSaver<StorageAreaForm?>()) { mutableStateOf(null) }
-    // The storage area that the person cannot delete now, because it has food.
     var inUseId by rememberSaveable { mutableStateOf<String?>(null) }
 
     SubScreen(stringResource(R.string.storage_areas), onBack, snackbar, "storage_areas_screen") { padding ->
@@ -69,7 +60,6 @@ fun StorageAreasScreen(
             return@SubScreen
         }
         val areas = ready.inventory.storageAreas.associateBy { it.id }
-        // The order and the numbers of foods are those of the tabs of My Fridge.
         val rows = ready.content.areas.mapNotNull { summary -> areas[summary.id]?.let { it to summary.foodCount } }
 
         form?.let { open ->
@@ -102,7 +92,6 @@ fun StorageAreasScreen(
                     foodCount = count,
                     onEdit = { form = StorageAreaForm.of(area) },
                     onDelete = {
-                        // The core rejects this delete. The screen says why before the person tries.
                         if (count > 0) inUseId = area.id else viewModel.perform(InventoryAction.DeleteStorageArea(area.id))
                     },
                 )
@@ -126,10 +115,6 @@ fun StorageAreasScreen(
     }
 }
 
-/**
- * One storage area: its name, its storage kind, and its number of foods. A fixed storage area says so and has no
- * actions. The others open the edit dialog with a tap, and their menu has "Edit" and "Delete".
- */
 @Composable
 private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
     val separator = stringResource(R.string.meta_separator)
@@ -139,7 +124,6 @@ private fun AreaCard(area: StorageArea, foodCount: Int, onEdit: () -> Unit, onDe
         if (area.fixed) stringResource(R.string.storage_area_fixed) else null,
     ).joinToString(" $separator ")
     SurfaceCard(modifier.fillMaxWidth()) {
-        // The list item is one item for screen readers. The tap and the tag of the card are on it.
         ListItem(
             modifier = (if (area.fixed) Modifier else Modifier.clickable(onClick = onEdit)).testTag("area_card_${area.id}"),
             leadingContent = {
@@ -164,10 +148,6 @@ private fun AreaMenu(area: StorageArea, onEdit: () -> Unit, onDelete: () -> Unit
     }
 }
 
-/**
- * The dialog that creates or edits a storage area: its name and its storage kind. The storage kind gives the expiry
- * estimate of the food in it. A write that fails leaves the dialog open, with a message.
- */
 @Composable
 private fun StorageAreaDialog(
     form: StorageAreaForm,

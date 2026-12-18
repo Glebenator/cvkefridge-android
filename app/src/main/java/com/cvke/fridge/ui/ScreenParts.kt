@@ -1,3 +1,4 @@
+// Provide shared screen layouts, menus and status messages.
 package com.cvke.fridge.ui
 
 import android.content.Context
@@ -71,9 +72,6 @@ import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.Size
 import com.cvke.fridge.ui.theme.SliceComposition
 
-// FridgeFriend has no parts for these two cases. It shows its own sample as real food, and it hides a failed load.
-
-/** Says that the food on the screen is the sample of the debug build. */
 @Composable
 fun SampleNote(modifier: Modifier = Modifier) {
     Text(
@@ -88,10 +86,6 @@ fun SampleNote(modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * An empty state: the slice of the house brand above the [title]. It is for a screen or a group with no food, not
- * for a search or a filter with no result. The [action] is below the title.
- */
 @Composable
 fun EmptyState(title: String, tag: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
     Column(
@@ -105,7 +99,6 @@ fun EmptyState(title: String, tag: String, modifier: Modifier = Modifier, action
     }
 }
 
-/** The buttons of an empty state that open the scanner and the form that adds food by hand. */
 @Composable
 fun AddFoodButtons(onScan: () -> Unit, onAddByHand: () -> Unit, modifier: Modifier = Modifier) {
     FlowRow(
@@ -122,7 +115,6 @@ fun AddFoodButtons(onScan: () -> Unit, onAddByHand: () -> Unit, modifier: Modifi
     }
 }
 
-/** The change log could not be read: what failed, why, and the action, in the place of the content. */
 @Composable
 fun LoadFailed(onTryAgain: () -> Unit, modifier: Modifier = Modifier) {
     Column(
@@ -269,10 +261,6 @@ internal fun SurfaceCard(
     )
 }
 
-/**
- * One line in the place of the list: the list loads, or no food is there for the filters and the search text. The
- * [action] is below the line. Screen readers hear the line when it comes.
- */
 @Composable
 internal fun ListMessage(text: String, tag: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {

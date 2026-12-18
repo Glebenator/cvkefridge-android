@@ -1,3 +1,4 @@
+// Prepare example stock and history for debug builds.
 package com.cvke.fridge
 
 import com.cvke.fridge.core.Batch
@@ -15,29 +16,9 @@ import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.ui.FridgeViewModel
 
-/**
- * The sample of the debug build: a change log with food in each freshness, and a history of food that was used and
- * thrown away in the last five weeks, for work on the screens. It is not in the release build. Each date is a number
- * of days from today, so the days left and the days of the history come from the same calculation as for real food.
- * The changes have the origin [FridgeViewModel.SAMPLE_ORIGIN], and the screens then show that the food is a sample.
- *
- * Some products have a food of the table of foods, one batch has a use-by date, and one batch is opened. The device
- * tests of opened food, of the date type, and of the later-date offer use them (ADR 0013 and ADR 0014 in the cvkefridge
- * repository): the chicken is a strict food, the yoghurt and the cheddar are check foods, and the orange juice and the
- * cheddar have opened days for the fridge.
- */
 object SampleInventory {
     private const val PANTRY = "sample-pantry"
 
-    /**
-     * One batch of the sample.
-     *
-     * @property quantity In thousandths.
-     * @property added The date added, in days before today.
-     * @property expires The expiry date in days from today, or null for no expiry date.
-     * @property dateType The date type of a printed date, or null when it is not known.
-     * @property opened The opened date, in days before today, or null for a batch that is not opened.
-     */
     private class Entry(
         val product: String,
         val quantity: Long,
@@ -72,7 +53,6 @@ object SampleInventory {
         Product("sample-peas", "Garden peas", Category.PRODUCE, MeasureUnit.KG, null, null),
         Product("sample-ketchup", "Tomato ketchup", Category.CONDIMENT, MeasureUnit.BOTTLE, null, null),
         Product("sample-rice", "Basmati rice", Category.GRAINS, MeasureUnit.PACK, null, null),
-        // Food that the person had before and has none of now. It is only in the history.
         Product("sample-strawberries", "Strawberries", Category.PRODUCE, MeasureUnit.G, null, "fk-481"),
         Product("sample-bananas", "Bananas", Category.PRODUCE, MeasureUnit.PCS, null, "fk-251"),
         Product("sample-salmon", "Salmon fillet", Category.MEAT, MeasureUnit.G, null, null),
@@ -87,7 +67,6 @@ object SampleInventory {
         Entry("sample-milk", 2_000, StorageArea.fridge.id, added = 1, expires = 8),
         Entry("sample-yoghurt", 4_000, StorageArea.fridge.id, added = 5, expires = 2),
         Entry("sample-lasagne", 2_000, StorageArea.fridge.id, added = 1, expires = 3, source = ExpirySource.ESTIMATED),
-        // The opened days of orange juice in the fridge are 7, so this bottle is good until 3 days from today.
         Entry("sample-juice", 1_000, StorageArea.fridge.id, added = 5, expires = 5, opened = 4),
         Entry("sample-eggs", 10_000, StorageArea.fridge.id, added = 7, expires = 14),
         Entry("sample-cheddar", 350_000, StorageArea.fridge.id, added = 10, expires = 40),
@@ -97,14 +76,12 @@ object SampleInventory {
         Entry("sample-rice", 2_000, PANTRY, added = 30, expires = null),
     )
 
-    /** A use or a throw away of a batch of the sample. [quantity] is in thousandths, [daysAgo] in days before today. */
     private class Take(val outcome: Outcome, val quantity: Long, val daysAgo: Int)
 
     private fun used(quantity: Long, daysAgo: Int) = Take(Outcome.USED, quantity, daysAgo)
 
     private fun thrownAway(quantity: Long, daysAgo: Int) = Take(Outcome.THROWN_AWAY, quantity, daysAgo)
 
-    /** A batch of the sample that ended, or partly ended, before today, with its uses and throw aways. */
     private class Past(val entry: Entry, val takes: List<Take>)
 
     private val past = listOf(
@@ -127,7 +104,6 @@ object SampleInventory {
         Past(Entry("sample-juice", 1_000, StorageArea.fridge.id, added = 9, expires = 3), listOf(used(1_000, 0))),
     )
 
-    /** The change log of the sample for the date [today]. */
     fun changes(today: CalendarDate): List<Change> {
         fun date(days: Int) = checkNotNull(today.plusDays(days)) { "The sample date is out of range" }
         val bodies = buildList {
@@ -135,7 +111,6 @@ object SampleInventory {
             products.forEach { add(ChangeBody.ProductSaved(it)) }
             entries.forEachIndexed { index, entry -> add(ChangeBody.BatchAdded(entry.batch("sample-batch-${index + 1}", ::date))) }
             past.forEachIndexed { index, batch -> add(ChangeBody.BatchAdded(batch.entry.batch("sample-past-${index + 1}", ::date))) }
-            // The uses and throw aways in the order of their dates, as a person makes them.
             past.withIndex()
                 .flatMap { (index, batch) -> batch.takes.map { "sample-past-${index + 1}" to it } }
                 .sortedByDescending { it.second.daysAgo }

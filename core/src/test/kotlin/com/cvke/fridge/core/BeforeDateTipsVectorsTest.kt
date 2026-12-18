@@ -1,3 +1,4 @@
+// Check advice before a date against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.batch
@@ -26,7 +27,6 @@ class BeforeDateTipsVectorsTest {
 
     @Test
     fun theTipsWithTheTablesOfTheVectorFile() {
-        // The vector file has its own table of foods, in the format of foods.json, and its own table of tips.
         val text = SpecFiles.text("vectors/$file")
         val foods = FoodTable.decode(text)
         val table = BeforeDateTips.decode(Json.parseToJsonElement(text).jsonObject.getValue("table").toString())

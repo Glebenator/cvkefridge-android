@@ -1,3 +1,4 @@
+// Set the repositories and include the app and core modules.
 pluginManagement {
     repositories {
         google {

@@ -1,3 +1,4 @@
+// Check how opening a batch changes its dates and stock details.
 package com.cvke.fridge
 
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,16 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * Opened food, the date type, the later-date offer, and the before-date tips (ADR 0013, ADR 0014, and ADR 0015 in the
- * cvkefridge repository), with the real change log on the device, the real table of foods, and the real table of the
- * tips. Each test does what a person does, and then reads the screen and the replay of the change log.
- *
- * In the sample, the cheddar (batch 9) and the yoghurt (batch 5) are check foods, the chicken (batch 1) is a strict
- * food, one batch of the milk (batch 3) has a use-by date, and the orange juice (batch 7) is opened.
- */
 class OpenedFoodDeviceTest : DeviceTest() {
-    /** Opens the screen of a food from My Fridge. The search brings its card to the top of the list. */
     private fun openFood(key: String, search: String) {
         rule.onNodeWithTag("tab_my_fridge").performClick()
         rule.onNodeWithTag("search_field").performTextInput(search)
@@ -48,7 +40,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(hasTestTag("food_screen"))
     }
 
-    /** Scrolls the screen of the food to a node. The list makes a node only when it is near the screen. */
     private fun showOnFood(matcher: SemanticsMatcher) {
         rule.onNodeWithTag("food_list").performScrollToNode(matcher)
     }
@@ -64,8 +55,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         showOnFood(hasTestTag("batch_open_sample-batch-9"))
         rule.onNode(inBatch("sample-batch-9", "Expires in 40d")).assertIsDisplayed()
 
-        // One tap records the opened date. Hard cheese keeps 3 weeks in the fridge after that, which is before the
-        // printed date, so the date moves. The screen says that it is an estimate, and keeps the printed date.
         rule.onNodeWithTag("batch_open_sample-batch-9").performClick()
         waitFor(hasText("Cheddar recorded as opened"))
         waitFor(inBatch("sample-batch-9", "Expires in 21d, estimated after opening"))
@@ -74,7 +63,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onNode(inBatch("sample-batch-9", "Opened ")).assertIsDisplayed()
         rule.onAllNodesWithTag("batch_open_sample-batch-9").assertCountEquals(0)
         assertEquals(today(), batch("sample-batch-9").openedDate)
-        // The change has no effect on the printed date.
         assertEquals(ExpiryDate(checkNotNull(today().plusDays(40)), ExpirySource.PRINTED), batch("sample-batch-9").expiry)
 
         rule.onNodeWithText("Undo").performClick()
@@ -92,7 +80,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("food_used").performClick()
         waitFor(hasTestTag("take_dialog"))
 
-        // The dialog starts with all of the batch. Then no part stays, and there is nothing to open.
         rule.onAllNodesWithTag("take_open_rest").assertCountEquals(0)
         rule.onNodeWithTag("field_quantity").performTextReplacement("100")
         waitFor(hasTestTag("take_open_rest"))
@@ -103,7 +90,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(inBatch("sample-batch-9", "estimated after opening"))
         assertEquals(250_000L to today(), batch("sample-batch-9").let { it.quantity to it.openedDate })
 
-        // "Undo" brings back the quantity and removes the opened date.
         rule.onNodeWithText("Undo").performClick()
         waitFor(inBatch("sample-batch-9", "Expires in 40d"))
         assertEquals(350_000L to null, batch("sample-batch-9").let { it.quantity to it.openedDate })
@@ -118,7 +104,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
 
         rule.onNodeWithTag("later_expiry_1").performClick()
         waitFor(inBatch("sample-batch-5", "Your date:"))
-        // The new date is not from the package, and the screen does not say so. A chosen date has no date type.
         rule.onNode(inBatch("sample-batch-5", "Your date:")).assertIsDisplayed()
         assertEquals(ExpiryDate(checkNotNull(today().plusDays(3)), ExpirySource.CHOSEN), batch("sample-batch-5").expiry)
 
@@ -131,7 +116,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
     fun aStrictFoodAndAUseByDateHaveNoStillGoodAndTheScreenSaysWhy() {
         start(SampleInventory.changes(today()))
 
-        // Chicken is a strict food. Its batch is expired: the line has "Thrown away", which opens the dialog.
         openFood("sample-chicken/fridge", "chick")
         showOnFood(hasTestTag("no_later_date_sample-batch-1"))
         rule.onNode(inBatch("sample-batch-1", "No later date for this kind of food.")).assertIsDisplayed()
@@ -145,8 +129,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("back").performClick()
         waitFor(hasTestTag("my_fridge_screen"))
 
-        // The oldest batch of the milk expires tomorrow, and its printed date is a use-by date. It is not expired, so
-        // the line has no "Thrown away".
         rule.onNodeWithTag("search_clear").performClick()
         openFood("sample-milk/fridge", "milk")
         showOnFood(hasTestTag("no_later_date_sample-batch-3"))
@@ -161,7 +143,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
     fun theEditFormSavesTheDateTypeAndRemovesTheOpenedDate() {
         start(SampleInventory.changes(today()))
 
-        // The yoghurt has a printed date with no date type. The person says that the package says "Best before".
         openFood("sample-yoghurt/fridge", "yog")
         showOnFood(hasTestTag("batch_menu_sample-batch-5"))
         rule.onNodeWithTag("batch_menu_sample-batch-5").performClick()
@@ -176,8 +157,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("back").performClick()
         waitFor(hasTestTag("my_fridge_screen"))
 
-        // The orange juice is opened, and its date comes from the opened date. It has no "Still good?" for that date.
-        // "Not opened" in the edit form removes the opened date, and the printed date is the date again.
         rule.onNodeWithTag("search_clear").performClick()
         openFood("sample-juice/fridge", "juice")
         showOnFood(hasTestTag("batch_menu_sample-batch-7"))
@@ -201,8 +180,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         fun added(id: String, product: String, expires: Int) = ChangeBody.BatchAdded(
             Batch(id, product, 500_000, "fridge", checkNotNull(today().plusDays(-2)), ExpiryDate(checkNotNull(today().plusDays(expires)), ExpirySource.ESTIMATED)),
         )
-        // The two foods are raw chicken of the table of foods. One has only an expired batch. The other has an expired
-        // batch and two expiring batches, which give the same tips.
         start(
             listOf(
                 ChangeBody.ProductSaved(Product("test-breast", "Chicken breast", Category.MEAT, MeasureUnit.G, null, "fk-117")),
@@ -217,7 +194,6 @@ class OpenedFoodDeviceTest : DeviceTest() {
         openFood("test-thighs/fridge", "thighs")
         showOnFood(hasTestTag("before_date_tips"))
         rule.onNodeWithText("Before the date").assertIsDisplayed()
-        // Each tip is on the screen one time, with the words of the table and the name of its source.
         showOnFood(hasTestTag("before_date_tip_freeze-by-the-date"))
         rule.onAllNodesWithTag("before_date_tip_freeze-by-the-date").assertCountEquals(1)
         rule.onNodeWithTag("before_date_tip_freeze-by-the-date")
@@ -227,17 +203,14 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onAllNodesWithTag("before_date_tip_cook-by-the-date").assertCountEquals(1)
         rule.onNodeWithTag("before_date_tip_cook-by-the-date")
             .assertTextContains("Source: GOV.UK: Understanding food labelling, Best before and use-by dates")
-        // The statement that the licence of the sources asks for.
         showOnFood(hasTestTag("before_date_tips_attribution"))
         rule.onNodeWithTag("before_date_tips_attribution")
             .assertTextContains("Contains public sector information licensed under the Open Government Licence v3.0.")
         rule.onNodeWithTag("back").performClick()
         waitFor(hasTestTag("my_fridge_screen"))
 
-        // The food with only an expired batch has no tip. It has the reason for no later date.
         rule.onNodeWithTag("search_clear").performClick()
         openFood("test-breast/fridge", "breast")
-        // The card of the tips is between "Add a batch" and the storage tips.
         showOnFood(hasTestTag("add_batch"))
         showOnFood(hasTestTag("storage_advice"))
         rule.onAllNodesWithTag("before_date_tips").assertCountEquals(0)

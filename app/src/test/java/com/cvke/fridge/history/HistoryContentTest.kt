@@ -1,3 +1,4 @@
+// Check history entries and totals for a given date.
 package com.cvke.fridge.history
 
 import com.cvke.fridge.core.Batch
@@ -14,7 +15,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The list and the summary of the history for a given change log and date. */
 class HistoryContentTest {
     private val today = date("2026-11-12")
 
@@ -30,7 +30,6 @@ class HistoryContentTest {
 
     private fun thrown(batch: String, quantity: Long, on: String) = ChangeBody.BatchThrownAway(batch, quantity, date(on))
 
-    /** The replay of the bodies, with the changes `c0`, `c1`, and so on, in this order. */
     private fun inventory(vararg bodies: ChangeBody): Inventory = Inventory.replay(changes(bodies))
 
     private fun changes(bodies: Array<out ChangeBody>) =
@@ -45,13 +44,13 @@ class HistoryContentTest {
         batch("s1", "spinach", 200_000),
         batch("s2", "spinach", 200_000),
         batch("p1", "soup", 3_000),
-        used("m1", 500, "2026-10-20"), // c8
-        thrown("s1", 200_000, "2026-10-31"), // c9
-        used("m1", 1_500, "2026-11-11"), // c10
-        thrown("m2", 250, "2026-11-12"), // c11
-        used("m2", 750, "2026-11-12"), // c12
-        thrown("s2", 50_000, "2026-11-12"), // c13
-        thrown("p1", 1_000, "2026-11-03"), // c14
+        used("m1", 500, "2026-10-20"),
+        thrown("s1", 200_000, "2026-10-31"),
+        used("m1", 1_500, "2026-11-11"),
+        thrown("m2", 250, "2026-11-12"),
+        used("m2", 750, "2026-11-12"),
+        thrown("s2", 50_000, "2026-11-12"),
+        thrown("p1", 1_000, "2026-11-03"),
     )
 
     private val content = HistoryContent.of(inventory(*log), today)
@@ -70,7 +69,6 @@ class HistoryContentTest {
 
     @Test
     fun theEntriesAreNewestFirstWithTheirProducts() {
-        // The later date first. On one date, the later change first.
         assertEquals(listOf("c13", "c12", "c11", "c10", "c14", "c9", "c8"), content.lines.map { it.changeId })
         val first = content.lines.first()
         assertEquals(
@@ -99,7 +97,6 @@ class HistoryContentTest {
         )
         val days = rows.filterIsInstance<HistoryItem.Day>().map { it.name }
         assertEquals(listOf(DayName.TODAY, DayName.YESTERDAY, DayName.DATE, DayName.DATE, DayName.DATE), days)
-        // The entries know their day, for screen readers.
         assertEquals(DayName.YESTERDAY, rows.filterIsInstance<HistoryItem.Entry>().single { it.line.changeId == "c10" }.day)
     }
 
@@ -129,7 +126,6 @@ class HistoryContentTest {
         assertFalse(HistoryPeriod.THIS_MONTH.contains(date("2025-11-12"), today))
         assertTrue(HistoryPeriod.LAST_MONTH.contains(date("2026-10-01"), today))
         assertFalse(HistoryPeriod.LAST_MONTH.contains(date("2026-09-30"), today))
-        // In January, the last month is December of the year before.
         val january = date("2027-01-05")
         assertTrue(HistoryPeriod.LAST_MONTH.contains(date("2026-12-31"), january))
         assertFalse(HistoryPeriod.LAST_MONTH.contains(date("2027-12-31"), january))
@@ -139,9 +135,7 @@ class HistoryContentTest {
     @Test
     fun theSummaryCountsBatchesAndAddsQuantitiesForEachUnit() {
         val month = content.summary(HistoryPeriod.THIS_MONTH)
-        // Milk m1 was used and m2 was partly used: two batches. M2 was also partly thrown away, so it counts there too.
         assertEquals(OutcomeTotal(2, listOf(QuantityTotal(MeasureUnit.L, 2_250))), month.used)
-        // The litres, the grams, and the soup with no unit are three sums. The sum with no unit is last.
         assertEquals(
             OutcomeTotal(
                 3,
@@ -161,7 +155,6 @@ class HistoryContentTest {
 
     @Test
     fun theProductsThrownAwayMostOftenComeFirst() {
-        // Spinach has two batches thrown away. Soup and milk have one each: milk was thrown away last.
         assertEquals(
             listOf(
                 ThrownAwayProduct("spinach", "Spinach", Category.PRODUCE, 2),
@@ -170,10 +163,8 @@ class HistoryContentTest {
             ),
             content.summary(HistoryPeriod.ALL).mostThrownAway,
         )
-        // In the last month, only the first batch of spinach was thrown away.
         assertEquals(listOf("spinach"), content.summary(HistoryPeriod.LAST_MONTH).mostThrownAway.map { it.productId })
 
-        // Two thrown-away entries of one batch count as one batch. With the same number and date, the name decides.
         val lines = HistoryContent.lines(
             inventory(
                 product("b", "banana", MeasureUnit.PCS),
@@ -204,7 +195,6 @@ class HistoryContentTest {
             assertEquals(OutcomeTotal(0, emptyList()), summary.used)
             assertEquals(emptyList<ThrownAwayProduct>(), summary.mostThrownAway)
         }
-        // A period with no entry is empty also when the history has entries.
         assertTrue(HistoryContent.summary(content.lines, HistoryPeriod.THIS_MONTH, date("2027-03-01")).isEmpty)
     }
 }

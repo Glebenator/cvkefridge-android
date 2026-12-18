@@ -1,3 +1,4 @@
+// Keep a stable local identifier for changes made on this phone.
 package com.cvke.fridge.data
 
 import android.util.AtomicFile
@@ -12,20 +13,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * The identifier of this phone: the origin of the changes that it makes. It is a random identifier that the app makes
- * one time and keeps in a file in its private files. It does not come from the hardware or from an account.
- */
 class PhoneId(file: File, private val io: CoroutineDispatcher = Dispatchers.IO) {
     private val file = AtomicFile(file)
     private val mutex = Mutex()
     private var known: String? = null
 
-    /**
-     * The identifier. The first call makes it.
-     *
-     * @throws IOException when the file cannot be read or written.
-     */
     suspend fun get(): String = mutex.withLock {
         known ?: withContext(io) { read() ?: make() }.also { known = it }
     }
@@ -42,6 +34,5 @@ class PhoneId(file: File, private val io: CoroutineDispatcher = Dispatchers.IO) 
         return id
     }
 
-    /** An identifier has 1 to 64 characters from `a` to `z`, `0` to `9`, and `-` (rule 1 of `spec/rules.md`). */
     private fun isIdentifier(text: String) = text.length in 1..64 && text.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
 }

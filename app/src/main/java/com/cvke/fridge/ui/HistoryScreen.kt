@@ -1,3 +1,4 @@
+// Show the amounts of food used or discarded on each date.
 package com.cvke.fridge.ui
 
 import androidx.annotation.DrawableRes
@@ -67,21 +68,6 @@ import com.cvke.fridge.history.QuantityTotal
 import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 
-/**
- * History, the third tab: what was used and what was thrown away, the newest first, with a header for each day. Each
- * entry shows the food, the quantity, and the outcome in words and with an icon. A tap on an entry opens the screen of
- * the food. The button at the end of an entry adds the food again: it opens the add form with the values of the
- * product (`docs/research/competitor-apps.md` in the cvkefridge repository, section 8.3, item 6).
- *
- * At the top, a summary counts the batches that were used and thrown away in this month, the last month, or all of
- * the history, with the quantities for each unit, and names the foods that were thrown away most often
- * (`docs/research/competitor-apps.md` in the cvkefridge repository, section 8.3, item 7). It has counts and
- * quantities only. Below the summary, three segmented buttons show all entries, or one outcome. The buttons stay at
- * the top of the screen while the list scrolls.
- *
- * The list and the summary are calculated off the main thread, before the screen opens (see [HistoryContent]). The
- * list is lazy, so a long history scrolls smoothly.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
@@ -170,7 +156,6 @@ fun HistoryScreen(
     }
 }
 
-/** The name of a day in the history: "Today", "Yesterday", or the date in the full format of the locale. */
 @Composable
 fun dayText(date: CalendarDate, name: DayName): String = when (name) {
     DayName.TODAY -> stringResource(R.string.history_today)
@@ -178,10 +163,6 @@ fun dayText(date: CalendarDate, name: DayName): String = when (name) {
     DayName.DATE -> longDateText(date)
 }
 
-/**
- * Sums in more than one unit, for example "3.5 l • 12 pcs • 2 with no unit". A line breaks only between two sums, so
- * that a number stays with its unit.
- */
 @Composable
 fun totalsText(totals: List<QuantityTotal>): String {
     val separator = stringResource(R.string.meta_separator)
@@ -194,25 +175,18 @@ fun totalsText(totals: List<QuantityTotal>): String {
 
 private const val NO_BREAK_SPACE = ' '
 
-/** The icon of an outcome, the same as on the buttons and the swipe of a card. */
 @DrawableRes
 fun Outcome.icon(): Int = when (this) {
     Outcome.USED -> R.drawable.ic_check
     Outcome.THROWN_AWAY -> R.drawable.ic_trash
 }
 
-/** The colour of the icon of an outcome. The words of the outcome are always next to it. */
 @Composable
 fun outcomeColor(outcome: Outcome): Color = when (outcome) {
     Outcome.USED -> MaterialTheme.colorScheme.primary
     Outcome.THROWN_AWAY -> MaterialTheme.colorScheme.tertiary
 }
 
-/**
- * The summary of a period: the number of batches that were used and that were thrown away, each with its quantities,
- * and the foods that were thrown away most often. The button at the top changes the period. The two numbers are side
- * by side. With large text they do not fit, and the second is below the first.
- */
 @Composable
 private fun SummaryCard(
     summary: HistorySummary,
@@ -298,7 +272,6 @@ private fun SummaryCard(
     }
 }
 
-/** One number of the summary: the icon of the outcome, the number of batches, its words, and the quantities. */
 @Composable
 private fun OutcomeNumber(outcome: Outcome, total: OutcomeTotal, @PluralsRes label: Int, modifier: Modifier = Modifier) {
     val palette = CvkeFridgeTheme.kitchen
@@ -322,10 +295,6 @@ private fun OutcomeNumber(outcome: Outcome, total: OutcomeTotal, @PluralsRes lab
     }
 }
 
-/**
- * The button that changes the period of the summary. It shows the period, and it opens a list of the periods. The
- * selected period has a check mark.
- */
 @Composable
 private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -362,7 +331,6 @@ private fun PeriodButton(period: HistoryPeriod, onChange: (HistoryPeriod) -> Uni
     }
 }
 
-/** The header of a day: "Today", "Yesterday", or the date. Screen readers can go from one day to the next. */
 @Composable
 private fun DayHeader(day: HistoryItem.Day, modifier: Modifier = Modifier) {
     Text(
@@ -373,11 +341,6 @@ private fun DayHeader(day: HistoryItem.Day, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * One entry: the photo of the product or the icon of its category, the name of the food, the quantity, the outcome in
- * words with its icon, and the button that adds the food again. Screen readers hear the entry as one item with its
- * day, for example "Whole milk, 1 l, Used, Today", and they have "Add again" as an action of the item also.
- */
 @Composable
 private fun HistoryEntry(
     entry: HistoryItem.Entry,

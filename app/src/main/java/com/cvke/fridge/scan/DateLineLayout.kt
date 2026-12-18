@@ -1,8 +1,8 @@
+// Group nearby text on a package to find printed dates.
 package com.cvke.fridge.scan
 
 import kotlin.math.abs
 
-/** One line box from the text recogniser, in the pixels of the image that the recogniser read. */
 data class RecognizedBox(
     val text: String,
     val left: Int,
@@ -17,7 +17,6 @@ data class RecognizedBox(
     val centerY: Float get() = (top + bottom) / 2f
 }
 
-/** A recognised line box in normalized [0..1] coordinates of the upright full camera frame, for debug display. */
 data class NormalizedBox(
     val text: String,
     val left: Float,
@@ -27,14 +26,6 @@ data class NormalizedBox(
     val inBand: Boolean,
 )
 
-/**
- * Turns the raw text boxes of ML Kit into visual lines for [com.cvke.fridge.inventory.PrintedDates].
- *
- * Industrial inkjet dates (such as `2027   JA   10` across a curved bottle or mold ridge) are often split by OCR into
- * separate horizontal boxes on the same visual row, or separated from their label by stray dot noise (`•`). This layout
- * step filters boxes to the scan band, drops punctuation-only noise, and merges fragments that lie on the same visual
- * row from left to right.
- */
 object DateLineLayout {
     data class Result(
         val mergedLines: List<String>,
@@ -42,7 +33,6 @@ object DateLineLayout {
         val boxes: List<NormalizedBox>,
     )
 
-    /** Reads lines whose centres are in [band]. A line with no bounds still counts. */
     fun extract(
         boxes: List<RecognizedBox>,
         width: Int,
@@ -71,17 +61,10 @@ object DateLineLayout {
         return Result(mergeVisualRows(inBand), outside, normalized)
     }
 
-    /**
-     * Groups boxes that share the same horizontal row, even when tilted slightly across a curved package, and joins
-     * each row from left to right. Isolated punctuation or dot speckles are dropped so they do not separate a date from
-     * the label line above it.
-     */
     internal fun mergeVisualRows(boxes: List<RecognizedBox>): List<String> {
         val meaningful = boxes.filter { box -> box.text.any { it.isLetterOrDigit() } }
         if (meaningful.isEmpty()) return emptyList()
 
-        // Sort left-to-right so each fragment compares against the rightmost neighbor of existing rows, which follows
-        // gentle tilt across curved bottles without merging stacked lines.
         val leftToRight = meaningful.sortedWith(compareBy({ it.left }, { it.top }))
         val rows = ArrayList<MutableList<RecognizedBox>>()
 

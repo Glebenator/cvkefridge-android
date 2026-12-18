@@ -1,3 +1,4 @@
+// Provide navigation between the main sections of the app.
 package com.cvke.fridge.ui
 
 import com.cvke.fridge.EntryPoint
@@ -56,13 +57,6 @@ import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.ui.theme.Motion
 
-/**
- * The tabs of the app. Home and My Fridge have the names of FridgeFriend. The icon of the selected tab is filled.
- *
- * History is a tab, not a screen that opens from Home or from a menu. It is a destination at the top level: it shows
- * all food that ended, not a part of one food or of one screen. The Material navigation bar is for three to five
- * destinations of the same importance, and a destination in a menu is hard to find.
- */
 enum class Tab(
     @param:DrawableRes val icon: Int,
     @param:DrawableRes val selectedIcon: Int,
@@ -72,32 +66,10 @@ enum class Tab(
     HOME(R.drawable.ic_home_outline, R.drawable.ic_home, R.string.tab_home, "tab_home"),
     MY_FRIDGE(R.drawable.ic_fridge_outline, R.drawable.ic_fridge, R.string.tab_my_fridge, "tab_my_fridge"),
 
-    /** The icon has no filled form. The indicator of the navigation bar shows the selection. */
     HISTORY(R.drawable.ic_history, R.drawable.ic_history, R.string.tab_history, "tab_history"),
     SETTINGS(R.drawable.ic_settings, R.drawable.ic_settings_filled, R.string.settings, "tab_settings"),
 }
 
-/**
- * Home, My Fridge, History, and Settings: the screen of the selected tab, and the Material navigation bar below it
- * with the add button in its middle. A tab change is instant. Each tab keeps its scroll position, and My Fridge keeps
- * its filters, its search text, and its sort order while another screen is above the tabs. Back on a tab other than
- * Home goes to Home.
- *
- * A tap on My Fridge in the navigation bar starts My Fridge again: the Fridge tab, with no category, no freshness, and
- * no search text. The sort order stays, because it is a preference and not a filter.
- *
- * The add button is the one floating button of the tabs. It opens the form, and the form has a large "Scan a barcode"
- * card at the top. So each way to add food starts from one button. Two floating buttons were too much for one screen.
- *
- * The filter of My Fridge is here, because Home opens My Fridge with a filter: "View all" shows all food, and the
- * number of expiring or expired batches shows the food with that freshness in all storage areas. A tap on the reminder
- * notification ([entryRequest]) opens My Fridge in the same way, with all storage areas, no search text, and the
- * freshness of the request.
- *
- * @param onAddFood Opens the form that adds food. It gets the storage area of the tab of My Fridge that is open.
- * @param onScan Opens the scanner. It gets the storage area of the tab of My Fridge that is open.
- * @param onAddAgain Opens the form that adds a batch to a product that the person had before.
- */
 @Composable
 fun TabsScreen(
     viewModel: FridgeViewModel,
@@ -138,14 +110,12 @@ fun TabsScreen(
     fun addFood() = onAddFood(openArea())
     fun scan() = onScan(openArea())
 
-    // The navigation bar is at the bottom edge, so the screens get the insets of the other three edges.
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).asPaddingValues()
     fun select(entry: Tab) {
         if (entry == Tab.MY_FRIDGE) showMyFridge(FoodFilter(areaId = StorageArea.fridge.id)) else tab = entry
     }
     Scaffold(
         bottomBar = { TabBar(tab, onSelect = ::select, addReady = state is FridgeUiState.Ready, onAdd = ::addFood) },
-        // The raised add button goes 20 dp above the bar, so the message keeps clear of it.
         snackbarHost = { NoticeHost(snackbar, Modifier.padding(bottom = RAISE)) },
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
@@ -185,16 +155,8 @@ fun TabsScreen(
     }
 }
 
-/** How far the add button goes above the top edge of the navigation bar. */
 private val RAISE = 20.dp
 
-/**
- * The Material navigation bar with the add button in the middle: Home and My Fridge at the start, History and
- * Settings at the end.
- * The add button is larger than a tab and goes above the bar, because it is the main action of the app and not a
- * destination. Its name is below it, at the height of the names of the tabs. The button is there when the inventory
- * is loaded. Before that, the form cannot save.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: () -> Unit) {
@@ -220,7 +182,6 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
         NavigationBar {
             Item(Tab.HOME)
             Item(Tab.MY_FRIDGE)
-            // The place of the add button. Its name is in the place of the name of a tab.
             Box(Modifier.weight(1f).align(Alignment.Bottom), contentAlignment = Alignment.BottomCenter) {
                 Text(
                     add,

@@ -1,3 +1,4 @@
+// Check repeated date readings and changes in the scanned text.
 package com.cvke.fridge.scan
 
 import com.cvke.fridge.core.CalendarDate
@@ -59,10 +60,8 @@ class DateScanDebouncerTest {
         val unlabeled = candidate("2027-03-14", DateKind.UNKNOWN)
         val labeled = candidate("2027-03-14", DateKind.USE_BY, "Use by")
         debouncer.ignore(listOf(unlabeled), 1_000)
-        // Still ignored while unlabeled.
         assertNull(debouncer.read(listOf(unlabeled), 1_200))
         assertNull(debouncer.read(listOf(unlabeled), 1_400))
-        // Immediately allowed if the camera now catches its label.
         assertNull(debouncer.read(listOf(labeled), 1_600))
         assertEquals(listOf(labeled), debouncer.read(listOf(labeled), 1_800))
     }

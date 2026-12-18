@@ -1,3 +1,4 @@
+// Define colours and design values that the app shares across screens.
 package com.cvke.fridge.ui.theme
 
 import androidx.compose.material3.darkColorScheme
@@ -84,20 +85,11 @@ internal val DarkScheme = darkColorScheme(
     surfaceTint = Color(0xFFFEA986),
 )
 
-/**
- * The status colours that Material has no role for. They are the "fresh" green and the "expiring" amber of
- * FridgeFriend (#22C55E and #D97706) as Material custom colours, in harmony with the green of the scheme. "Expired"
- * is the error role of the scheme.
- */
 @Immutable
 data class StatusColors(
-    /** Fresh: text and icons on a surface. */
     val success: Color,
-    /** Expiring: text and icons on a surface. */
     val warning: Color,
-    /** Expiring: the fill of a card or a tile. */
     val warningContainer: Color,
-    /** Text and icons on [warningContainer]. */
     val onWarningContainer: Color,
 )
 
@@ -115,14 +107,8 @@ internal val DarkStatus = StatusColors(
     onWarningContainer = Color(0xFFFFDDB5),
 )
 
-/** Fixed sizes. */
 object Size {
-    /** The maximum width of the content of a screen, so that lines stay short on a wide screen. */
     val contentMax = 720.dp
 
-    /**
-     * The space at the bottom of a list on the tabs, so that the last item can scroll above the add button, which goes
-     * 20 dp above the navigation bar: 20 dp and a margin of 24 dp.
-     */
     val addButtonsClearance = 44.dp
 }

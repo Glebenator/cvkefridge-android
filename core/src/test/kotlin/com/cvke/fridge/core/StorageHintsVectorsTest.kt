@@ -1,3 +1,4 @@
+// Check storage hints against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.json

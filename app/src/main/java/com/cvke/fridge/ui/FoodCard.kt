@@ -1,3 +1,4 @@
+// Show a food and its stock details in a list.
 package com.cvke.fridge.ui
 
 import androidx.annotation.DrawableRes
@@ -41,32 +42,16 @@ import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.photo.ProductPhoto
 import kotlinx.coroutines.launch
 
-/** What the person can do with a food from its card. */
 enum class CardAction {
-    /** Records all of the oldest batch as used or as thrown away. It is the action of a swipe. */
     USE_OLDEST,
     THROW_AWAY_OLDEST,
 
-    /** Opens the dialog for a quantity. */
     USE,
     THROW_AWAY,
 
-    /** Deletes the batches of the card, for a mistake. */
     DELETE,
 }
 
-/**
- * One food, as a Material list item on a card: the photo of the product or the icon of its category, its name, its
- * quantity, the days left of the batch to use first in the colour of its freshness, and its category. A food with
- * batches of different dates says how many. A tap opens the screen of the food.
- *
- * The fast actions are on the card (`docs/research/competitor-apps.md` in the cvkefridge repository, sections 4 and
- * 8.2). A swipe to the end records the oldest batch as used. A swipe to the start records it as thrown away. The
- * two directions have different colours, icons, and words, and the person can undo each one. The menu of the card has
- * the same two actions with a quantity, for people who do not swipe, and screen readers have them as actions of the
- * card. With only one item left, the menu records it with no dialog for a quantity. "Delete" is only in the menu,
- * below a line, because it is for a mistake.
- */
 @Composable
 fun FoodCard(
     row: FoodRow,
@@ -99,7 +84,6 @@ fun FoodCard(
                 SwipeToDismissBoxValue.EndToStart -> onAction(CardAction.THROW_AWAY_OLDEST)
                 SwipeToDismissBoxValue.Settled -> {}
             }
-            // The card comes back. It goes from the list when the new inventory has no batch for it.
             scope.launch { swipe.snapTo(SwipeToDismissBoxValue.Settled) }
         },
     ) {
@@ -108,7 +92,6 @@ fun FoodCard(
         val quantity = quantityText(row.quantity, row.unit)
         val expiry = expiryText(row.daysLeft, row.goodUntil, row.batches.first().batch.dateType)
         SurfaceCard(Modifier.fillMaxWidth()) {
-            // The list item is one item for screen readers. The tap, the actions, and the tag of the card are on it.
             ListItem(
                 modifier = Modifier
                     .clickable(onClick = onOpen)
@@ -131,13 +114,10 @@ fun FoodCard(
                         val metadata = listOfNotNull(quantity, row.areaName.takeIf { showArea }, stringResource(row.category.label()))
                         Text(metadata.joinToString(" $separator "))
                         Text(expiry, color = status, style = MaterialTheme.typography.labelLarge)
-                        // The count is of the good-until dates. When one of them comes from an opened date, they are
-                        // not all expiry dates, and the words do not say so.
                         if (row.dateCount > 1) {
                             val words = if (row.openedDateCounted) R.plurals.date_count else R.plurals.expiry_date_count
                             Text(pluralStringResource(words, row.dateCount, row.dateCount))
                         }
-                        // The note of the product, on one line. The screen of the food shows all of it.
                         row.note?.let { note ->
                             val singleLineNote = remember(note) { note.lines().joinToString(" ") }
                             Text(
@@ -158,7 +138,6 @@ fun FoodCard(
     }
 }
 
-/** What shows behind a card while the person swipes it: the action in words, with its icon, at the side that opens. */
 @Composable
 private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Color, content: Color, alignment: Alignment) {
     Box(
@@ -172,10 +151,6 @@ private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Co
     }
 }
 
-/**
- * The menu of a card: "Used" and "Thrown away" open the dialog for a quantity (with one item left, they record it with
- * no dialog), and "Delete" is below a line.
- */
 @Composable
 private fun CardMenu(row: FoodRow, onAction: (CardAction) -> Unit) {
     OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name)) {
@@ -191,7 +166,6 @@ internal fun MenuScope.TakeMenuItems(onUsed: () -> Unit, onThrownAway: () -> Uni
     MenuItem(stringResource(R.string.action_thrown_away_quantity), "menu_thrown_away", R.drawable.ic_trash, onClick = onThrownAway)
 }
 
-/** The outcome that a [CardAction] records, or null for [CardAction.DELETE]. */
 fun CardAction.outcome(): Outcome? = when (this) {
     CardAction.USE_OLDEST, CardAction.USE -> Outcome.USED
     CardAction.THROW_AWAY_OLDEST, CardAction.THROW_AWAY -> Outcome.THROWN_AWAY

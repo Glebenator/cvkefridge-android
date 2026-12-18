@@ -1,3 +1,4 @@
+// Check the settings screen and saved preferences.
 package com.cvke.fridge
 
 import android.os.Build
@@ -17,11 +18,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Settings is a tab, and the wallpaper colours can be turned off. The setting stays after a restart of the app. */
 class SettingsDeviceTest : DeviceTest() {
     @Test
     fun wallpaperColoursTurnOffAndStayOffAfterARestart() {
-        // Android 10 and 11 have no wallpaper colours, so the switch is not there.
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         start(SampleInventory.changes(today()))
         rule.onNodeWithTag("tab_settings").performClick()

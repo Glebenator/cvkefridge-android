@@ -1,3 +1,4 @@
+// Show or remove the daily reminder notification.
 package com.cvke.fridge.reminder
 
 import android.Manifest
@@ -16,17 +17,9 @@ import com.cvke.fridge.EntryPoint
 import com.cvke.fridge.R
 import com.cvke.fridge.ui.theme.LightScheme
 
-/**
- * Shows the reminder notification and removes it. The app has one reminder notification at a time: a new reminder
- * replaces the reminder of an earlier day.
- *
- * The notification category "Expiry reminders" comes into Android when the person turns reminders on, not when the app
- * starts.
- */
 class ReminderNotifier(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
 
-    /** Makes the notification category of the reminders, or gives it the name and the description of the language now. */
     fun createChannel() {
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_DEFAULT)
@@ -36,27 +29,17 @@ class ReminderNotifier(private val context: Context) {
         )
     }
 
-    /** True when the app has the notification permission. It is always true before Android 13. */
     fun hasPermission(): Boolean = Build.VERSION.SDK_INT < NotificationAccess.PERMISSION_SDK ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** True when the notifications of the app are on in the settings of Android. */
     fun appEnabled(): Boolean = manager.areNotificationsEnabled()
 
-    /** True when the notification category of the reminders exists and the person turned it off. */
     fun channelOff(): Boolean = manager.getNotificationChannelCompat(CHANNEL_ID)?.importance == NotificationManagerCompat.IMPORTANCE_NONE
 
-    /** True when Android can show a reminder now. */
     fun canPost(): Boolean = hasPermission() && appEnabled() && !channelOff()
 
-    /** True when the reminder notification is in the notification shade now. */
     fun isShown(): Boolean = context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == NOTIFICATION_ID }
 
-    /**
-     * Shows the reminder for the [foods], in the place of the reminder that is shown. With [alert] false, a reminder
-     * that is shown changes with no sound or vibration. The result is false when Android does not allow the
-     * notification.
-     */
     fun show(foods: List<ReminderFood>, alert: Boolean): Boolean {
         val message = ReminderText.message(foods, textSource) ?: return false
         createChannel()
@@ -65,7 +48,6 @@ class ReminderNotifier(private val context: Context) {
         val first = foods.first()
         val style = NotificationCompat.InboxStyle().setBigContentTitle(message.title)
         message.lines.forEach(style::addLine)
-        // On a locked screen the notification shows only the number of foods, not their names.
         val public = builder(message.title, open).build()
         val notification = builder(message.title, open)
             .setContentText(message.text)
@@ -81,12 +63,10 @@ class ReminderNotifier(private val context: Context) {
             manager.notify(NOTIFICATION_ID, notification)
             true
         } catch (_: SecurityException) {
-            // The person took the permission away after the check.
             false
         }
     }
 
-    /** Removes the reminder from the notification shade. */
     fun cancel() = manager.cancel(NOTIFICATION_ID)
 
     private fun builder(title: String, open: PendingIntent) = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -98,7 +78,6 @@ class ReminderNotifier(private val context: Context) {
         .setContentIntent(open)
         .setAutoCancel(true)
 
-    /** The text of the string resources of the device. */
     private val textSource = object : TextSource {
         override fun string(id: Int, vararg args: Any): String = context.getString(id, *args)
 

@@ -1,3 +1,4 @@
+// Build the Kotlin core and run the tests with the shared specification.
 plugins {
     alias(libs.plugins.kotlin.jvm)
 }
@@ -11,7 +12,6 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-// The tests read the shared specification in the spec folder of the repository.
 tasks.test {
     val specDir = rootProject.layout.projectDirectory.dir("spec")
     inputs.dir(specDir)

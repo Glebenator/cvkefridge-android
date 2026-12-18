@@ -1,3 +1,4 @@
+// Show reminder and date scanner controls in debug builds.
 package com.cvke.fridge
 
 import android.content.ClipData
@@ -58,10 +59,6 @@ import com.cvke.fridge.ui.DateScanDebugger
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-/**
- * The button of the debug build that shows the reminder of today now, with no wait for the time of the reminder. The
- * release build has its own file with this name, which shows nothing.
- */
 @Composable
 fun TestReminderButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OutlinedButton(onClick, modifier.testTag("send_test_reminder")) { Text(stringResource(R.string.debug_send_test_reminder)) }
@@ -133,11 +130,6 @@ private class OcrInspector(enabled: Boolean, frozen: Boolean) : DateScanDebugger
     }
 }
 
-/**
- * Draws the scan window, the band that the date parser reads, and every recognised OCR text box over the camera
- * preview in debug builds. Green boxes are inside the band; amber boxes were seen outside the band and ignored. The
- * frame shows only its visible part ([DateScanDebugFrame.visible]) in the viewfinder, with fill centre.
- */
 @Composable
 private fun DateScanDebugOverlay(frame: DateScanDebugFrame) {
     if (frame.frameWidth <= 0 || frame.frameHeight <= 0) return
@@ -169,7 +161,6 @@ private fun DateScanDebugOverlay(frame: DateScanDebugFrame) {
                 style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))),
             )
         }
-        // The band that the date parser reads (cyan), and the scan window of the auto capture (magenta).
         dashed(frame.band, Color(0xCC00E5FF))
         dashed(frame.window, Color(0xCCFF4081))
 
@@ -303,7 +294,6 @@ private fun formatCandidates(candidates: List<DateCandidate>): String =
 
 private enum class Tone { NORMAL, MUTED, HIGHLIGHT }
 
-/** The panel can shorten long lists. Copy and Logcat always include the full text. */
 private data class ReportLine(val text: String, val tone: Tone = Tone.NORMAL, val display: String? = text)
 
 private fun List<ReportLine>.report(separator: String) = joinToString(separator) { it.text }

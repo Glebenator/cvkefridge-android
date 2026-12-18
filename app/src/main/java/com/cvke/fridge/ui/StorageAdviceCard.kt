@@ -1,3 +1,4 @@
+// Show package instructions and storage advice for a food.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -30,11 +31,6 @@ import com.cvke.fridge.inventory.KeepTime
 import com.cvke.fridge.inventory.KindAdvice
 import com.cvke.fridge.inventory.StorageAdvice
 
-/**
- * The storage tips of a food, on the add form and on the screen of the food. The text from the package has a check
- * mark and the words "From the package": it is about this product. The advice of the table of foods has no check
- * mark, and the card says that it is about the food in general. The card names the source of each part.
- */
 @Composable
 fun StorageAdviceCard(advice: StorageAdvice, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -53,13 +49,11 @@ fun StorageAdviceCard(advice: StorageAdvice, modifier: Modifier = Modifier) {
     }
 }
 
-/** The storage text of the product, with the check mark. */
 @Composable
 private fun PackageText(text: String) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.testTag("storage_advice_package"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The words say what the check mark means, so screen readers do not need the icon.
             Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null, Modifier.size(20.dp), tint = scheme.primary)
             Text(stringResource(R.string.storage_advice_package), color = scheme.onSurface, style = MaterialTheme.typography.titleSmall)
         }
@@ -72,7 +66,6 @@ private fun PackageText(text: String) {
     }
 }
 
-/** The advice of the table of foods: the usual place, and one line for each storage kind. */
 @Composable
 private fun General(general: GeneralAdvice) {
     val scheme = MaterialTheme.colorScheme
@@ -98,7 +91,6 @@ private fun General(general: GeneralAdvice) {
     }
 }
 
-/** One storage kind: its name, the time that the food keeps there, the time after its package is opened, and the tip. */
 @Composable
 private fun KindLine(line: KindAdvice) {
     val name = stringResource(line.kind.label())
@@ -115,7 +107,6 @@ private fun KindLine(line: KindAdvice) {
     )
 }
 
-/** The estimated time that a food keeps, before or after opening. */
 @Composable
 private fun keepTimeText(time: KeepTime, opened: Boolean = false): String = pluralStringResource(
     when (time.unit) {

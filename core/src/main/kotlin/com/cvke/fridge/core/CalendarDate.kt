@@ -1,22 +1,14 @@
+// Represent valid calendar dates and calculate intervals between dates.
 package com.cvke.fridge.core
 
-/**
- * A date in the Gregorian calendar, from 0001-01-01 to 9999-12-31. Only a valid date can exist.
- *
- * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/CalendarDate.swift` must give the same results for the same
- * input. The code counts whole days from 1970-01-01. It does not use a platform date type.
- */
 @ConsistentCopyVisibility
 data class CalendarDate private constructor(val year: Int, val month: Int, val day: Int) : Comparable<CalendarDate> {
 
-    /** The text form `YYYY-MM-DD`. */
     val text: String
         get() = "${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}"
 
-    /** The date that is [days] days later, or earlier for a negative number. It is null outside the years 1 to 9999. */
     fun plusDays(days: Int): CalendarDate? = ofEpochDay(epochDay() + days)
 
-    /** The days from this date to [other]. The number is positive when [other] is later. */
     fun daysUntil(other: CalendarDate): Int = (other.epochDay() - epochDay()).toInt()
 
     override fun compareTo(other: CalendarDate): Int =
@@ -34,16 +26,14 @@ data class CalendarDate private constructor(val year: Int, val month: Int, val d
     }
 
     companion object {
-        private const val FIRST_EPOCH_DAY = -719162L // 0001-01-01
-        private const val LAST_EPOCH_DAY = 2932896L // 9999-12-31
+        private const val FIRST_EPOCH_DAY = -719162L
+        private const val LAST_EPOCH_DAY = 2932896L
 
-        /** The date of a valid year, month, and day, or null. */
         fun of(year: Int, month: Int, day: Int): CalendarDate? {
             if (year !in 1..9999 || month !in 1..12 || day < 1 || day > daysInMonth(year, month)) return null
             return CalendarDate(year, month, day)
         }
 
-        /** The date of a text in the form `YYYY-MM-DD`, or null. A digit is `0` to `9` only. No space is removed. */
         fun parse(text: String): CalendarDate? {
             if (text.length != 10 || text[4] != '-' || text[7] != '-') return null
             var year = 0
@@ -62,10 +52,6 @@ data class CalendarDate private constructor(val year: Int, val month: Int, val d
             return of(year, month, day)
         }
 
-        /**
-         * The date of an instant, for a UTC offset in seconds. The instant is in milliseconds from
-         * 1970-01-01T00:00:00Z. The result is null outside the years 1 to 9999.
-         */
         fun ofInstant(epochMillis: Long, utcOffsetSeconds: Int): CalendarDate? {
             val local = try {
                 Math.addExact(epochMillis, utcOffsetSeconds * 1000L)

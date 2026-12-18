@@ -1,3 +1,4 @@
+// Show and edit a note for a product.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.clickable
@@ -36,14 +37,6 @@ import com.cvke.fridge.R
 import com.cvke.fridge.inventory.cleanNote
 import kotlinx.coroutines.delay
 
-/**
- * The note of a product on the screen of the food. A product with a note shows it in a card, and a tap on the card
- * edits it. A product with no note has "Add a note". The person edits the note in place: "Save" saves it, and "Cancel"
- * keeps the note as it was. A note with only spaces is removed.
- *
- * @param productId The product. The text field starts again for another product.
- * @param onSave Saves the cleaned note, or null for no note. It is not called when the note did not change.
- */
 @Composable
 fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifier: Modifier = Modifier) {
     var editing by rememberSaveable(productId) { mutableStateOf(false) }
@@ -55,8 +48,6 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
             val editor = remember { BringIntoViewRequester() }
             LaunchedEffect(Unit) {
                 focus.requestFocus()
-                // On a small screen the keyboard can cover "Save" and "Cancel". After the keyboard opens, the list
-                // shows the field and the buttons.
                 delay(KEYBOARD_MILLIS)
                 editor.bringIntoView()
             }
@@ -117,5 +108,4 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
     }
 }
 
-/** The time for the keyboard to open, before the note editor comes into view. */
 private const val KEYBOARD_MILLIS = 350L

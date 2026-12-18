@@ -1,3 +1,4 @@
+// Check that a failed restore keeps the previous files available.
 package com.cvke.fridge.data
 
 import java.io.File
@@ -15,7 +16,6 @@ class RestoreFilesTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    // Stop without running the exception handler. The new instance must recover from the files alone.
     private class ProcessStopped : Error()
 
     @Test

@@ -1,3 +1,4 @@
+// Check the local product cache and network lookup.
 package com.cvke.fridge.lookup
 
 import java.io.File
@@ -13,7 +14,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The cache on the phone, and the product lookup that uses it before the network. */
 class ProductLookupTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -25,7 +25,6 @@ class ProductLookupTest {
     private fun cache(file: File = File(folder.root, "lookups.json"), maxSize: Int = 1000) =
         ProductLookupCache(file, now = { clock }, io = Dispatchers.Unconfined, maxSize = maxSize)
 
-    /** A server that answers with [answers] in turn, and counts the requests. */
     private class FakeServer(vararg answers: () -> HttpResponse) : HttpTransport {
         private val queue = ArrayDeque(answers.toList())
         var requests = 0
@@ -48,7 +47,6 @@ class ProductLookupTest {
         val file = File(folder.root, "lookups.json")
         cache(file).put("3017620422003", nutella)
         assertEquals(nutella, cache(file).get("3017620422003"))
-        // The storage text is in the cache also.
         val pizza = LookedUpProduct("Pizza", null, null, listOf("en:frozen-pizzas"), "Store at -18°C.")
         cache(file).put("4006381333931", pizza)
         assertEquals(pizza, cache(file).get("4006381333931"))
@@ -63,7 +61,6 @@ class ProductLookupTest {
         small.put("2", cola)
         small.put("1", nutella.copy(name = "Nutella 2"))
         small.put("3", cola)
-        // "2" is now the oldest, because "1" was saved again after it.
         val reopened = cache(file, maxSize = 2)
         assertNull(reopened.get("2"))
         assertEquals("Nutella 2", reopened.get("1")?.name)
@@ -95,7 +92,6 @@ class ProductLookupTest {
         val lookup = lookup(server, cache(file))
         assertEquals(LookupResult.NotFound, lookup.find("5449000000996"))
         assertEquals(LookupResult.Failed(LookupFailure.NO_CONNECTION), lookup.find("5449000000996"))
-        // The third lookup asks the server again, and then the product is in the cache.
         assertTrue(lookup.find("5449000000996") is LookupResult.Found)
         assertEquals(3, server.requests)
         assertEquals("Water", cache(file).get("5449000000996")?.name)
@@ -109,7 +105,6 @@ class ProductLookupTest {
         repeat(ProductLookup.MAX_REQUESTS) { assertEquals(LookupResult.NotFound, lookup.find("5449000000996")) }
         assertEquals(LookupResult.Failed(LookupFailure.BUSY), lookup.find("5449000000996"))
         assertEquals(ProductLookup.MAX_REQUESTS, server.requests)
-        // One minute after the first request, the app can send again.
         clock += ProductLookup.WINDOW_MILLIS
         assertEquals(LookupResult.NotFound, lookup.find("5449000000996"))
     }
@@ -121,12 +116,10 @@ class ProductLookupTest {
         val server = FakeServer({ throw SocketTimeoutException() }, found("Water"))
         val lookup = lookup(server)
         assertEquals(LookupResult.Failed(LookupFailure.TIMEOUT), lookup.find("5449000000996"))
-        // The pause is for each barcode, not only for the barcode that failed.
         assertEquals(LookupResult.Paused, lookup.find("3017620422003"))
         clock += ProductLookup.PAUSE_MILLIS - 1
         assertEquals(LookupResult.Paused, lookup.find("5449000000996"))
         assertEquals(1, server.requests)
-        // After 5 minutes, the next lookup asks the server again.
         clock += 1
         assertTrue(lookup.find("5449000000996") is LookupResult.Found)
         assertEquals(2, server.requests)
@@ -157,12 +150,10 @@ class ProductLookupTest {
         val server = FakeServer(serverError, serverError, notFound, found("Water"))
         val lookup = lookup(server)
         assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996"))
-        // "Try again" asks the server. It fails again, and the pause starts again from this failure.
         clock += ProductLookup.PAUSE_MILLIS - 1
         assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996", again = true))
         clock += 1
         assertEquals(LookupResult.Paused, lookup.find("5449000000996"))
-        // "Not found" is an answer of the server, so it ends the pause.
         assertEquals(LookupResult.NotFound, lookup.find("5449000000996", again = true))
         assertTrue(lookup.find("5449000000996") is LookupResult.Found)
         assertEquals(4, server.requests)
@@ -185,7 +176,6 @@ class ProductLookupTest {
         val lookup = lookup(server)
         clock = 10 * ProductLookup.PAUSE_MILLIS
         assertEquals(LookupResult.Failed(LookupFailure.SERVER), lookup.find("5449000000996"))
-        // The person set the clock back by one hour. The pause must not last for that hour.
         clock -= 60 * 60_000L
         assertEquals(LookupResult.NotFound, lookup.find("5449000000996"))
     }

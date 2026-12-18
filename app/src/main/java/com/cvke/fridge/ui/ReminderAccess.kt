@@ -1,3 +1,4 @@
+// Check notification access and help the person enable reminders.
 package com.cvke.fridge.ui
 
 import android.Manifest
@@ -22,30 +23,10 @@ import com.cvke.fridge.R
 import com.cvke.fridge.reminder.NotificationAccess
 import com.cvke.fridge.reminder.ReminderNotifier
 
-/** What Android says about the notifications of the app. The access comes from these values and the settings. */
 private data class AndroidNotifications(val granted: Boolean, val appEnabled: Boolean, val channelOff: Boolean, val mayAskAgain: Boolean)
 
-/** The dialog that the turn-on of reminders shows. */
 private enum class TurnOnStep { NONE, EXPLAIN, OPEN_SETTINGS }
 
-/**
- * Turns reminders on in the way that Android needs, and gives the [content] the notification access.
- *
- * - The notifications are allowed: reminders go on at once.
- * - Android can ask for the permission (Android 13 or later): a dialog explains the reminders first. "Continue" then
- *   shows the question of Android. Reminders go on when the person allows notifications. [onNotAllowed] runs when the
- *   person does not.
- * - Only the settings of Android can turn the notifications on: a dialog says so, and "Open settings" opens the
- *   notification settings of the app, or of the reminder category. When the person comes back and the notifications
- *   are on, reminders go on.
- *
- * The access is read again each time the screen comes back, so a change in the settings of Android shows at once.
- *
- * @param asked True when the app asked for the permission before (see [com.cvke.fridge.reminder.ReminderSettings]).
- * @param onAsked The app now asks Android for the permission.
- * @param content Gets the access, the function that turns reminders on, and the function that fixes the access:
- *   it asks Android again, or opens the settings.
- */
 @Composable
 fun NotificationAccessHost(
     asked: Boolean,
@@ -67,7 +48,6 @@ fun NotificationAccessHost(
     var android by remember { mutableStateOf(read()) }
     val access = NotificationAccess.of(Build.VERSION.SDK_INT, android.granted, android.appEnabled, android.channelOff, android.mayAskAgain, asked)
     var step by rememberSaveable { mutableStateOf(TurnOnStep.NONE) }
-    // True while the person is in the settings of Android to turn reminders on.
     var inSettings by rememberSaveable { mutableStateOf(false) }
     val turnOnNow by rememberUpdatedState(onTurnOn)
     val notAllowed by rememberUpdatedState(onNotAllowed)
@@ -86,7 +66,6 @@ fun NotificationAccessHost(
     }
 
     fun ask() {
-        // Before Android 13 there is no question: the access is then never ASK or DENIED.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         onAsked()
         launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -137,10 +116,6 @@ fun NotificationAccessHost(
     content(access, turnOn, fix)
 }
 
-/**
- * Opens the notification settings of the reminder category when only that category is off, and otherwise the
- * notification settings of the app. A device with no such screen gets the settings of the app.
- */
 private fun openNotificationSettings(context: Context, access: NotificationAccess) {
     val intent = if (access == NotificationAccess.CHANNEL_OFF) {
         Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, ReminderNotifier.CHANNEL_ID)

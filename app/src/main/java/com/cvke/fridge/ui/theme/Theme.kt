@@ -1,3 +1,4 @@
+// Apply the app colours and theme to Compose screens.
 package com.cvke.fridge.ui.theme
 
 import android.os.Build
@@ -16,7 +17,6 @@ private val LocalWallpaper = staticCompositionLocalOf { false }
 private val LocalKitchen = staticCompositionLocalOf { LightKitchen }
 private val LocalBrandColors = staticCompositionLocalOf { LightBrand }
 
-/** The colours of the app that have no Material role. All other colours come from `MaterialTheme.colorScheme`. */
 object CvkeFridgeTheme {
     internal val usesWallpaper: Boolean
         @Composable @ReadOnlyComposable get() = LocalWallpaper.current

@@ -1,3 +1,4 @@
+// Check the entries that the phone adds to the change log.
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Batch
@@ -12,7 +13,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The changes that the phone adds to the change log. */
 class NewChangesTest {
     private val today = checkNotNull(CalendarDate.parse("2026-11-12"))
     private val product = ChangeBody.ProductSaved(Product("p1", "Rice", Category.OTHER, null, null, null))
@@ -20,7 +20,6 @@ class NewChangesTest {
 
     private fun ids(): () -> String {
         var count = 0
-        // The second identifier is smaller than the first, as a random identifier can be.
         return { "id-${9 - count++}" }
     }
 

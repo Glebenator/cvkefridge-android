@@ -1,13 +1,6 @@
+// Define product details, food categories and units.
 package com.cvke.fridge.core
 
-/**
- * The category of a product (rule 1). The first eight values come from the old app. ADR 0017 adds the five from
- * [GRAINS] to [MEALS]. The order is the order of the category menu and of the forms.
- *
- * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/Product.swift` must give the same results for the same input.
- *
- * @property key The text of the value in the shared specification.
- */
 enum class Category(val key: String) {
     PRODUCE("produce"),
     DAIRY("dairy"),
@@ -28,11 +21,6 @@ enum class Category(val key: String) {
     }
 }
 
-/**
- * The unit of a product. The glossary calls it "unit". The code name is different to avoid the Kotlin type `Unit`.
- *
- * @property key The text of the value in the shared specification.
- */
 enum class MeasureUnit(val key: String) {
     PCS("pcs"),
     G("g"),
@@ -49,16 +37,6 @@ enum class MeasureUnit(val key: String) {
     }
 }
 
-/**
- * A product. All batches of a product have the same unit.
- *
- * @property unit The unit, or null for none.
- * @property barcode The barcode text, or null.
- * @property foodId The identifier of the food in the table of foods, or null.
- * @property note The text that the person wrote about the product, or null. The core keeps it as it is.
- * @property storageText The text on the package about how to keep the product, or null. It comes from the product
- *   lookup. The core keeps it as it is.
- */
 data class Product(
     val id: String,
     val name: String,

@@ -1,3 +1,4 @@
+// Check the contents of backup archives and reject invalid files.
 package com.cvke.fridge.backup
 
 import com.cvke.fridge.core.Batch

@@ -1,3 +1,4 @@
+// Check the state of the food forms.
 package com.cvke.fridge.ui
 
 import androidx.compose.runtime.saveable.SaverScope

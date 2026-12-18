@@ -1,3 +1,4 @@
+// Read the shared food table and calculate expiry estimates.
 package com.cvke.fridge.core
 
 import kotlinx.serialization.json.Json
@@ -9,16 +10,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
-/**
- * What the table of foods says about a food after its date. Rule 1 and rule 9.1 of `spec/rules.md`.
- *
- * @property key The text of the value in the shared specification.
- */
 enum class AfterDateClass(val key: String) {
-    /** The food is not good to eat after its date, and the senses do not show if it is safe. */
     STRICT("strict"),
 
-    /** The food is often still good after its date, and the person can check it. */
     CHECK("check");
 
     companion object {
@@ -26,21 +20,6 @@ enum class AfterDateClass(val key: String) {
     }
 }
 
-/**
- * A food of the table of foods.
- *
- * @property subtitle More text for the name, or null.
- * @property days The days that the food keeps, for each storage kind where it can be kept.
- * @property usualKind The storage kind where people usually keep the food when they bring it home, or null. The food can
- *   have no days for it. It gives no estimate.
- * @property common True for a food that people add often. The suggestions show it first.
- * @property aliases Other names for the food, in lowercase. They give no estimate.
- * @property tips For a storage kind, a short text of the source about how to keep the food in that kind. The food can
- *   have no days for the kind. They give no estimate.
- * @property openedDays For a storage kind, the days that the food stays good after its package is opened. The table
- *   has them for the pantry and the fridge only. Rule 5.2 uses them.
- * @property afterDate The after-date class. Rule 9 uses it.
- */
 data class Food(
     val id: String,
     val name: String,
@@ -56,49 +35,21 @@ data class Food(
     val afterDate: AfterDateClass = AfterDateClass.STRICT,
 )
 
-/**
- * The table of foods, and the expiry estimate from it.
- *
- * The iOS file `CVKEFridgeCore/Sources/CVKEFridgeCore/FoodTable.swift` must give the same results for the same input.
- */
 data class FoodTable(val foods: List<Food>) {
     private val byId: Map<String, Food> = buildMap(foods.size) { foods.forEach { putIfAbsent(it.id, it) } }
 
-    /** The food with this identifier. If two foods have it, the first one. */
     fun food(id: String): Food? = byId[id]
 
-    /**
-     * The estimated expiry date: [dateAdded] plus the days of the food for [kind]. It is null when the food is not in
-     * the table, or has no days for [kind]. The category has no effect.
-     */
     fun estimate(foodId: String, kind: StorageKind, dateAdded: CalendarDate): ExpiryDate? {
         val days = food(foodId)?.days?.get(kind) ?: return null
         return dateAdded.plusDays(days)?.let { ExpiryDate(it, ExpirySource.ESTIMATED) }
     }
 
-    /**
-     * The opened days of the food with the identifier [foodId] for [kind] (rule 4), or null. It is null when [foodId]
-     * is null, when the food is not in the table, and when the food has no opened days for [kind].
-     */
     fun openedDays(foodId: String?, kind: StorageKind): Int? = foodId?.let(::food)?.openedDays?.get(kind)
 
-    /**
-     * The days of the food for the freezer, or null: with no [foodId], for a food that is not in the table, and for a
-     * food with no days for the freezer. Step 2 of rule 5.2 uses them for a batch with a frozen date. With null, that
-     * step uses [GoodUntil.defaultFreezerDays].
-     */
     fun freezerDays(foodId: String?): Int? = foodId?.let(::food)?.days?.get(StorageKind.FREEZER)
 
     companion object {
-        /**
-         * Reads the format of `spec/foods.json`: an object with a `foods` array. Other top-level keys have no effect.
-         * `subtitle`, `keywords`, `usualKind`, `common`, `aliases`, `tips`, `openedDays`, and `afterDate` can be
-         * absent. A food with no `afterDate` is [AfterDateClass.STRICT]. A `days` key, a `tips` key, an `openedDays`
-         * key, or a `usualKind` that is not a storage kind is an error. An `afterDate` that is not `strict` or `check`
-         * is an error.
-         *
-         * @throws IllegalArgumentException when the text is not in this format.
-         */
         fun decode(json: String): FoodTable {
             val root = Json.parseToJsonElement(json) as? JsonObject ?: fail("The table is not an object")
             val list = root["foods"] as? JsonArray ?: fail("The table has no foods array")
@@ -142,7 +93,6 @@ data class FoodTable(val foods: List<Food>) {
             )
         }
 
-        /** A number of days for each storage kind. */
         private fun daysOf(days: JsonObject, name: String): Map<StorageKind, Int> = days.entries.associate { (key, value) ->
             val kind = StorageKind.fromKey(key) ?: fail("Unknown storage kind in $name: $key")
             val count = (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull

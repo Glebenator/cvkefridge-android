@@ -1,3 +1,4 @@
+// Connect the camera preview and image analysis to the scanner.
 package com.cvke.fridge.scan
 
 import android.content.Context
@@ -64,19 +65,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/** What the camera of a scanner does. */
 enum class CameraStatus {
-    /** The camera opens, or it is closed while the app is not on the screen. */
     STARTING,
 
-    /** The preview shows the picture of the camera, and the reader reads the pictures. */
     RUNNING,
 
-    /** The camera cannot open, for example because another app uses it. */
     FAILED,
 }
 
-/** Camera controls and availability. The viewfinder receives its surface requests separately. */
 data class CameraUiState(
     val status: CameraStatus = CameraStatus.STARTING,
     val hasTorch: Boolean = false,
@@ -86,32 +82,12 @@ data class CameraUiState(
     val canCapture: Boolean = false,
 )
 
-/**
- * Reads one picture of the camera: the barcode reader or the text recogniser of ML Kit, with the model in the app. The
- * models work with no connection and with no Google Play services.
- */
 interface FrameReader<T> {
-    /** [crop] is the visible part of [image] before the clockwise turn of [rotationDegrees]. */
     fun read(image: Image, rotationDegrees: Int, crop: PixelRect): Task<T>
 
-    /** Stops the reader. */
     fun close()
 }
 
-/**
- * The camera of a scanner: the preview, and a [FrameReader] that reads the pictures. The pictures stay in memory for the
- * time of one read. The app does not keep them, and does not send them. Each result of the reader goes to [onRead], on
- * the main thread, while the camera is not [isPaused].
- *
- * With [stillCapture], the camera can also take a still picture of high resolution in memory ([captureStill]). The
- * preview, the reader, and the still capture then share one view port with the aspect ratio of the viewfinder
- * ([setViewport]), so the three show the same part of the scene. The camera opens after the first [setViewport].
- *
- * Call [run] in a coroutine while the scanner is on the screen, and [close] when the scanner goes away.
- *
- * @param resolution The size of the pictures for the reader. A larger picture shows smaller text, and the reader is
- *   slower.
- */
 class ScanCamera<T>(
     private val reader: FrameReader<T>,
     resolution: PixelSize,
@@ -137,7 +113,6 @@ class ScanCamera<T>(
 
     private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
 
-    /** The aspect ratio of the viewfinder, as its width and height in pixels. */
     private val viewport = MutableStateFlow<Pair<Int, Int>?>(null)
 
     @Volatile
@@ -145,7 +120,6 @@ class ScanCamera<T>(
 
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
 
-    /** The request of the preview for a surface. The viewfinder shows the preview on it. */
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
 
     private val _state = MutableStateFlow(CameraUiState())
@@ -163,18 +137,9 @@ class ScanCamera<T>(
         analysis.setAnalyzer(analysisThread, ::analyze)
     }
 
-    /** True while the scanner does not want reads, for example during a lookup. The reader then does no work. */
     @Volatile
     var isPaused = false
 
-    /**
-     * Opens the back camera for the [owner], or the front camera when the device has no back camera, and keeps it
-     * open until the coroutine is cancelled. The camera closes by itself while the [owner] is stopped. CameraX binds
-     * the camera on the main thread only, so the function runs there, also when the caller resumes on another thread.
-     *
-     * With still capture, the camera opens again when the aspect ratio of the viewfinder changes much, for example in
-     * a window of a different shape.
-     */
     suspend fun run(context: Context, owner: LifecycleOwner): Unit = withContext(Dispatchers.Main.immediate) {
         val provider = try {
             ProcessCameraProvider.awaitInstance(context)
@@ -191,14 +156,12 @@ class ScanCamera<T>(
         }
     }
 
-    /** Binds the use cases, with a view port of [viewportSize] for still capture, until the coroutine is cancelled. */
     private suspend fun bindAndWait(provider: ProcessCameraProvider, owner: LifecycleOwner, viewportSize: Pair<Int, Int>?) {
         val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA).firstOrNull { camera ->
             runCatching { provider.hasCamera(camera) }.getOrDefault(false)
         }
         val bound = selector?.let { bind(provider, owner, it, viewportSize) }
         if (bound == null) {
-            // No camera that CameraX can use, or the camera cannot be bound.
             _state.update { it.copy(status = CameraStatus.FAILED) }
             return
         }
@@ -231,11 +194,6 @@ class ScanCamera<T>(
         }
     }
 
-    /**
-     * Binds the use cases. With still capture, the preview, the reader, and the capture share a view port. When the
-     * camera cannot give the three at the same time, the capture with the preview comes first (the capture button
-     * still works), then the reader with the preview.
-     */
     private fun bind(provider: ProcessCameraProvider, owner: LifecycleOwner, selector: CameraSelector, viewportSize: Pair<Int, Int>?): Camera? {
         val capture = capture
         if (capture == null || viewportSize == null) {
@@ -256,18 +214,10 @@ class ScanCamera<T>(
         return null
     }
 
-    /**
-     * The size of the viewfinder in pixels. With still capture, the view port takes its aspect ratio, so that the
-     * reader and the still picture see what the viewfinder shows.
-     */
     fun setViewport(width: Int, height: Int) {
         if (width > 0 && height > 0) viewport.value = width to height
     }
 
-    /**
-     * The rotation of the display, a [android.view.Surface] rotation value. A turn of the display by 180 degrees does
-     * not make the activity again, so the screen gives the new rotation to the preview and to the reader.
-     */
     fun setTargetRotation(rotation: Int) {
         displayRotation = rotation
         preview.targetRotation = rotation
@@ -275,10 +225,6 @@ class ScanCamera<T>(
         capture?.targetRotation = rotation
     }
 
-    /**
-     * Takes a still picture of high resolution, in memory: the app writes no file. The result is null when the camera
-     * has no still capture, or when the capture fails.
-     */
     suspend fun captureStill(): CapturedStill? = withContext(Dispatchers.Main.immediate) {
         val capture = capture
         if (capture == null || !state.value.canCapture) return@withContext null
@@ -305,7 +251,6 @@ class ScanCamera<T>(
         }
     }
 
-    /** Turns the light of the camera on or off. */
     fun setTorch(on: Boolean) {
         val control = camera?.cameraControl ?: return
         if (!state.value.hasTorch) return
@@ -313,26 +258,22 @@ class ScanCamera<T>(
         _state.update { it.copy(torchOn = on) }
     }
 
-    /** Sets the camera zoom ratio, clamped to the limits of the camera. */
     fun setZoom(ratio: Float) {
         val control = camera?.cameraControl ?: return
         val target = ratio.coerceIn(minZoomRatio, state.value.maxZoomRatio)
         control.setZoomRatio(target)
     }
 
-    /** Scales the current camera zoom ratio by [scaleFactor]. */
     fun zoomBy(scaleFactor: Float) {
         setZoom(state.value.zoomRatio * scaleFactor)
     }
 
-    /** Focuses the camera on a point of the preview surface, in the pixels of [SurfaceRequest.getResolution]. */
     fun focus(x: Float, y: Float) {
         val control = camera?.cameraControl ?: return
         val point = meteringPoints?.createPoint(x, y) ?: return
         control.startFocusAndMetering(FocusMeteringAction.Builder(point).setAutoCancelDuration(3, TimeUnit.SECONDS).build())
     }
 
-    /** Stops the reader. Call it one time, when the scanner goes away. */
     fun close() {
         analysis.clearAnalyzer()
         reader.close()
@@ -349,26 +290,22 @@ class ScanCamera<T>(
         val crop = proxy.cropRect.toPixelRect()
         reader.read(image, proxy.imageInfo.rotationDegrees, crop)
             .addOnSuccessListener { result -> if (!isPaused) onRead(result) }
-            // The next picture comes when this one is closed.
             .addOnCompleteListener { proxy.close() }
     }
 
     private companion object {
-        /** True when two sizes of the viewfinder have nearly the same aspect ratio: no new view port is necessary. */
         fun similarAspect(a: Pair<Int, Int>, b: Pair<Int, Int>): Boolean {
             val first = a.first.toFloat() / a.second
             val second = b.first.toFloat() / b.second
             return abs(first - second) / maxOf(first, second) < ASPECT_TOLERANCE
         }
 
-        /** The change of the aspect ratio that opens the camera again with a new view port. */
         const val ASPECT_TOLERANCE = 0.25f
     }
 }
 
 private fun Rect.toPixelRect() = PixelRect(left, top, right, bottom)
 
-/** The still picture of [this] proxy in memory: the JPEG bytes, or a bitmap for another format. */
 private fun ImageProxy.toCapturedStill(): CapturedStill {
     val crop = cropRect.toPixelRect()
     val rotation = imageInfo.rotationDegrees
@@ -383,14 +320,6 @@ private fun ImageProxy.toCapturedStill(): CapturedStill {
     }
 }
 
-/**
- * The barcode reader of the scanner. It reads the barcodes of retail packages (EAN-13, EAN-8, UPC-A, UPC-E) and the
- * GS1 2D barcodes (GS1 DataMatrix, and a QR Code or a Data Matrix with a GS1 Digital Link URI). It gives each barcode
- * with a correct check digit in the form of [ScannedCode], including any printed date from GS1 data. A QR Code with no
- * GS1 data, for example a web link, gives nothing: the app does not open it.
- *
- * @param today The date of today, for the century of a GS1 date.
- */
 class BarcodeFrameReader(private val today: () -> CalendarDate = ::deviceToday) : FrameReader<List<ScannedCode>> {
     private val scanner = retailBarcodeReader()
     private val parseExecutor = Dispatchers.Default.asExecutor()
@@ -402,24 +331,12 @@ class BarcodeFrameReader(private val today: () -> CalendarDate = ::deviceToday) 
     override fun close() = scanner.close()
 }
 
-/**
- * The result of one live frame of the date scanner.
- *
- * @property candidates The dates in the text near the scan window.
- * @property observation What the auto capture needs from the frame ([AutoCaptureGate]).
- * @property debug The diagnostic data of the frame, in debug builds with the inspector on, else null.
- */
 data class DateFrameResult(
     val candidates: List<DateCandidate>,
     val observation: LiveObservation? = null,
     val debug: DateScanDebugFrame? = null,
 )
 
-/**
- * Diagnostic snapshot of one live frame for the debug build inspector. The rectangles are in fractions of the upright
- * frame: [visible] is the part that the viewfinder shows, [window] is the scan window, and [band] is the part that the
- * date parser reads.
- */
 data class DateScanDebugFrame(
     val frameNumber: Int,
     val frameWidth: Int,
@@ -436,15 +353,6 @@ data class DateScanDebugFrame(
     val candidates: List<DateCandidate>,
 )
 
-/**
- * Stage 1 of the date scanner: the fast live reader. It reads each frame one time with the text recogniser, with no
- * image processing, and gives the dates in the text near the scan window and what [AutoCaptureGate] needs: the text
- * in the scan window, its box, and the sharpness of the window ([Sharpness]). The slow passes are in
- * [StillDateReader], for a still picture only.
- *
- * @param window The scan window on the viewfinder, or null before the viewfinder has a size. With no window, the
- *   reader uses [NormalizedRect.BAND].
- */
 class DateFrameReader(
     private val order: () -> DateOrder,
     private val window: () -> ScanWindowSpec? = { null },
@@ -464,7 +372,6 @@ class DateFrameReader(
         val windowInCrop = ScanGeometry.windowInCrop(window(), safeCrop, rotationDegrees)
         val windowPixels = ScanGeometry.cropToBuffer(windowInCrop, safeCrop, rotationDegrees)
         val windowRect = ScanGeometry.bufferToUpright(windowPixels, image.width, image.height, rotationDegrees)
-        // The label words of a date are often on the line above or below it.
         val band = windowRect.expand(horizontal = 0.03f, vertical = 0.5f)
         val gateWindow = windowRect.expand(horizontal = 0f, vertical = 0.15f)
         val sharpness = if (image.format == ImageFormat.YUV_420_888 && image.planes.isNotEmpty()) {
@@ -520,7 +427,6 @@ class DateFrameReader(
     override fun close() = recognizer.close()
 }
 
-/** The barcode reader of ML Kit for the formats of retail packages and the GS1 2D barcodes. */
 internal fun retailBarcodeReader(): BarcodeScanner = BarcodeScanning.getClient(
     BarcodeScannerOptions.Builder()
         .setBarcodeFormats(
@@ -534,7 +440,6 @@ internal fun retailBarcodeReader(): BarcodeScanner = BarcodeScanning.getClient(
         .build(),
 )
 
-/** The text and bounds of each line in a live frame or still picture. */
 internal fun Text.toRecognizedBoxes(): List<RecognizedBox> = textBlocks.flatMap { block ->
     block.lines.map { line ->
         val rect = line.boundingBox
@@ -542,10 +447,8 @@ internal fun Text.toRecognizedBoxes(): List<RecognizedBox> = textBlocks.flatMap 
     }
 }
 
-/** The read of a retail barcode or of a GS1 2D barcode, or null for another code ([scannedCode]). */
 internal fun Barcode.scannedCode(today: CalendarDate): ScannedCode? = scannedCode(format, rawValue, today)
 
-/** The date of now in the time zone of the device. */
 fun deviceToday(): CalendarDate {
     val now = System.currentTimeMillis()
     return checkNotNull(CalendarDate.ofInstant(now, TimeZone.getDefault().getOffset(now) / 1000)) { "The clock is out of range" }

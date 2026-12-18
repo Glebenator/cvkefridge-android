@@ -1,3 +1,4 @@
+// Show the result of an action and offer Undo when available.
 package com.cvke.fridge.ui
 
 import androidx.compose.animation.AnimatedContent
@@ -64,24 +65,16 @@ import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.delay
 
-/** The kind of a message. It gives the icon of the message, the colour of the icon, and the haptic signal. */
 enum class NoticeTone {
-    /** The action worked: food added, food used. */
     DONE,
 
-    /** The action deleted something. */
     REMOVED,
 
-    /** Information with no result of an action. */
     INFO,
 
-    /** The action failed, or the app refused it. */
     PROBLEM,
 }
 
-/**
- * A message with its [tone]. The [NoticeHost] sets the time on the screen, so the duration here is not used.
- */
 class NoticeVisuals(
     override val message: String,
     override val actionLabel: String?,
@@ -91,22 +84,10 @@ class NoticeVisuals(
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite
 }
 
-/** The time on the screen of a message with no button. */
 private const val PLAIN_MILLIS = 4_000L
 
-/** The time on the screen of a message with a button ("Undo", "Try again"). */
 private const val ACTION_MILLIS = 8_000L
 
-/**
- * Shows the message of the [state] as a small card that floats above the content: an icon for the kind of the
- * message, the text, and the button of the message. It takes the place of the Material `SnackbarHost`.
- *
- * - The card comes up from below with a fade, and a new message replaces the one on the screen.
- * - A swipe to the side removes the card.
- * - The time does not count down while a finger is on the card. It starts again when the finger goes up, so "Undo"
- *   does not go away below the finger.
- * - The accessibility settings of the device can make the time longer.
- */
 @Composable
 fun NoticeHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     val current = state.currentSnackbarData
@@ -183,7 +164,6 @@ private fun NoticeCard(data: SnackbarData, onHeld: (Boolean) -> Unit) {
                 state = rememberDraggableState { offset += it },
                 orientation = Orientation.Horizontal,
                 onDragStopped = { velocity ->
-                    // A slow drag of a third of the width removes the card, and so does a fast flick.
                     val flick = abs(velocity) > flickSpeed && sign(velocity) == sign(offset)
                     val away = abs(offset) > width / 3f || flick
                     val target = if (away) sign(offset) * width * 1.2f else 0f

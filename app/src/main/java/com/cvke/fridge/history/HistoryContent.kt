@@ -1,3 +1,4 @@
+// Prepare the history of used and discarded food and its totals.
 package com.cvke.fridge.history
 
 import com.cvke.fridge.core.CalendarDate
@@ -6,13 +7,6 @@ import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
 
-/**
- * One use or one throw away of a batch, as the history shows it: the history entry of the core with the name, the
- * category, and the unit of its product now.
- *
- * @property changeId The change of the entry. It is different for each entry.
- * @property quantity The quantity that was taken, in thousandths.
- */
 data class HistoryLine(
     val changeId: String,
     val batchId: String,
@@ -25,7 +19,6 @@ data class HistoryLine(
     val date: CalendarDate,
 )
 
-/** The entries that the list of the history shows. */
 enum class HistoryFilter {
     ALL,
     USED,
@@ -38,34 +31,25 @@ enum class HistoryFilter {
     }
 }
 
-/** How the list names a day: "Today", "Yesterday", or the date. */
 enum class DayName { TODAY, YESTERDAY, DATE }
 
-/** One row of the list of the history: the header of a day, or one entry of that day. */
 sealed interface HistoryItem {
-    /** A key that is different for each row of the list. */
     val key: String
 
     data class Day(val date: CalendarDate, val name: DayName) : HistoryItem {
         override val key: String get() = "day-${date.text}"
     }
 
-    /** One entry. [day] is the name of its day, for screen readers. */
     data class Entry(val line: HistoryLine, val day: DayName) : HistoryItem {
         override val key: String get() = line.changeId
     }
 }
 
-/**
- * The time of the summary: a calendar month in the time zone of the device, or all of the history. The months follow
- * the calendar, so that two summaries do not count the same entry.
- */
 enum class HistoryPeriod {
     THIS_MONTH,
     LAST_MONTH,
     ALL;
 
-    /** True when the [date] is in the period, for the date [today]. */
     fun contains(date: CalendarDate, today: CalendarDate): Boolean = when (this) {
         THIS_MONTH -> date.year == today.year && date.month == today.month
         LAST_MONTH -> {
@@ -77,55 +61,27 @@ enum class HistoryPeriod {
     }
 }
 
-/**
- * The sum of quantities in one unit. A sum never adds two units: 1 l and 500 g are two sums.
- *
- * @property unit The unit, or null for the products that have no unit.
- * @property quantity In thousandths.
- */
 data class QuantityTotal(val unit: MeasureUnit?, val quantity: Long)
 
-/**
- * What one outcome came to in a period.
- *
- * @property batchCount The number of batches with an entry of the outcome. A batch with two entries counts one time.
- *   A batch that was partly used and partly thrown away counts for each of the two outcomes.
- * @property quantities The quantities of the entries, one sum for each unit, in the order of the units.
- */
 data class OutcomeTotal(val batchCount: Int, val quantities: List<QuantityTotal>)
 
-/** A product, with the number of its batches that were thrown away in a period. */
 data class ThrownAwayProduct(val productId: String, val name: String, val category: Category, val batchCount: Int)
 
-/**
- * The summary of a period: what was used, what was thrown away, and the products that were thrown away most often.
- * It has counts and quantities only. The app does not calculate money or other values that it does not have.
- */
 data class HistorySummary(val used: OutcomeTotal, val thrownAway: OutcomeTotal, val mostThrownAway: List<ThrownAwayProduct>) {
-    /** True when nothing was used or thrown away in the period. */
     val isEmpty: Boolean
         get() = used.batchCount == 0 && thrownAway.batchCount == 0
 }
 
-/**
- * What the history shows, calculated from the inventory and the date of today. The history of the core has an entry
- * for each use and each throw away. A delete removes the entries of the deleted batch or product, and an undo removes
- * the entry of the undone change, so they are not here.
- *
- * @property lines All entries, the newest first: the later date first, and on one date the later change first.
- */
 data class HistoryContent(
     val lines: List<HistoryLine>,
     private val items: Map<HistoryFilter, List<HistoryItem>>,
     private val summaries: Map<HistoryPeriod, HistorySummary>,
 ) {
-    /** The rows of the list for the [filter]. */
     fun items(filter: HistoryFilter): List<HistoryItem> = items.getValue(filter)
 
     fun summary(period: HistoryPeriod): HistorySummary = summaries.getValue(period)
 
     companion object {
-        /** The largest number of products in the list of the products that were thrown away most often. */
         const val MOST_THROWN_AWAY = 3
 
         fun of(inventory: Inventory, today: CalendarDate): HistoryContent {
@@ -137,9 +93,7 @@ data class HistoryContent(
             )
         }
 
-        /** The entries of the history with their products, the newest first. An entry with no product is not shown. */
         fun lines(inventory: Inventory): List<HistoryLine> {
-            // A stable date sort keeps later changes first within each day.
             return inventory.history.asReversed().mapNotNull { entry ->
                 val product = inventory.product(entry.productId) ?: return@mapNotNull null
                 HistoryLine(
@@ -149,7 +103,6 @@ data class HistoryContent(
             }.sortedByDescending { it.date }
         }
 
-        /** The rows of the list: for each day with an entry for the [filter], its header and then its entries. */
         fun items(lines: List<HistoryLine>, filter: HistoryFilter, today: CalendarDate): List<HistoryItem> = buildList {
             var day: CalendarDate? = null
             for (line in lines) {
@@ -161,7 +114,6 @@ data class HistoryContent(
             }
         }
 
-        /** "Today" and "Yesterday" for these two dates. A date after today, for example after a change of the clock, is a date. */
         fun dayName(date: CalendarDate, today: CalendarDate): DayName = when (today.daysUntil(date)) {
             0 -> DayName.TODAY
             -1 -> DayName.YESTERDAY
@@ -177,22 +129,16 @@ data class HistoryContent(
             )
         }
 
-        /** The batches and the quantities of the entries with the [outcome]. */
         fun total(lines: List<HistoryLine>, outcome: Outcome): OutcomeTotal {
             val matching = lines.filter { it.outcome == outcome }
             return OutcomeTotal(matching.distinctBy { it.batchId }.size, totals(matching))
         }
 
-        /** One sum for each unit, in the order of [MeasureUnit]. The sum of the products with no unit is last. */
         fun totals(lines: List<HistoryLine>): List<QuantityTotal> = lines
             .groupBy { it.unit }
             .map { (unit, group) -> QuantityTotal(unit, group.sumOf { it.quantity }) }
             .sortedBy { it.unit?.ordinal ?: Int.MAX_VALUE }
 
-        /**
-         * The products with the most batches that were thrown away, not more than [limit]. With the same number, the
-         * product that was thrown away last comes first, and then the name decides.
-         */
         fun mostThrownAway(lines: List<HistoryLine>, limit: Int): List<ThrownAwayProduct> = lines
             .filter { it.outcome == Outcome.THROWN_AWAY }
             .groupBy { it.productId }

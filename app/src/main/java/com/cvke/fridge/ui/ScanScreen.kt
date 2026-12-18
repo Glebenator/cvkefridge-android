@@ -1,3 +1,4 @@
+// Scan a product barcode and show the lookup result.
 package com.cvke.fridge.ui
 
 import android.Manifest
@@ -116,42 +117,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-/** What a scanner can do with the camera. */
 private enum class CameraAccess {
-    /** The device has no camera. */
     NONE,
 
-    /** The app did not ask for the camera yet. The screen explains the permission before Android asks. */
     ASK,
 
-    /** The person did not allow the camera. The app can ask again. */
     DENIED,
 
-    /** The person did not allow the camera, and Android does not ask again. Only the settings of the app can change it. */
     BLOCKED,
     GRANTED,
 }
 
-/**
- * The barcode scanner. The camera reads the barcode, and the app looks up the product. The add form then opens with
- * the values of the lookup. The person can also type the barcode, or add the food by hand. These two buttons are
- * always there, so the scanner works with no camera and with no permission.
- *
- * Before Android asks for the camera, the screen explains why the app needs it. When the camera is off, the screen
- * says so, with the action that turns it on. The panel below the camera says what leaves the phone: the barcode
- * number goes to Open Food Facts, and nothing else.
- *
- * A read gives a short vibration, and screen readers hear the lookup. One package gives one scan
- * ([ScanDebouncer]). During a lookup and after a failed lookup the camera does not read.
- *
- * The snackbar is at the bottom of the camera area, above the panel. After "Save and scan next", the message "… added"
- * with "Undo" then does not cover the buttons of the panel, and "Undo" stays available.
- *
- * A GS1 2D barcode can also give the printed date ([com.cvke.fridge.lookup.Gs1]). The add form then opens with that
- * date.
- *
- * @param readsWithoutCamera The reads that do not come from the camera ([ScanRead]). The app has none.
- */
 @Composable
 fun ScanScreen(
     viewModel: FridgeViewModel,
@@ -163,7 +139,6 @@ fun ScanScreen(
 ) {
     val lookup = viewModel.lookup.collectAsStateWithLifecycle().value
     var typing by rememberSaveable { mutableStateOf(false) }
-    // The last read that the scanner looked up. When the scanner opens again, it ignores this read for a short time.
     var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
     val idle = lookup is LookupState.Idle && !typing
 
@@ -173,7 +148,6 @@ fun ScanScreen(
             onOpenForm(lookup.scanned, lookup.productId)
         }
     }
-    // "again" is true only for "Try again": that lookup sends a request also when the lookup pause is on.
     fun lookUp(code: ScannedCode, again: Boolean = false) {
         lastKey = code.key
         viewModel.lookUp(code, again)
@@ -226,7 +200,6 @@ fun ScanScreen(
     }
 }
 
-/** Both scanners share permission handling, camera controls, and a scrollable panel. */
 @Composable
 internal fun ScannerScaffold(
     camera: ScanCamera<*>,
@@ -282,7 +255,6 @@ internal fun ScannerScaffold(
                 } else {
                     AccessMessage(access, requestCamera, config)
                 }
-                // Keep Undo above the panel and clear of the navigation bar on wide screens.
                 if (snackbar != null) {
                     NoticeHost(
                         snackbar,
@@ -322,7 +294,6 @@ internal fun ScannerScaffold(
     }
 }
 
-/** The scan window height is a fraction of its width. A barcode is taller than a line of text. */
 internal class ScannerConfig(
     @param:StringRes val title: Int,
     val screenTag: String,
@@ -351,13 +322,8 @@ private val BARCODE_SCANNER = ScannerConfig(
     description = R.string.scan_camera_description,
 )
 
-/** A picture of about 1280 x 720 pixels is sufficient for a barcode, and the reader stays fast. */
 private val BARCODE_PICTURE = PixelSize(1280, 720)
 
-/**
- * The camera access of a scanner, and the function that asks Android for it. The access is read again each time the
- * screen comes back, for example from the settings of the app.
- */
 @Composable
 private fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
     val context = LocalContext.current
@@ -367,8 +333,6 @@ private fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
     fun mayAskAgain() = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true
 
     var granted by remember { mutableStateOf(isGranted()) }
-    // True after the person did not allow the camera: in an earlier session (Android then permits a second
-    // question), or in the question of this screen.
     var refused by rememberSaveable { mutableStateOf(false) }
     var blocked by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -394,14 +358,6 @@ private fun rememberCameraAccess(): Pair<CameraAccess, () -> Unit> {
     return access to { launcher.launch(Manifest.permission.CAMERA) }
 }
 
-/**
- * The picture of the camera with the scan window. A tap focuses the camera on that point. After some seconds with no
- * read, the hint below the window says what helps.
- *
- * @param hint A hint in the place of the hints of [texts], or null.
- * @param highlightWindow True to show a stronger frame on the scan window, for example while the text in it is stable.
- * @param onScanWindow Gets the scan window in the pixels of the camera area, each time the area changes its size.
- */
 @Composable
 private fun CameraView(
     camera: ScanCamera<*>,
@@ -469,7 +425,6 @@ private fun CameraView(
         }
         ScanWindow(windowHeightRatio, highlightWindow)
         overlay()
-        // While the reader does not read (a lookup, or a date to confirm), the hint has nothing to say.
         if (reading) Surface(
             Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 480.dp),
             shape = MaterialTheme.shapes.large,
@@ -486,7 +441,6 @@ private fun CameraView(
     }
 }
 
-/** Gives the rotation of the display to [onRotation] now and after each change, also a turn by 180 degrees. */
 @Composable
 private fun DisplayRotation(onRotation: (Int) -> Unit) {
     val view = LocalView.current
@@ -509,20 +463,14 @@ private fun DisplayRotation(onRotation: (Int) -> Unit) {
     }
 }
 
-/** The largest width of the scan window. */
 private val SCAN_WINDOW_MAX_WIDTH = 340.dp
 
-/** The scan window in the middle of a camera area of [width] by [height] pixels. */
 private fun scanWindowRect(width: Float, height: Float, heightRatio: Float, maxWidth: Float): Rect {
     val windowWidth = minOf(width * 0.8f, maxWidth)
     val windowHeight = minOf(windowWidth * heightRatio, height * 0.5f)
     return Rect((width - windowWidth) / 2, (height - windowHeight) / 2, (width + windowWidth) / 2, (height + windowHeight) / 2)
 }
 
-/**
- * The window in the middle of the camera picture: the picture outside it is darker, and the window has a frame. With
- * [highlight], the frame is wider and has the primary colour.
- */
 @Composable
 private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
     val scheme = MaterialTheme.colorScheme
@@ -545,7 +493,6 @@ private fun ScanWindow(heightRatio: Float, highlight: Boolean) {
     }
 }
 
-/** The explanation of the camera permission, or the reason why the camera is off, with the action that helps. */
 @Composable
 private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: ScannerConfig) {
     val context = LocalContext.current
@@ -567,7 +514,6 @@ private fun AccessMessage(access: CameraAccess, onAllow: () -> Unit, texts: Scan
     }
 }
 
-/** An icon, a title, a text, and an optional action, in the middle of the camera area. */
 @Composable
 private fun Message(
     @DrawableRes icon: Int,
@@ -661,7 +607,6 @@ internal fun ScannerActionRow(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** A failed lookup: what failed, and three ways to continue. The barcode stays for "Try again" and "Enter by hand". */
 @Composable
 private fun Failed(failed: LookupState.Failed, onScanAgain: () -> Unit, onTryAgain: () -> Unit, onEnterByHand: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -688,10 +633,6 @@ private fun Failed(failed: LookupState.Failed, onScanAgain: () -> Unit, onTryAga
     }
 }
 
-/**
- * The dialog for a typed barcode. It accepts the digits with spaces or hyphens. "Look up" shows the problem of a text
- * that is not a barcode.
- */
 @Composable
 private fun BarcodeDialog(onLookUp: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -743,5 +684,4 @@ private fun BarcodeDialog(onLookUp: (String) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/** The time with no barcode after which the hint says what helps. */
 private const val SLOW_HINT_MILLIS = 10_000L

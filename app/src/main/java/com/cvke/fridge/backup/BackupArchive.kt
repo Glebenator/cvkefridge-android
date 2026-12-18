@@ -1,3 +1,4 @@
+// Write and check local backup files before a restore.
 package com.cvke.fridge.backup
 
 import com.cvke.fridge.core.ChangeCodec
@@ -30,7 +31,6 @@ import kotlinx.serialization.json.Json
 
 internal typealias PhotoProgress = (completed: Int, total: Int) -> Unit
 
-/** The checked copy stays in private storage until the person cancels or confirms. */
 internal class CheckedBackup(
     val createdAt: Long,
     val log: BackupLog,
@@ -40,7 +40,6 @@ internal class CheckedBackup(
 ) {
     val summary = BackupSummary(log.inventory, photoNames.size, log.changes.size)
 
-    /** Check the private files again after the person finishes the review, before moving any live file. */
     suspend fun verify(progress: PhotoProgress = { _, _ -> }) {
         checkBackup(File(folder, RestoreFiles.PHOTOS).list()?.size == photoNames.size)
         val buffer = BackupBuffer()
@@ -49,7 +48,6 @@ internal class CheckedBackup(
             FileChannel.open(file.toPath(), READ, WRITE).use { channel ->
                 val actual = buffer.copyChecked(Channels.newInputStream(channel), null, expected.size)
                 checkBackup(actual == expected)
-                // Only a confirmed restore needs durable files. A cancelled preview can be discarded.
                 channel.force(true)
             }
             if (file.name != RestoreFiles.LOG) progress(++photos, photoNames.size)
@@ -57,10 +55,6 @@ internal class CheckedBackup(
     }
 }
 
-/**
- * The Android backup contains only the change log, one JPEG per product that has a photo, and an index.
- * The digests detect damage. A person with the file can read it and can also make a different valid file.
- */
 internal class BackupArchive(
     private val buffer: BackupBuffer = BackupBuffer(),
     private val progress: PhotoProgress = { _, _ -> },
@@ -92,7 +86,6 @@ internal class BackupArchive(
             }
             zip.closeEntry()
             val hashes = linkedMapOf<String, String>()
-            // Android has already compressed the JPEGs. Store their bytes without another compression pass.
             zip.setLevel(Deflater.NO_COMPRESSION)
             for ((id, photo) in photos.toSortedMap()) {
                 checkBackup(log.inventory.product(id) != null)
@@ -118,7 +111,6 @@ internal class BackupArchive(
         checkSize(file.length() <= MAX_FILE_BYTES)
     }
 
-    /** Never use a name from the ZIP as an output path. Each restored photo gets a new local name. */
     suspend fun read(file: File, folder: File): CheckedBackup {
         checkDirectory(file)
         ZipFile(file).use { zip ->
@@ -169,7 +161,6 @@ internal class BackupArchive(
         return result
     }
 
-    /** Bound the ZIP directory before ZipFile allocates memory. Version 1 has no ZIP comment or ZIP64 records. */
     private fun checkDirectory(file: File) {
         val length = file.length()
         checkSize(length <= MAX_FILE_BYTES)
@@ -207,7 +198,6 @@ internal class BackupArchive(
 
 internal data class CopyResult(val size: Long, val sha256: String)
 
-/** Reuse one buffer for an operation. Check actual lengths even if a provider reports a different size. */
 internal class BackupBuffer {
     private val bytes = ByteArray(32 * 1024)
 

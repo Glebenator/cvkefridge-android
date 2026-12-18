@@ -1,3 +1,4 @@
+// Provide controls for reminder times and notification settings.
 package com.cvke.fridge.ui
 
 import android.text.format.DateFormat
@@ -31,10 +32,6 @@ import com.cvke.fridge.ui.theme.IconTile
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-/**
- * A time on the clock of the device, with the 12-hour or the 24-hour clock of the settings of Android: "9:00 AM" or
- * "09:00".
- */
 @Composable
 fun timeText(time: LocalTime): String {
     val context = LocalContext.current
@@ -45,16 +42,10 @@ fun timeText(time: LocalTime): String {
     }
 }
 
-/** The lead time in words: "On the expiry date", "1 day before the expiry date". */
 @Composable
 fun leadText(days: Int): String =
     if (days == 0) stringResource(R.string.reminders_lead_same_day) else pluralStringResource(R.plurals.reminders_lead_days, days, days)
 
-/**
- * The offer of reminders on Home. Home shows it when the inventory has food with an expiry date and the person did not
- * turn reminders on or close the offer. "Turn on" explains the notification permission before Android asks for it.
- * "Not now" closes the offer for good: the switch in the settings stays.
- */
 @Composable
 fun ReminderOffer(settings: ReminderSettings, onTurnOn: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme

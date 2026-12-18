@@ -1,3 +1,4 @@
+// Check effective batch dates against the shared test cases.
 package com.cvke.fridge.core
 
 import com.cvke.fridge.core.SpecFiles.batch
@@ -16,7 +17,6 @@ import org.junit.Test
 class GoodUntilVectorsTest {
     private val file = "good-until.json"
 
-    // The vector file has its own table of foods, in the format of foods.json.
     private val foods = FoodTable.decode(SpecFiles.text("vectors/$file"))
 
     private fun dates(case: JsonObject) =

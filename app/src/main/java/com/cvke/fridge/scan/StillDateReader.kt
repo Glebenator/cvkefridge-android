@@ -1,3 +1,4 @@
+// Find dates in a still image of a package.
 package com.cvke.fridge.scan
 
 import android.graphics.Bitmap
@@ -28,14 +29,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/**
- * A still picture of the camera, in memory only: the JPEG bytes of the camera, or a bitmap for another format. The app
- * writes no file, and keeps the picture only for the time of one read.
- *
- * @property bufferWidth The width of the picture as the camera gives it, before the turn.
- * @property crop The part of the picture that the viewfinder shows, in the pixels of the picture before the turn.
- * @property rotationDegrees The clockwise turn that makes the picture upright.
- */
 class CapturedStill(
     val jpeg: ByteArray?,
     val bitmap: Bitmap?,
@@ -45,7 +38,6 @@ class CapturedStill(
     val rotationDegrees: Int,
 )
 
-/** One pass of the still reader, for the debug inspector. */
 data class StillPassDebug(
     val label: String,
     val width: Int,
@@ -55,7 +47,6 @@ data class StillPassDebug(
     val millis: Long,
 )
 
-/** What the still reader did with the last still picture, for the debug inspector. */
 data class StillDebugSummary(
     val trigger: CaptureTrigger,
     val stillWidth: Int,
@@ -70,33 +61,12 @@ data class StillDebugSummary(
     val enhancedPreview: Bitmap?,
 )
 
-/**
- * The result of a still read.
- *
- * @property previewCrop A small picture of the read strip, for the person to compare with the package. Null when the
- *   still could not be decoded. The scanner keeps it in memory only, while it shows the result.
- */
 data class StillReadResult(
     val candidates: List<DateCandidate>,
     val previewCrop: Bitmap?,
     val debug: StillDebugSummary?,
 )
 
-/**
- * Stage 2 of the date scanner: reads the printed date in a still picture of high resolution. The passes go from fast
- * and plain to slow and special, and the read stops at the first pass that finds a date:
- *
- * 1. The original colour strip around the scan window, at full resolution, upright. Best for sharp print, thermal
- *    labels, and cartons.
- * 2. A taller and wider strip with local contrast and no blur. For faint, glossy, or etched print, and for label words
- *    above or below the window.
- * 3. A square around the window, turned 90 and 270 degrees. For dates that go up or down on cans and bottle necks.
- * 4. The dot-matrix presets of [DotMatrixEnhancer] on the strip of pass 1. Only when no other pass found a date, so
- *    they help inkjet dates and do not change the read of sharp print.
- *
- * Each pass joins the text boxes of one row ([DateLineLayout.mergeVisualRows]) and finds the dates ([PrintedDates]).
- * The read runs on [Dispatchers.Default].
- */
 class StillDateReader(
     private val order: () -> DateOrder,
     private val today: () -> CalendarDate = ::deviceToday,
@@ -106,10 +76,6 @@ class StillDateReader(
     @Volatile
     private var closed = false
 
-    /**
-     * Reads [still] around [window], a rectangle in fractions of the upright crop of the still. With [debug], the
-     * result has a [StillDebugSummary].
-     */
     suspend fun read(still: CapturedStill, window: NormalizedRect, trigger: CaptureTrigger, debug: Boolean): StillReadResult =
         withContext(Dispatchers.Default) {
             val start = SystemClock.elapsedRealtime()
@@ -217,13 +183,11 @@ class StillDateReader(
             )
         }
 
-    /** Stops the text recogniser. Call it one time, when the scanner goes away. */
     fun close() {
         closed = true
         recognizer.close()
     }
 
-    /** A failed read gives no text. Cancellation still stops the remaining passes. */
     private suspend fun recognize(bitmap: Bitmap): List<RecognizedBox> {
         if (closed) return emptyList()
         return try {
@@ -236,13 +200,10 @@ class StillDateReader(
     }
 
     private companion object {
-        /** The longest side of a decoded strip. A strip of a 12 MP still is smaller, so it keeps its full resolution. */
         const val MAX_ORIGINAL_SIDE = 3_200
 
-        /** The longest side of the square of pass 3. */
         const val MAX_ROTATED_SIDE = 2_000
 
-        /** The width of the picture of the read strip on the result panel. */
         const val PREVIEW_MAX_WIDTH = 720
 
         fun enhance(bitmap: Bitmap, preset: EnhancePreset): Bitmap? =
@@ -267,7 +228,6 @@ private inline fun <T> Bitmap.useRecycled(block: (Bitmap) -> T): T = try {
 private fun Bitmap.rotated(degrees: Int): Bitmap =
     Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, false)
 
-/** Decodes the parts of a [CapturedStill], upright, with no decode of the full picture for a JPEG. */
 private class StillSource private constructor(
     private val still: CapturedStill,
     private val decoder: BitmapRegionDecoder?,
@@ -276,12 +236,10 @@ private class StillSource private constructor(
         ?: still.bitmap?.let { PixelRect(0, 0, it.width, it.height) }
         ?: PixelRect(0, 0, 0, 0)
 
-    /** The crop of the still in the decoded picture. A crop out of the picture means the camera already cut it. */
     private val crop: PixelRect = still.crop.let { crop ->
         if (crop.isEmpty || crop.left < 0 || crop.top < 0 || crop.right > bounds.right || crop.bottom > bounds.bottom) bounds else crop
     }
 
-    /** [region], in fractions of the upright crop, as an upright bitmap with a longest side of at most [maxSide]. */
     fun decode(region: NormalizedRect, maxSide: Int): Bitmap? {
         val rect = ScanGeometry.cropToBuffer(region, crop, still.rotationDegrees)
         if (rect.isEmpty) return null
@@ -331,7 +289,6 @@ private class StillSource private constructor(
     }
 }
 
-/** Waits for the result of a task of ML Kit with no block of the thread. */
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
     addOnCompleteListener(Dispatchers.Default.asExecutor()) { task ->
         val error = task.exception

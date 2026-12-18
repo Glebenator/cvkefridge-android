@@ -1,3 +1,4 @@
+// Prepare the calendar dates and selection for the Home screen.
 package com.cvke.fridge.ui
 
 import com.cvke.fridge.core.CalendarDate
@@ -5,9 +6,7 @@ import com.cvke.fridge.core.Freshness
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** A calendar year and month (month 1..12) displayed by the Home calendar. */
 data class CalendarMonth(val year: Int, val month: Int) {
-    /** Shifts this month forward or backward by [delta] months. */
     fun plusMonths(delta: Int): CalendarMonth {
         val total = year * 12 + (month - 1) + delta
         val nextYear = Math.floorDiv(total, 12)
@@ -15,7 +14,6 @@ data class CalendarMonth(val year: Int, val month: Int) {
         return CalendarMonth(nextYear, nextMonth)
     }
 
-    /** The first day of this month. */
     fun firstDay(): CalendarDate = checkNotNull(CalendarDate.of(year, month, 1))
 
     companion object {
@@ -23,19 +21,12 @@ data class CalendarMonth(val year: Int, val month: Int) {
     }
 }
 
-/**
- * One day cell in the Home expiry calendar.
- *
- * @property inMonth True when the date belongs to the displayed month (always true in week view).
- * @property batches Active batches whose good-until date falls on [date], sorted consistently.
- */
 data class CalendarDayCell(
     val date: CalendarDate,
     val inMonth: Boolean,
     val isToday: Boolean,
     val batches: List<CalendarBatch>,
 ) {
-    /** Up to 3 freshness indicator dots ordered by urgency (expired, expiring, fresh). */
     val dotFreshnesses: List<Freshness>
         get() = if (batches.isEmpty()) {
             emptyList()
@@ -58,16 +49,10 @@ data class CalendarDayCell(
     }
 }
 
-/** Pure grid and navigation calculations for the Home expiry calendar. */
 object HomeCalendar {
-    /** The seven days of the week starting with [firstDayOfWeek]. */
     fun weekdayOrder(firstDayOfWeek: DayOfWeek): List<DayOfWeek> =
         List(7) { offset -> firstDayOfWeek.plus(offset.toLong()) }
 
-    /**
-     * Full week rows covering [month], aligned to [firstDayOfWeek]. Always returns a multiple of 7 cells (28, 35, or
-     * 42) so the grid renders complete weeks.
-     */
     fun monthCells(
         month: CalendarMonth,
         firstDayOfWeek: DayOfWeek,
@@ -82,7 +67,6 @@ object HomeCalendar {
         return cells(start, totalCells, today, scheduled, month)
     }
 
-    /** The seven day cells of the week containing [anchor], aligned to [firstDayOfWeek]. */
     fun weekCells(
         anchor: CalendarDate,
         firstDayOfWeek: DayOfWeek,
@@ -112,7 +96,6 @@ object HomeCalendar {
         )
     }
 
-    /** The earliest date strictly after [after] that has at least one scheduled batch, or null if none. */
     fun nextScheduledDate(after: CalendarDate, scheduled: Map<CalendarDate, List<CalendarBatch>>): CalendarDate? =
         scheduled.asSequence().filter { (date, batches) -> date > after && batches.isNotEmpty() }.minOfOrNull { it.key }
 }

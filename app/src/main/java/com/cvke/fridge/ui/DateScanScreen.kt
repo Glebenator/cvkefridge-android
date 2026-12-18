@@ -1,3 +1,4 @@
+// Show the date scanner and let the person check the result.
 package com.cvke.fridge.ui
 
 import android.graphics.Bitmap
@@ -85,7 +86,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
-/** The release build uses the empty implementation. The camera thread reads [capturing]. */
 internal interface DateScanDebugger {
     val capturing: Boolean get() = false
     fun onFrame(frame: DateScanDebugFrame) = Unit
@@ -97,31 +97,6 @@ internal interface DateScanDebugger {
     @Composable fun Panel(gate: GateState, text: LiveText, zoom: Float) = Unit
 }
 
-/**
- * The date scanner. The camera reads the text near the printed date, the phone recognises the text with the model in
- * the app, and [PrintedDates] finds the dates in it. Nothing leaves the phone, and the app keeps no picture.
- *
- * The scanner has two stages. The live reader ([DateFrameReader]) reads the camera frames quickly, and
- * [AutoCaptureGate] decides when the date-like text in the scan window is stable and sharp. The camera then takes a
- * still picture of high resolution, in memory, and [StillDateReader] reads it with more passes. "Read the date" takes
- * the still picture at once, for a date that the live reader cannot see, for example an embossed date. While the still
- * reader reads, the live reader stops. When the still picture has no date, the screen says what helps, and the camera
- * reads again.
- *
- * The scan never saves by itself. The panel shows the date as a question: "Is this the date on the package?", with the
- * photo of the read text, the text that the phone read, and the label words. The photo stays in memory only while the
- * result shows. When the text can be more than one date, the panel shows each date, in the order of the locale, and
- * the person selects one. A date long ago, a date with no year, and a month with no day each have a note. "Use this
- * date" gives the date to the form, which keeps it as a printed date, with the date type that the label words give
- * ([DateKind.dateType]). "Scan again" starts the camera again.
- *
- * The camera permission, the hints, and the layout are those of the barcode scanner ([ScanScreen]). "Enter the date"
- * opens the date picker, so the screen also works with no camera and with no permission. A date from the picker has no
- * label words, so it gives no date type.
- *
- * @param readsWithoutCamera The reads that do not come from the camera ([ScanRead]). The app has none. They go to the
- *   date parser and to the confirmation of two reads ([DateScanDebouncer]), with no still picture.
- */
 @Composable
 fun DateScanScreen(
     onUse: (ScannedDate) -> Unit,
@@ -130,9 +105,7 @@ fun DateScanScreen(
 ) {
     var result by rememberSaveable(stateSaver = jsonSaver<List<DateCandidate>?>()) { mutableStateOf<List<DateCandidate>?>(null) }
     var entering by rememberSaveable { mutableStateOf(false) }
-    // The dates of the last result. When the camera reads again, it ignores them for a short time.
     var lastResult by rememberSaveable(stateSaver = jsonSaver<List<DateCandidate>?>()) { mutableStateOf<List<DateCandidate>?>(null) }
-    // The photo of the read text, in memory only, while the result shows.
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var stillReading by remember { mutableStateOf(false) }
     var noDate by remember { mutableStateOf(false) }
@@ -146,7 +119,6 @@ fun DateScanScreen(
     val haptics = LocalHapticFeedback.current
     val debouncer = remember { DateScanDebouncer() }
     val gate = remember { AutoCaptureGate() }
-    // The dates that the live reader confirmed, with the time. A still picture with no date uses them.
     val liveConfirmed = remember { AtomicReference<Pair<Long, List<DateCandidate>>?>(null) }
     val scanWindow = remember { AtomicReference<ScanWindowSpec?>(null) }
     LaunchedEffect(reading) { if (reading) debouncer.ignore(lastResult, SystemClock.elapsedRealtime()) }
@@ -179,7 +151,6 @@ fun DateScanScreen(
     DisposableEffect(stillReader) { onDispose { stillReader.close() } }
     val scope = rememberCoroutineScope()
 
-    /** Takes a still picture for [trigger] and reads it. The live reader stops until the read ends. */
     fun ScanCamera<*>.capture(trigger: CaptureTrigger) {
         if (stillReading) return
         stillReading = true
@@ -195,7 +166,6 @@ fun DateScanScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // A still picture that cannot be decoded or read gives no date. The camera reads again.
                 null
             }
             stillReading = false
@@ -221,7 +191,6 @@ fun DateScanScreen(
             val now = SystemClock.elapsedRealtime()
             val confirmed = confirmLive(frame.candidates, now)
             if (!state.value.canCapture) {
-                // With no still capture, the dates that the live reader confirmed are the result.
                 if (confirmed != null) show(confirmed, null)
             } else {
                 if (confirmed != null) liveConfirmed.set(now to confirmed)
@@ -317,7 +286,6 @@ fun DateScanScreen(
     }
 }
 
-/** Toggles between 1x and 2x zoom so small printed dates can focus cleanly. */
 @Composable
 private fun ZoomButton(camera: ScanCamera<*>, zoomRatio: Float) {
     val zoomed = zoomRatio >= 1.5f
@@ -330,11 +298,6 @@ private fun ZoomButton(camera: ScanCamera<*>, zoomRatio: Float) {
     }
 }
 
-/**
- * The dates that the camera read, as a question, below the [photo] of the read text. One date has "Use this date".
- * With more than one date, each date is an item of a list, and a tap on an item uses that date. Screen readers hear
- * the question when it comes.
- */
 @Composable
 private fun DateResult(
     candidates: List<DateCandidate>,
@@ -394,10 +357,6 @@ private fun DateResult(
     }
 }
 
-/**
- * One date that the camera read: the date in the long format of the locale, the read text, the label, and the notes.
- * With [onUse], a tap on the card uses the date.
- */
 @Composable
 private fun CandidateCard(candidate: DateCandidate, index: Int, onUse: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
@@ -434,7 +393,6 @@ private fun CandidateCard(candidate: DateCandidate, index: Int, onUse: (() -> Un
     }
 }
 
-/** The order of the day and the month in the short date format of the [locale]. */
 private fun dateOrder(locale: Locale): DateOrder {
     val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale)
     val day = pattern.indexOf('d')
@@ -456,11 +414,8 @@ private val DATE_SCANNER = ScannerConfig(
     description = R.string.date_scan_camera_description,
 )
 
-/** Small print needs a larger picture than a barcode. */
 private val TEXT_PICTURE = PixelSize(1920, 1080)
 
-/** The time that the message "no date" shows after a still picture with no date. */
 private const val NO_DATE_MILLIS = 5_000L
 
-/** The dates that the live reader confirmed count for a still picture with no date for this time. */
 private const val LIVE_FALLBACK_MILLIS = 4_000L

@@ -1,3 +1,4 @@
+// Check repeat purchase defaults and recent foods.
 package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Batch
@@ -18,7 +19,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The values of "Add again" and the list of recent foods, from a change log. */
 class AddAgainTest {
     private val today = date("2026-11-12")
 
@@ -51,7 +51,6 @@ class AddAgainTest {
             ChangeBody.BatchThrownAway("j1", 500, date("2026-10-25")),
             ChangeBody.BatchUsed("t1", 1_000, date("2026-10-08")),
             ChangeBody.BatchUsed("t2", 2_000, date("2026-10-09")),
-            // The storage area can go when no active batch is in it.
             ChangeBody.StorageAreaDeleted("cellar"),
             ChangeBody.BatchUsed("s1", 400, date("2026-11-06")),
             ChangeBody.BatchUsed("m3", 1_000, date("2026-11-03")),
@@ -64,9 +63,7 @@ class AddAgainTest {
 
     @Test
     fun theNewestBatchGivesTheStorageAreaAndTheMostCommonQuantityWins() {
-        // The batches of milk had 1 l, 2 l, and 1 l when they were added. A use and a throw away do not change that.
         assertEquals(AgainValues("freezer", 1_000), AddAgain.values(inventory, "milk"))
-        // A batch that is still active counts with the quantity that it had at the start.
         assertEquals(AgainValues("fridge", 1_000), AddAgain.values(inventory, "soup"))
     }
 
@@ -85,8 +82,6 @@ class AddAgainTest {
 
     @Test
     fun theRecentFoodsAreTheProductsThatWereAddedUsedOrThrownAwayLastFirst() {
-        // Milk was used last (c21), then soup (c20), tea (c18), and jam (c16). Soup is still in the inventory. Salt
-        // has no batch.
         val recent = AddAgain.recent(inventoryLog, inventory)
         assertEquals(listOf("milk" to 21L, "soup" to 20L, "tea" to 18L, "jam" to 16L), recent.map { it.product.id to it.at })
         assertEquals(listOf("milk", "soup"), AddAgain.shown(recent, emptyMap(), limit = 2).map { it.id })
@@ -97,7 +92,6 @@ class AddAgainTest {
     @Test
     fun aRemovedFoodComesBackAfterTheNextAddUseOrThrowAway() {
         val recent = AddAgain.recent(inventoryLog, inventory)
-        // The person removed soup after its last use, and tea before its last use.
         val hidden = mapOf("soup" to 20L, "tea" to 17L)
         assertEquals(listOf("milk", "tea", "jam"), AddAgain.shown(recent, hidden).map { it.id })
     }
@@ -121,17 +115,14 @@ class AddAgainTest {
         assertEquals("1", form.quantity)
         assertEquals(ExpiryInput.Suggested, form.expiry)
 
-        // The new batch goes to the same product. Its expiry date is the estimate for the freezer from today.
         val action = checkNotNull(form.action(inventory.products, inventory.storageAreas, foods, today))
         assertEquals("milk", action.productId)
         assertEquals(1_000L, action.quantity)
         assertEquals(ExpiryDate(date("2027-02-10"), ExpirySource.ESTIMATED), action.expiry)
 
-        // A product with no storage area and a fraction keeps the start storage area and the decimal sign.
         val jam = inventory.products.single { it.id == "jam" }
         val jamForm = AddFoodForm.again(jam, AgainValues(null, 1_500), startArea = "fridge", decimalSeparator = ',')
         assertEquals("fridge" to "1,5", jamForm.storageAreaId to jamForm.quantity)
-        // No food of the table: no estimate, so no expiry date. The form never takes an earlier date.
         assertEquals(null, jamForm.action(inventory.products, inventory.storageAreas, foods, today)?.expiry)
     }
 

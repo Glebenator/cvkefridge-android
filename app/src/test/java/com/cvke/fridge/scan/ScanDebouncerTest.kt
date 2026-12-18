@@ -1,10 +1,10 @@
+// Check that repeated readings produce a single barcode scan.
 package com.cvke.fridge.scan
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** One package gives one scan, and a single wrong read gives none. */
 class ScanDebouncerTest {
     @Test
     fun aBarcodeCountsAfterTwoReadsWithinOneSecond() {
@@ -29,7 +29,6 @@ class ScanDebouncerTest {
         debouncer.read("3017620422003", 0)
         debouncer.read("3017620422003", 100)
         repeat(10) { assertNull(debouncer.read("3017620422003", 200L + it * 250)) }
-        // Another package counts at once.
         debouncer.read("5449000000996", 2_800)
         assertEquals("5449000000996", debouncer.read("5449000000996", 2_900))
         assertNull(debouncer.read("5449000000996", 3_000))

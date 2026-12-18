@@ -1,3 +1,4 @@
+// Read the shared specification files for core tests.
 package com.cvke.fridge.core
 
 import java.io.File
@@ -12,7 +13,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 
-/** Finds the `spec/` folder of the repository and loads the vector files in it. */
 internal object SpecFiles {
     private fun fail(message: String): Nothing = throw AssertionError(message)
 
@@ -21,10 +21,8 @@ internal object SpecFiles {
         File(path).also { check(it.isDirectory) { "The spec folder is missing: $it" } }
     }
 
-    /** The text of a file in `spec/`, for example `foods.json`. */
     fun text(path: String): String = File(dir, path).also { check(it.isFile) { "The file is missing: $it" } }.readText()
 
-    /** The cases of a vector file. [section] is null for a file with one list `cases`. The list cannot be empty. */
     fun cases(file: String, section: String? = "cases"): List<JsonObject> {
         val root = Json.parseToJsonElement(text("vectors/$file")).jsonObject
         val list = root[section ?: "cases"] as? JsonArray ?: fail("$file has no section $section")
@@ -32,7 +30,6 @@ internal object SpecFiles {
         return list.map { it.jsonObject }
     }
 
-    /** Fails when [actual] is not the complete `expect` value of the [case]. */
     fun check(file: String, case: JsonObject, actual: JsonElement) {
         val expected = case.getValue("expect")
         if (expected != actual) {
@@ -68,13 +65,8 @@ internal object SpecFiles {
 
     fun JsonObject.dateAt(key: String): CalendarDate = dateOf(str(key))
 
-    /** The text of an optional key: null when the key is missing or its value is null. */
     private fun JsonObject.optional(key: String): String? = if (key in this) strOrNull(key) else null
 
-    /**
-     * A batch in the form of the vector files. A missing `dateType`, `openedDate`, `frozenDate`, or `thawedDate` key is
-     * null.
-     */
     fun JsonObject.batch(): Batch {
         val expiryDate = strOrNull("expiryDate")
         val expirySource = strOrNull("expirySource")
@@ -92,7 +84,6 @@ internal object SpecFiles {
         )
     }
 
-    /** A product in the form of the vector files. */
     fun JsonObject.product(): Product = Product(
         id = str("id"),
         name = str("name"),
@@ -104,9 +95,7 @@ internal object SpecFiles {
         storageText = optional("storageText"),
     )
 
-    /** A storage area in the form of the vector files. They have no `fixed` key. */
     fun JsonObject.storageArea(): StorageArea = StorageArea(str("id"), str("name"), kindAt("kind"), fixed = false)
 
-    /** The storage kind at the [key]. */
     fun JsonObject.kindAt(key: String): StorageKind = StorageKind.fromKey(str(key)) ?: fail("Unknown storage kind in $this")
 }

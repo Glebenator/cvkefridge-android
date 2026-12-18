@@ -1,17 +1,11 @@
+// Check names that the person enters for products and storage areas.
 package com.cvke.fridge.inventory
 
-/**
- * The rules for the names that the person types. The core does not check names (ADR 0005 in the cvkefridge
- * repository), so the forms do.
- */
 object Names {
-    /** The largest number of characters in the name of a food. */
     const val MAX_FOOD_LENGTH = 80
 
-    /** The largest number of characters in the name of a storage area. The name must fit on a tab. */
     const val MAX_AREA_LENGTH = 30
 
-    // Include Unicode separators and control spaces on both Android and the JVM.
     private val spaces = Regex("""[\s\p{Z}\u001C-\u001F\u0085]+""")
     private val visible = Regex("""[^\p{C}\p{Z}\p{M}]""")
     private val notWord = Regex("""[^\p{L}\p{N}]+""")
@@ -30,14 +24,12 @@ object Names {
         }
     }
 
-    /** Keep whole words when possible, or cut the first word if it alone is too long. */
     fun truncate(text: String, maxLength: Int): String {
         if (text.length <= maxLength) return text
         val cut = text.lastIndexOf(' ', maxLength).takeIf { it > 0 } ?: maxLength
         return text.take(cut).trimEnd()
     }
 
-    /** True when the two texts are the same name. Case and extra spaces have no effect. */
     fun same(first: String, second: String): Boolean = clean(first).equals(clean(second), ignoreCase = true)
 }
 

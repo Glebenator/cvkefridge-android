@@ -1,3 +1,4 @@
+// Check the text that a reminder shows for the selected food.
 package com.cvke.fridge.reminder
 
 import com.cvke.fridge.R
@@ -10,10 +11,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.w3c.dom.Element
 
-/**
- * The text of the reminder notification, with the English string resources of `src/main/res/values/strings.xml`. The
- * test reads the resource names from the `R` class of the app, so it checks the resources that the code uses.
- */
 class ReminderTextTest {
     private val text = EnglishResources()
 
@@ -64,7 +61,6 @@ class ReminderTextTest {
             ),
             message.lines,
         )
-        // The collapsed notification names two foods, and counts the others.
         assertEquals("Chicken thighs, Baby spinach and 2 more", message.text)
     }
 
@@ -105,19 +101,12 @@ class ReminderTextTest {
     fun aLongNameDoesNotHideTheDaysLeftOrTheNumberOfFoods() {
         val lasagne = "Leftover lasagne with roasted vegetables and béchamel sauce"
         val message = checkNotNull(ReminderText.message(listOf(food(lasagne, 2, estimated = true), food("Milk", 2), food("Eggs", 2)), text))
-        // The days left are first in a line. Android can cut the end of the line, which is the name.
         assertEquals("Expires in 2 days, estimated: $lasagne", message.lines.first())
-        // The collapsed text cuts the name, so the number of the other foods stays.
         assertEquals("Leftover lasagne with roast…, Milk and 1 more", message.text)
-        // A name of the largest length stays as it is.
         val longest = "x".repeat(ReminderText.MAX_NAME)
         assertEquals("Expires today: $longest", checkNotNull(ReminderText.message(listOf(food(longest, 0)), text)).text)
     }
 
-    /**
-     * The English resources: the strings and the plurals of `values/strings.xml`, with the plural rule of English (the
-     * form "one" for 1, and "other" for each other number) and the formats of Android.
-     */
     private class EnglishResources : TextSource {
         private val strings = HashMap<String, String>()
         private val plurals = HashMap<String, Map<String, String>>()
@@ -151,10 +140,6 @@ class ReminderTextTest {
 
         private fun name(type: Class<*>, id: Int): String = type.fields.first { it.getInt(null) == id }.name
 
-        /**
-         * The text as Android reads it: a text in double quotes keeps its spaces, and the spaces at the two ends of
-         * other text go away. The escapes `\'` and `\"` become the character.
-         */
         private fun unescape(text: String): String {
             val kept = if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) text.substring(1, text.length - 1) else text.trim()
             return kept.replace("\\'", "'").replace("\\\"", "\"")

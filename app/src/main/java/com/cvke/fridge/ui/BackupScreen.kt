@@ -1,3 +1,4 @@
+// Show backup options and let the person review a restore.
 package com.cvke.fridge.ui
 
 import android.content.ActivityNotFoundException
@@ -100,7 +101,6 @@ internal fun BackupScreen(viewModel: FridgeViewModel, picker: BackupPicker, onBa
     val title = if (state.review == null) R.string.backup_title else R.string.backup_review_title
     val navigation = if (state.work == BackupWork.RESTORE) null else ::back
     SubScreen(stringResource(title), navigation, snackbar = null, tag = "backup_screen") { padding ->
-        // Start at the top on a new result so that a message is visible at large font sizes.
         key(state.review != null, state.work, state.message) {
             FormColumn(padding) {
                 val work = state.work
@@ -292,7 +292,6 @@ private fun CountsRow(@StringRes title: Int, current: Int, incoming: Int, stacke
     }
 }
 
-/** Counts alone cannot distinguish two inventories with the same number of products. */
 @Composable
 private fun ReviewProducts(review: BackupReview, onBack: () -> Unit) {
     BackHandler(onBack = onBack)

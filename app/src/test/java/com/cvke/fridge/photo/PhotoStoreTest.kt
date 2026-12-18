@@ -1,3 +1,4 @@
+// Check photo storage, removal and recovery.
 package com.cvke.fridge.photo
 
 import java.io.File
@@ -11,7 +12,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The files of the photo store in a folder on the computer: save, remove, undo, read again, and clean. */
 class PhotoStoreTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -36,7 +36,6 @@ class PhotoStoreTest {
         assertEquals("second", File(second.path).readText())
         assertEquals(mapOf("milk" to second), store.photos.value)
 
-        // After a restart of the app, a new store finds the photo.
         val again = store()
         assertEquals(emptyMap<String, ProductPhoto>(), again.photos.value)
         again.read()
@@ -50,7 +49,6 @@ class PhotoStoreTest {
         try {
             store.save("milk") { throw IOException("The picture cannot be read") }
         } catch (_: IOException) {
-            // The failure goes to the caller.
         }
         assertEquals(listOf("milk.t1.jpg"), names())
         assertEquals(mapOf("milk" to photo), store.photos.value)
@@ -68,7 +66,6 @@ class PhotoStoreTest {
         assertTrue(store.restore(removed))
         assertEquals(mapOf("milk" to photo), store.photos.value)
 
-        // When the message with "Undo" closed, the cleanup deletes the removed file.
         val again = checkNotNull(store.remove("milk"))
         store.clean(setOf("milk"))
         assertEquals(emptyList<String>(), names())
@@ -90,7 +87,6 @@ class PhotoStoreTest {
         val store = store()
         store.save("milk", bytes("milk"))
         store.save("eggs", bytes("eggs"))
-        // Files of a write that stopped, of an older photo, and of another program.
         File(directory, "milk.t9.jpg.tmp").writeText("half")
         File(directory, "milk.old.jpg").apply {
             writeText("old")
@@ -98,7 +94,6 @@ class PhotoStoreTest {
         }
         File(directory, "notes.txt").writeText("?")
 
-        // Eggs was deleted from the inventory.
         store.clean(setOf("milk"))
         assertEquals(listOf("milk.t1.jpg"), names())
         assertEquals(setOf("milk"), store.photos.value.keys)
