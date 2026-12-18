@@ -36,17 +36,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -55,7 +63,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -68,8 +75,10 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.TakeRequest
+import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
 import com.cvke.fridge.ui.theme.Size
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,12 +100,31 @@ fun MyFridgeScreen(
     val side = insets.horizontalPadding(16.dp)
     var sortKey by rememberSaveable { mutableStateOf(SortKey.EXPIRY) }
     var ascending by rememberSaveable { mutableStateOf(SortKey.EXPIRY.ascendingFirst) }
+    var revision by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) { onDispose { revision++ } }
+    fun changeFilter(next: FoodFilter) {
+        revision++
+        onFilterChange(next)
+    }
 
     val ready = state as? FridgeUiState.Ready
-    val content = ready?.content
-    val labels = Category.entries.associateWith { stringResource(it.label()) }
-    val view = remember(content, filter, labels) { content?.filtered(filter, labels) }
-    val rows = remember(view, sortKey, ascending) { view?.let { InventoryContent.sort(it.rows, sortKey, ascending) }.orEmpty() }
+    val content = ready?.takeIf { it.stock != null }?.content
+    val query = content?.let { rememberFoodQuery(it, filter, sortKey, ascending, revision) }
+    val latestQuery by rememberUpdatedState(query)
+    var result by remember { mutableStateOf<FoodResults?>(null) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { latestQuery }.collectFoodResults {
+            if (it?.query === latestQuery) result = it
+        }
+    }
+    val shown = result?.takeIf { query != null }
+    val view = shown?.view
+    val isCurrent = remember(shown, ready) {
+        { shown != null && shown.query.revision == revision && shown.query === latestQuery && viewModel.state.value === ready }
+    }
+    if (view != null && shown.query === query && (filter.areaId != view.areaId || filter.category != view.category)) {
+        SideEffect { changeFilter(filter.copy(areaId = view.areaId, category = view.category)) }
+    }
 
     val take = rememberTakeHandler(ready, viewModel::perform)
     val delete = rememberDeleteHandler(ready, viewModel::perform)
@@ -112,18 +140,26 @@ fun MyFridgeScreen(
 
     val list = rememberLazyListState()
     var shownFilter by rememberSaveable(stateSaver = jsonSaver<FoodFilter>()) { mutableStateOf(filter) }
-    LaunchedEffect(filter) {
-        if (filter != shownFilter) {
-            shownFilter = filter
+    val appliedFilter = shown?.query?.filter
+    LaunchedEffect(appliedFilter) {
+        if (appliedFilter != null && appliedFilter != shownFilter) {
+            shownFilter = appliedFilter
             list.scrollToItem(0)
         }
     }
+    val loading = if (shown == null || shown.query !== query) {
+        produceState(false) {
+            delay(300)
+            value = true
+        }.value
+    } else false
 
     Column(modifier.fillMaxSize().background(scheme.surface)) {
         TopAppBar(
             title = { Text(stringResource(R.string.tab_my_fridge), Modifier.semantics { heading() }, fontWeight = FontWeight.Bold) },
             actions = {
                 SortActions(sortKey, ascending) { key, order ->
+                    revision++
                     sortKey = key
                     ascending = order
                 }
@@ -132,45 +168,43 @@ fun MyFridgeScreen(
         )
         AreaTabs(
             content?.areas.orEmpty(),
-            view?.areaId,
-            onSelect = { onFilterChange(filter.copy(areaId = it)) },
+            filter.areaId,
+            onSelect = { changeFilter(filter.copy(areaId = it)) },
             Modifier.padding(insets.horizontalPadding()),
         )
+        if (view == null || query == null) {
+            if (state is FridgeUiState.LoadFailed) LoadFailed(viewModel::load, Modifier.padding(side))
+            else if (loading) LoadingRow(Modifier.align(Alignment.CenterHorizontally).padding(32.dp).testTag("loading"))
+            return@Column
+        }
+        val controlsMatch = shown.query.sameControls(query)
         CenteredLazyColumn(
+            modifier = Modifier.testTag(if (shown.query === query) "search_applied" else "search_pending"),
             listModifier = Modifier.testTag("my_fridge_screen"),
             state = list,
             contentPadding = PaddingValues(top = 12.dp, bottom = Size.addButtonsClearance),
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "header") {
                 Column {
-                    if (content?.sample == true) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
-                    SearchField(filter.query, onChange = { onFilterChange(filter.copy(query = it)) }, Modifier.padding(side))
+                    if (query.content.sample) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
+                    SearchField(filter.query, loading, onChange = { changeFilter(filter.copy(query = it)) }, Modifier.padding(side))
                     if (filter.reminderLeadDays != null) {
                         TextButton(
-                            { onFilterChange(filter.copy(reminderLeadDays = null)) },
+                            { changeFilter(filter.copy(reminderLeadDays = null)) },
                             Modifier.padding(side).testTag("show_all_attention"),
                         ) { Text(stringResource(R.string.show_all_attention)) }
                     }
-                    if (view != null) FilterRow(view, filter, onFilterChange, Modifier.padding(side).padding(top = 4.dp))
+                    FilterRow(view, filter, ::changeFilter, Modifier.padding(side).padding(top = 4.dp))
                 }
             }
             when {
-                state is FridgeUiState.LoadFailed -> item(key = "failed") { LoadFailed(viewModel::load, Modifier.padding(side)) }
-                view == null -> item(key = "loading") { ListMessage(stringResource(R.string.loading), "loading") }
-                view.areaFoodCount == 0 -> item(key = "none") {
+                view.areaFoodCount == 0 -> item(key = "none", contentType = "none") {
                     EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
                 }
-                rows.isEmpty() -> item(key = "no_match") {
-                    ListMessage(stringResource(R.string.list_no_match), "list_no_match") {
-                        if (view.category != null || filter.freshness.isNotEmpty()) {
-                            TextButton(
-                                onClick = { onFilterChange(filter.copy(category = null, freshness = emptySet(), reminderLeadDays = null)) },
-                                Modifier.testTag("filter_clear"),
-                            ) { Text(stringResource(R.string.filter_clear)) }
-                        }
-                    }
+                view.rows.isEmpty() -> item(key = "no_match", contentType = "message") {
+                    ListMessage(stringResource(R.string.list_no_match), "list_no_match")
                 }
-                else -> items(rows, key = { it.key }, contentType = { "food" }) { row ->
+                else -> items(view.rows, key = { it.key }, contentType = { "food" }) { row ->
                     FoodCard(
                         row,
                         photos[row.productId],
@@ -178,11 +212,30 @@ fun MyFridgeScreen(
                         onAddAgain = { onAddAgain(row.productId) },
                         onAction = { act(row, it) },
                         Modifier.padding(side),
-                        showArea = filter.areaId == null,
+                        showArea = view.areaId == null,
+                        enabled = controlsMatch,
+                        isCurrent = isCurrent,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun rememberFoodQuery(
+    content: InventoryContent,
+    filter: FoodFilter,
+    sortKey: SortKey,
+    ascending: Boolean,
+    revision: Int,
+): FoodQuery {
+    val resources = LocalResources.current
+    val labels = remember(LocalConfiguration.current) {
+        Category.entries.associateWith { resources.getString(it.label()) }
+    }
+    return remember(content, filter, sortKey, ascending, labels, revision) {
+        FoodQuery(content, filter, sortKey, ascending, labels, revision)
     }
 }
 
@@ -214,7 +267,7 @@ private fun AreaTabs(areas: List<AreaSummary>, selectedId: String?, onSelect: (S
 }
 
 @Composable
-private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(value: String, loading: Boolean, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val textStyle = MaterialTheme.typography.bodyLarge
@@ -222,7 +275,12 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
         modifier.fillMaxWidth().heightIn(min = 56.dp).background(scheme.surfaceContainerHigh, CircleShape).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = scheme.onSurfaceVariant)
+        if (loading) {
+            val label = stringResource(R.string.loading)
+            BrandSpinner(Modifier.semantics { contentDescription = label }, size = 24.dp)
+        } else {
+            Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = scheme.onSurfaceVariant)
+        }
         Spacer(Modifier.width(16.dp))
         BasicTextField(
             value = value,
@@ -254,12 +312,25 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
 
 @Composable
 private fun FilterRow(view: FilteredFoods, filter: FoodFilter, onFilterChange: (FoodFilter) -> Unit, modifier: Modifier = Modifier) {
+    @Composable
+    fun FreshnessChip(value: Freshness, @StringRes label: Int, count: Int, tag: String) {
+        DateChip(label, count, tag, selected = value in filter.freshness, freshness = value) {
+            onFilterChange(filter.toggleFreshness(value))
+        }
+    }
+
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CategoryChip(view, onSelect = { onFilterChange(filter.copy(category = it)) })
-        FreshnessChip(Freshness.EXPIRING, R.string.filter_expiring, view.expiringCount, "filter_expiring", filter, onFilterChange)
-        FreshnessChip(Freshness.EXPIRED, R.string.filter_expired, view.expiredCount, "filter_expired", filter, onFilterChange)
-        if (view.undatedCount > 0 || Freshness.NO_EXPIRY_DATE in filter.freshness) {
-            FreshnessChip(Freshness.NO_EXPIRY_DATE, R.string.no_expiry, view.undatedCount, "filter_undated", filter, onFilterChange)
+        DateChip(R.string.filter_estimated, view.estimatedCount, "filter_estimated", selected = filter.estimatedOnly) {
+            onFilterChange(filter.toggleEstimated())
+        }
+        FreshnessChip(Freshness.EXPIRING, R.string.filter_expiring, view.expiringCount, "filter_expiring")
+        FreshnessChip(Freshness.EXPIRED, R.string.filter_expired, view.expiredCount, "filter_expired")
+        FreshnessChip(Freshness.NO_EXPIRY_DATE, R.string.no_expiry, view.undatedCount, "filter_undated")
+        if (view.category != null || filter.hasDateFilter) {
+            TextButton(onClick = { onFilterChange(filter.clearFilters()) }, Modifier.testTag("filter_clear")) {
+                Text(stringResource(R.string.filter_clear))
+            }
         }
     }
 }
@@ -280,7 +351,7 @@ private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
                 open = true
             },
             leadingIcon = { Icon(painterResource(view.category?.icon() ?: R.drawable.ic_categories), null, Modifier.size(FilterChipDefaults.IconSize)) },
-            label = { Text(selectedLabel ?: group, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = { Text(selectedLabel ?: group) },
             modifier = Modifier
                 .semantics {
                     role = Role.DropdownList
@@ -306,42 +377,37 @@ private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
 }
 
 @Composable
-private fun FreshnessChip(
-    freshness: Freshness,
+private fun DateChip(
     @StringRes label: Int,
     count: Int,
     tag: String,
-    filter: FoodFilter,
-    onFilterChange: (FoodFilter) -> Unit,
+    selected: Boolean,
+    freshness: Freshness? = null,
+    onClick: () -> Unit,
 ) {
-    val on = freshness in filter.freshness
-    val accent = CvkeFridgeTheme.kitchen.freshness(freshness)
+    val accent = freshness?.let { CvkeFridgeTheme.kitchen.freshness(it) }
+    val group = stringResource(if (freshness == null) R.string.filter_date_source else R.string.filter_freshness)
     val text = stringResource(label)
     val description = pluralStringResource(
         R.plurals.filter_count_description,
         count,
-        stringResource(R.string.filter_description, stringResource(R.string.filter_freshness), text),
+        stringResource(R.string.filter_description, group, text),
         count,
     )
     FilterChip(
-        selected = on,
-        colors = FilterChipDefaults.filterChipColors(
+        selected = selected,
+        colors = if (accent == null) FilterChipDefaults.filterChipColors() else FilterChipDefaults.filterChipColors(
             containerColor = accent.fill,
             labelColor = accent.ink,
             selectedContainerColor = accent.strong,
             selectedLabelColor = accent.ink,
             selectedLeadingIconColor = accent.ink,
         ),
-        border = null,
-        onClick = { onFilterChange(filter.copy(reminderLeadDays = null, freshness = if (on) filter.freshness - freshness else filter.freshness + freshness)) },
-        label = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text, maxLines = 1)
-                Text(numberFormat()(count), maxLines = 1)
-            }
-        },
+        border = if (accent == null) FilterChipDefaults.filterChipBorder(enabled = true, selected = selected) else null,
+        onClick = onClick,
+        label = { Text(stringResource(R.string.filter_label_count, text, numberFormat()(count))) },
         modifier = Modifier.semantics { contentDescription = description }.testTag(tag),
-        leadingIcon = if (!on) null else {
+        leadingIcon = if (!selected) null else {
             { Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) }
         },
     )

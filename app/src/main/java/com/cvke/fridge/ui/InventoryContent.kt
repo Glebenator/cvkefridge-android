@@ -14,8 +14,7 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
-import com.cvke.fridge.reminder.ReminderRules
-import kotlinx.serialization.Serializable
+import java.util.EnumSet
 
 internal interface AgendaBatch {
     val id: String
@@ -62,9 +61,11 @@ data class AreaSummary(val id: String, val name: String, val foodCount: Int, val
 
 data class RowBatch(val batch: Batch, val goodUntil: GoodUntil?, val daysLeft: Int?) {
     val freshness = Freshness.of(daysLeft)
+    val estimated get() = goodUntil?.source?.isEstimate == true
 }
 
-data class FoodRow(
+@ConsistentCopyVisibility
+data class FoodRow private constructor(
     val productId: String,
     val name: String,
     val category: Category,
@@ -73,57 +74,82 @@ data class FoodRow(
     val areaName: String,
     val batches: List<RowBatch>,
     val note: String?,
+    val key: String,
+    private val totals: BatchTotals,
 ) {
-    val key = "$productId/$areaId"
-    val batchIds = batches.map { it.batch.id }
-    val quantity = batches.sumOf { it.batch.quantity }
-    val firstQuantity = batches.first().batch.quantity
-    val dateAdded = batches.maxOf { it.batch.dateAdded }
-    val goodUntil = batches.first().goodUntil
-    val daysLeft = batches.first().daysLeft
-    val freshness = batches.first().freshness
-    val batchFreshness = batches.mapTo(HashSet()) { it.freshness }
-    val dateCount = batches.mapNotNull { it.goodUntil?.date }.distinct().size
-    val openedDateCounted = batches.any {
-        when (it.goodUntil?.source) {
-            GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> true
-            else -> false
-        }
-    }
+    constructor(
+        productId: String,
+        name: String,
+        category: Category,
+        unit: MeasureUnit?,
+        areaId: String,
+        areaName: String,
+        batches: List<RowBatch>,
+        note: String?,
+    ) : this(productId, name, category, unit, areaId, areaName, batches, note, "$productId/$areaId", totalsInUseOrder(batches) {})
 
-    fun matching(filter: FoodFilter): FoodRow? {
-        val wanted = filter.freshness
-        val lead = filter.reminderLeadDays
-        if (lead == null && (wanted.isEmpty() || wanted.containsAll(batchFreshness))) return this
-        val matching = batches.filter {
-            (wanted.isEmpty() || it.freshness in wanted) && (lead == null || ReminderRules.includes(it.daysLeft, lead))
-        }
-        return if (matching.isEmpty()) null else copy(batches = matching)
-    }
+    internal fun withBatches(matches: List<RowBatch>, checkActive: () -> Unit): FoodRow =
+        copy(batches = matches, totals = totalsInUseOrder(matches, checkActive))
+
+    val batchIds get() = totals.ids
+    val quantity get() = totals.quantity
+    val firstQuantity get() = batches.first().batch.quantity
+    val dateAdded get() = totals.dateAdded
+    val goodUntil get() = batches.first().goodUntil
+    val daysLeft = batches.first().daysLeft
+    val freshness get() = batches.first().freshness
+    val batchFreshness get() = totals.freshness
+    internal val hasEstimate get() = totals.hasEstimate
+    val dateCount get() = totals.dateCount
+    val openedDateCounted get() = totals.openedDateCounted
 }
 
-@Serializable
-data class FoodFilter(
-    val areaId: String? = null,
-    val category: Category? = null,
-    val freshness: Set<Freshness> = emptySet(),
-    val query: String = "",
-    val reminderLeadDays: Int? = null,
+private data class BatchTotals(
+    val ids: List<String>,
+    val quantity: Long,
+    val dateAdded: CalendarDate,
+    val freshness: Set<Freshness>,
+    val dateCount: Int,
+    val openedDateCounted: Boolean,
+    val hasEstimate: Boolean,
 )
 
-data class CategoryCount(val category: Category, val foodCount: Int)
+private fun totalsInUseOrder(batches: List<RowBatch>, checkActive: () -> Unit): BatchTotals {
+    val ids = ArrayList<String>(batches.size)
+    val freshness = EnumSet.noneOf(Freshness::class.java)
+    var quantity = 0L
+    var added = batches.first().batch.dateAdded
+    var previous: CalendarDate? = null
+    var dateCount = 0
+    var opened = false
+    var estimated = false
+    for (i in batches.indices) {
+        if (i > 0 && i % 64 == 0) checkActive()
+        val row = batches[i]
+        val batch = row.batch
+        ids.add(batch.id)
+        quantity += batch.quantity
+        if (dateOrder.compare(added, batch.dateAdded) < 0) added = batch.dateAdded
+        freshness.add(row.freshness)
+        if (row.estimated) estimated = true
+        val date = row.goodUntil?.date
+        if (date != null && date != previous) dateCount++
+        previous = date
+        when (row.goodUntil?.source) {
+            GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> opened = true
+            else -> Unit
+        }
+    }
+    return BatchTotals(ids, quantity, added, freshness, dateCount, opened, estimated)
+}
 
-data class FilteredFoods(
-    val areaId: String?,
-    val category: Category?,
-    val areaFoodCount: Int,
-    val categories: List<CategoryCount>,
-    val allCategoriesCount: Int,
-    val expiringCount: Int,
-    val expiredCount: Int,
-    val undatedCount: Int,
-    val rows: List<FoodRow>,
-)
+private val dateOrder = Comparator<CalendarDate> { a, b ->
+    when {
+        a.year != b.year -> a.year.compareTo(b.year)
+        a.month != b.month -> a.month.compareTo(b.month)
+        else -> a.day.compareTo(b.day)
+    }
+}
 
 enum class SortKey(val ascendingFirst: Boolean) {
     NAME(true),
@@ -145,31 +171,8 @@ data class InventoryContent(
 ) {
     val undatedCount = foods.sumOf { row -> row.batches.count { it.goodUntil == null } }
 
-    fun filtered(filter: FoodFilter, categoryLabels: Map<Category, String> = emptyMap()): FilteredFoods {
-        val area = areas.firstOrNull { it.id == filter.areaId }
-        val inArea = if (area == null) foods else foods.filter { it.areaId == area.id }
-        val category = filter.category?.takeIf { wanted -> inArea.any { it.category == wanted } }
-        val text = filter.query.trim()
-        val found = inArea.filter { row ->
-            text.isEmpty() || listOfNotNull(row.name, row.category.key, categoryLabels[row.category], row.unit?.key, row.areaName, row.note)
-                .any { it.contains(text, ignoreCase = true) }
-        }
-        val withFreshness = found.mapNotNull { it.matching(filter) }
-        val withCategory = found.filter { category == null || it.category == category }
-        return FilteredFoods(
-            areaId = area?.id,
-            category = category,
-            areaFoodCount = inArea.size,
-            categories = Category.entries
-                .map { entry -> CategoryCount(entry, withFreshness.count { it.category == entry }) }
-                .filter { it.foodCount > 0 || it.category == category },
-            allCategoriesCount = withFreshness.size,
-            expiringCount = withCategory.count { Freshness.EXPIRING in it.batchFreshness },
-            expiredCount = withCategory.count { Freshness.EXPIRED in it.batchFreshness },
-            undatedCount = withCategory.count { Freshness.NO_EXPIRY_DATE in it.batchFreshness },
-            rows = withFreshness.filter { category == null || it.category == category },
-        )
-    }
+    fun filtered(filter: FoodFilter, categoryLabels: Map<Category, String> = emptyMap()): FilteredFoods =
+        FoodSelection(this, filter).search(filter.query, categoryLabels)
 
     companion object {
         const val ATTENTION_COUNT = 5
@@ -229,17 +232,18 @@ data class InventoryContent(
             )
         }
 
-        fun sort(foods: List<FoodRow>, key: SortKey, ascending: Boolean): List<FoodRow> {
+        fun sort(foods: List<FoodRow>, key: SortKey, ascending: Boolean): List<FoodRow> = foods.sortedWith(order(key, ascending))
+
+        internal fun order(key: SortKey, ascending: Boolean): Comparator<FoodRow> {
             fun <T : Comparable<T>> direction(order: Comparator<T> = naturalOrder()): Comparator<T> =
                 if (ascending) order else order.reversed()
-            val order: Comparator<FoodRow> = when (key) {
+            return when (key) {
                 SortKey.NAME -> compareBy(direction(String.CASE_INSENSITIVE_ORDER)) { it.name }
                 SortKey.CATEGORY -> compareBy(direction<String>()) { it.category.key }
                 SortKey.QUANTITY -> compareBy(direction<Long>()) { it.quantity }
-                SortKey.DATE_ADDED -> compareBy(direction<CalendarDate>()) { it.dateAdded }
-                SortKey.EXPIRY -> compareBy(nullsLast(direction<CalendarDate>())) { it.goodUntil?.date }
+                SortKey.DATE_ADDED -> compareBy(direction(dateOrder)) { it.dateAdded }
+                SortKey.EXPIRY -> compareBy(nullsLast(direction<Int>())) { it.daysLeft }
             }
-            return foods.sortedWith(order)
         }
 
         private val calendarBatchOrder = compareBy<CalendarBatch, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id }

@@ -10,6 +10,7 @@ import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.GoodUntil
 import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
@@ -18,6 +19,8 @@ import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
+import com.cvke.fridge.ui.FoodFilter
+import com.cvke.fridge.ui.InventoryContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -163,6 +166,35 @@ class InventoryActionsTest {
 
         val (_, undone) = apply(InventoryAction.Undo(changes.drop(log.size).map { it.id }), changes)
         assertNull(Inventory.replay(undone).products.single { it.id == "milk" }.barcode)
+    }
+
+    @Test
+    fun aPartialTakeAndDeletionUseOnlyTheEstimatesDueSoon() {
+        fun estimate(id: String, quantity: Long, days: Int) = ChangeBody.BatchAdded(
+            Batch(id, "milk", quantity, "fridge", today, ExpiryDate(today.plusDays(days)!!, ExpirySource.ESTIMATED)),
+        )
+        val stock = log + listOf(
+            estimate("first", 1_500, 1),
+            estimate("second", 4_000, 2),
+            estimate("later", 8_000, 3),
+            batch("missing", "milk", 16_000, "fridge", null),
+        ).mapIndexed { index, body -> Change("added-$index", 100L + index, "test", body) }
+        val before = Inventory.replay(stock)
+        val filter = FoodFilter(estimatedOnly = true, freshness = setOf(Freshness.EXPIRING))
+        val row = InventoryContent.of(before, today, foods).filtered(filter).rows.single()
+        val request = TakeRequest(row.productId, row.batchIds, Outcome.USED)
+        val source = checkNotNull(TakeSource.of(before, request, foods))
+        assertEquals(1_500L, source.firstQuantity)
+        assertEquals(5_500L, source.available)
+        assertEquals(TakeCheck.TooMuch, source.check("5.501"))
+        val (_, taken) = apply(InventoryAction.Take(row.productId, row.batchIds, 2_000, request.outcome), stock)
+        assertEquals(quantities(stock) + mapOf("first" to 0L, "second" to 3_500L), quantities(taken))
+        val (_, deleted) = apply(InventoryAction.DeleteBatches(row.productId, row.batchIds), stock)
+        assertEquals(quantities(stock) - setOf("first", "second"), quantities(deleted))
+        for (changed in listOf(taken, deleted)) {
+            val (_, undone) = apply(InventoryAction.Undo(changed.drop(stock.size).map { it.id }), changed)
+            assertEquals(before, Inventory.replay(undone))
+        }
     }
 
     @Test

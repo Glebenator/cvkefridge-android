@@ -100,7 +100,9 @@ class EditProtectionDeviceTest : DeviceTest() {
     fun editingAProductCannotRelabelStockAndHistory() {
         seed()
         tap("tab_my_fridge")
+        waitFor(hasTestTag("area_garage"))
         tap("area_garage")
+        waitFor(hasTestTag("food_p/garage") and isEnabled())
         tap("food_p/garage")
         waitFor(hasTestTag("edit_food"))
         tap("edit_food")

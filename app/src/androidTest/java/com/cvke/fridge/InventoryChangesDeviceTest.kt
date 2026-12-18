@@ -7,9 +7,11 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -138,7 +140,10 @@ class InventoryChangesDeviceTest : DeviceTest() {
 
         waitFor(hasTestTag("total_items") and hasText("2"))
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("my_fridge_screen"))
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(hasText("Butter"))
         rule.onNodeWithText("Butter").assertIsDisplayed()
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(hasText("Rice"))
         rule.onNodeWithText("Rice").assertIsDisplayed()
 
         val inventory = inventory()
@@ -189,22 +194,24 @@ class InventoryChangesDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         val before = inventory().history
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("search_field"))
         rule.onNodeWithTag("search_field").performTextInput("Whole milk")
-        val milk = hasTestTag("food_sample-milk/fridge")
+        rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasTestTag("search_applied"))
+        val milk = hasTestTag("food_sample-milk/fridge") and isEnabled()
         waitFor(milk)
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         rule.onNode(milk and hasText("3 l", substring = true)).assertIsDisplayed()
 
         rule.onNode(milk).performTouchInput { swipeRight() }
         waitFor(hasText("1 l of Whole milk used"))
-        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         waitFor(milk and hasText("2 l", substring = true))
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         assertEquals(listOf(Outcome.USED), (inventory().history - before.toSet()).map { it.outcome })
 
         rule.onNodeWithText("Undo").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         waitFor(milk and hasText("3 l", substring = true))
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         assertEquals(before, inventory().history)
     }
 
@@ -213,8 +220,11 @@ class InventoryChangesDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         val before = inventory().history.toSet()
         rule.onNodeWithTag("tab_my_fridge").performClick()
-        val cheddar = hasTestTag("food_sample-cheddar/fridge")
+        waitFor(hasTestTag("search_field"))
+        val cheddar = hasTestTag("food_sample-cheddar/fridge") and isEnabled()
         rule.onNodeWithTag("search_field").performTextInput("ched")
+        rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasTestTag("search_applied"))
         waitFor(cheddar)
         rule.onNodeWithTag("food_menu_sample-cheddar/fridge").performClick()
         rule.onNodeWithTag("menu_thrown_away").performClick()
@@ -236,6 +246,7 @@ class InventoryChangesDeviceTest : DeviceTest() {
     fun aBatchGetsANewQuantityAndANewStorageArea() {
         start(SampleInventory.changes(today()))
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("my_fridge_screen"))
         val yoghurt = hasTestTag("food_sample-yoghurt/fridge")
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(yoghurt)
         rule.onNode(yoghurt).performClick()
@@ -261,6 +272,7 @@ class InventoryChangesDeviceTest : DeviceTest() {
     fun aNoteIsAddedOnTheScreenOfTheFoodAndRemovedInTheEditForm() {
         start(SampleInventory.changes(today()))
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("my_fridge_screen"))
         val yoghurt = hasTestTag("food_sample-yoghurt/fridge")
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(yoghurt)
         rule.onNode(yoghurt).performClick()
@@ -318,6 +330,7 @@ class InventoryChangesDeviceTest : DeviceTest() {
         rule.onNodeWithTag("back").performClick()
         waitFor(hasTestTag("my_fridge_screen"))
         rule.onNodeWithText("Cellar").performClick().assertIsSelected()
+        waitFor(hasTestTag("no_items"))
         rule.onNodeWithText("No items yet").assertIsDisplayed()
     }
 }
