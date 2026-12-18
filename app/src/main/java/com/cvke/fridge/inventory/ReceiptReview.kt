@@ -72,14 +72,14 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
                     }
                     if (openAreaId == start) entry.withArea(start) else entry
                 }
-                val missingAmount = item.unit == MeasureUnit.PCS && saved?.unit in measured
+                val missingAmount = item.checkQuantity || item.unit == MeasureUnit.PCS && saved?.unit in measured
                 val unit = if (item.unit == MeasureUnit.PCS && saved != null) saved.unit else item.unit
                 val quantity = if (missingAmount) "" else QuantityText.format(item.quantity, separator)
                 val amount = initial.copy(quantity = quantity, unit = unit, unitSpecified = true)
                 val form = if (saved != null && amount.product(products) == null) amount.copy(selectedProductId = null) else amount
                 val check = when {
                     duplicate -> ReceiptCheck.DUPLICATE
-                    missingAmount || item.checkQuantity -> ReceiptCheck.AMOUNT
+                    missingAmount -> ReceiptCheck.AMOUNT
                     saved == null && form.foodId == null && form.choices.isEmpty() &&
                         index?.termsIn(FoodLabel(item.name).stems.toSet()).isNullOrEmpty() -> ReceiptCheck.NAME
                     else -> null

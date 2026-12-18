@@ -24,6 +24,7 @@ internal object ReceiptParser {
         RegexOption.IGNORE_CASE,
     )
     private val rate = Regex("""$RATE(?:\s+$PRICE)?""", RegexOption.IGNORE_CASE)
+    private val weightStart = Regex("""^(?:\d|[.,]\d)[\d.,]*\s*$MASS\b""", RegexOption.IGNORE_CASE)
     private val countFirst = Regex("""^(?:qty\s*:?\s*(\d{1,2})\s+|(\d{1,2})\s*[x×]\s*(?=\p{L}))""", RegexOption.IGNORE_CASE)
     private val countLast = Regex("""\s+(?:qty\s*:?\s*(\d{1,2})|(\d{1,2})\s*[@x×]\s*($PRICE))$""", RegexOption.IGNORE_CASE)
     private val costBreakdown = Regex("""\d{1,2}\s*[@x×]\s*$PRICE\s+$PRICE""", RegexOption.IGNORE_CASE)
@@ -88,12 +89,13 @@ internal object ReceiptParser {
             val below = next?.let(weight::matchEntire)
             val measure = inline ?: below
             if (below != null) index++
+            val name = if (below == null) label else label.replace(taxFlag, "")
             val following = lines.getOrNull(index)
             val priceBelow = following?.let(cost::matchEntire) != null
             val rateBelow = measure != null && following?.let(rate::matches) == true
             if (cancelled) {
                 unpriced.clear()
-                val removed = item(label, price?.groupValues?.get(1), measure) ?: continue
+                val removed = item(name, price?.groupValues?.get(1), measure) ?: continue
                 reversals.add(items.size)
                 items.add(removed)
                 continue
@@ -104,7 +106,11 @@ internal object ReceiptParser {
                 while (index < lines.size && cost.matches(lines[index])) index++
                 val prices = index - start
                 val labels = if (prices == unpriced.size) unpriced else unpriced.takeLast(1)
-                for (name in labels) item(name, null, null)?.let(items::add)
+                val possibleWeight = lines.getOrNull(index)?.let(weightStart::containsMatchIn) == true
+                for ((at, text) in labels.withIndex()) {
+                    val candidate = item(text, null, null) ?: continue
+                    items.add(if (possibleWeight && at == labels.lastIndex) candidate.copy(checkQuantity = true) else candidate)
+                }
                 unpriced.clear()
                 continue
             }
@@ -118,8 +124,9 @@ internal object ReceiptParser {
                 continue
             }
             unpriced.clear()
-            val item = item(if (below == null) label else label.replace(taxFlag, ""), price?.groupValues?.get(1), measure) ?: continue
-            items.add(item)
+            val item = item(name, price?.groupValues?.get(1), measure) ?: continue
+            val damagedWeight = measure == null && next?.let(weightStart::containsMatchIn) == true
+            items.add(if (damagedWeight) item.copy(checkQuantity = true) else item)
         }
         if (reversals.isEmpty()) return items
         val pending = HashMap<ReceiptItem, Int>()
@@ -127,7 +134,7 @@ internal object ReceiptParser {
         for (at in items.indices.reversed()) {
             checkActive()
             val item = items[at]
-            val key = item.copy(name = item.name.lowercase(), checkQuantity = false)
+            val key = item.copy(name = item.name.lowercase())
             val count = pending[key] ?: 0
             when {
                 at in reversals -> pending[key] = count + 1
@@ -154,6 +161,7 @@ internal object ReceiptParser {
             }
         }.joinToString(" ")
         if (measure != null) {
+            if (prefix != null || suffix != null || multiBuy != null) return ReceiptItem(name, checkQuantity = true)
             val unit = when (measure.groupValues[2].lowercase()) {
                 "kg" -> MeasureUnit.KG
                 "g" -> MeasureUnit.G

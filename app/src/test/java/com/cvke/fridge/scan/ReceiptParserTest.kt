@@ -87,6 +87,23 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun uncertainWeightsNeedAnAmountAndDoNotCancelAnOrdinaryPurchase() {
+        val found = read(
+            "BEETS", "2.57", "0.643 kg @ 3.99/kg", "PARSLEY 1.79",
+            "PLUMS 2.99", "0.735 kg @", "2 X ONIONS 2.25", "0.75 kg @ 3.00/kg",
+            "LEMONS 0.99", "LEMONS 3 @ 0.99 2.49", "VOID LEMONS 0.99-",
+            "4011 BANANAS F", "0.800 kg @ 1.50/kg 1.20", "VOID 4011 BANANAS F", "0.800 kg @ 1.50/kg 1.20",
+        )
+        assertEquals(
+            listOf(
+                ReceiptItem("Beets", checkQuantity = true), ReceiptItem("Parsley"), ReceiptItem("Plums", checkQuantity = true),
+                ReceiptItem("Onions", checkQuantity = true), ReceiptItem("Lemons", checkQuantity = true),
+            ),
+            found,
+        )
+    }
+
+    @Test
     fun onlyAnExplicitPurchaseCountChangesTheQuantity() {
         val found = read(
             "2 X LEMONS   1.50", "QTY: 3 BAGUETTE  7.50", "PLUMS 4 @ $1.20 4.80", "BREAD 3 x 1.75 4.99",

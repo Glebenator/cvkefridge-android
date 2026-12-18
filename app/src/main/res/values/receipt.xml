@@ -20,8 +20,7 @@
     <string name="receipt_edit_label">Edit item %1$d, %2$s</string>
     <string name="receipt_quantity_area">%1$s • %2$s</string>
     <string name="receipt_check_name">Check the name before you select this item.</string>
-    <string name="receipt_check_amount">Check the quantity and unit.</string>
-    <string name="receipt_set_amount">Enter the quantity to add this item.</string>
+    <string name="receipt_set_amount">Enter the quantity and check the unit.</string>
     <string name="receipt_duplicate">More than one food has this name. Enter a different name to keep this purchase separate.</string>
     <string name="receipt_clean_name">Enter only the food name and package size. Remove prices, dates and payment details.</string>
     <string name="receipt_apply">Include this item</string>

@@ -169,6 +169,20 @@ class ReceiptReviewTest {
     }
 
     @Test
+    fun damagedOrUnsupportedAmountsStayEmptyUntilCorrected() {
+        val draft = review("PEARS", "2.57", "0.643 kg @ 3.99/kg", "PEARS 1.50", "0.5 lb @ 3.00/lb", "PEARS 2 FOR 1.50 1.50")
+        assertEquals(3, draft.lines.size)
+        for ((index, line) in draft.lines.withIndex()) {
+            assertEquals(ReceiptCheck.AMOUNT, line.check)
+            assertEquals("", line.form.quantity)
+            assertSame(draft, draft.select(index, true))
+        }
+        val corrected = draft.lines.first().form.copy(quantity = "0,643", unit = MeasureUnit.KG)
+        val saved = plan(draft.edit(0, corrected))
+        assertEquals(643L, (saved.bodies.last() as ChangeBody.BatchAdded).batch.quantity)
+    }
+
+    @Test
     fun changedProductsAndInvalidOrEmptySelectionsCannotWritePartOfAReceipt() {
         val draft = review("BUTTER 4.89", "BREAD 4.29")
         fun action(review: ReceiptReview) = AddReceipt(review, stock.products, areas, today)

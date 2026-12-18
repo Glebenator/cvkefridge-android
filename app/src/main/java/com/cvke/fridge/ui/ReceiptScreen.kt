@@ -222,9 +222,9 @@ private fun ReceiptRow(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(form.name, style = MaterialTheme.typography.titleMedium)
-                    if (area != null && amount != null) {
+                    if (area != null) {
                         Text(
-                            stringResource(R.string.receipt_quantity_area, quantityText(amount, form.unit), area.name),
+                            if (amount == null) area.name else stringResource(R.string.receipt_quantity_area, quantityText(amount, form.unit), area.name),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -238,7 +238,6 @@ private fun ReceiptRow(
                         amount == null -> R.string.receipt_set_amount
                         line.selected -> null
                         line.check == ReceiptCheck.NAME -> R.string.receipt_check_name
-                        line.check == ReceiptCheck.AMOUNT -> R.string.receipt_check_amount
                         else -> null
                     }
                     if (problem != null) Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium, color = scheme.primary)
