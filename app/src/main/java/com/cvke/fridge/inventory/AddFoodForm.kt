@@ -202,10 +202,13 @@ data class AddFoodForm(
     fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> = suggestions(Products(products), foods)
 
     fun suggestions(products: Products, foods: FoodTable): List<Suggestion> {
-        if (pendingName != null || product(products) != null || (foodChosen && foodId in choices)) return emptyList()
+        if (pendingName != null || (foodChosen && foodId in choices)) return emptyList()
+        val existing = product(products)
+        if (existing?.foodId != null) return emptyList()
         val food = foodId?.let(foods::food)
         if (food != null && (Names.same(food.name, name) || Names.clean(name).lowercase() in food.aliases)) return emptyList()
-        return FoodSuggestions.find(name, products, foods, exclude = choices)
+        val results = FoodSuggestions.find(name, products, foods, exclude = choices)
+        return if (existing == null) results else results - Suggestion.OfProduct(existing)
     }
 
     fun estimate(areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): ExpiryDate? {

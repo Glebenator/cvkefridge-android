@@ -215,6 +215,23 @@ class FoodChoiceFormTest {
     }
 
     @Test
+    fun aSavedNameWithoutAFoodStillOffersTheTableSuggestions() {
+        val milk = Product("p", "Milk", Category.DAIRY, MeasureUnit.L, null, null)
+        val stock = listOf(milk)
+        val form = AddFoodForm().rename("Milk")
+        assertEquals(milk.id, form.save(stock).productId)
+        assertNull(form.save(stock).expiry)
+        val suggestions = form.suggestions(stock, table)
+        assertFalse(Suggestion.OfProduct(milk) in suggestions)
+        val first = suggestions.first() as Suggestion.OfFood
+        assertEquals("fk-27", first.food.id)
+        val selected = form.withSuggestion(first, table, areas).save(stock)
+        assertNull(selected.productId)
+        assertEquals(first.food.id, selected.foodId)
+        assertNotEquals(milk.name, selected.name)
+    }
+
+    @Test
     fun aRenameCannotKeepAnEstimateFromADifferentFood() {
         val cases = listOf(
             Triple("fk-335", "Eggs", null), Triple("fk-284", "Egg", null),
