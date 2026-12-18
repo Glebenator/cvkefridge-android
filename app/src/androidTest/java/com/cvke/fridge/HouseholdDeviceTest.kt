@@ -28,9 +28,7 @@ import com.cvke.fridge.inventory.BatchSplits
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.ui.FridgeUiState
 import com.cvke.fridge.ui.FridgeViewModel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -119,32 +117,29 @@ class HouseholdDeviceTest : DeviceTest() {
     private fun checkBothPhones() {
         lateinit var model: FridgeViewModel
         scenario!!.onActivity { model = ViewModelProvider(it)[FridgeViewModel::class.java] }
-        fun await(status: SharingStatus) = runBlocking {
-            withTimeout(300_000) { model.sharing.state.first { it.status == status } }
-        }
-        await(SharingStatus.SYNCED)
+        val sharing = model.sharing.state
+        rule.waitUntil(300_000) { sharing.value.lastSync != null }
         val shared = runBlocking { BackupLog.from(changeLog.read()) }
         assertEquals(4, shared.changes.size)
         assertEquals(listOf(carrots, soup), shared.inventory.products)
         assertEquals(8000L, shared.inventory.activeBatches.sumOf { it.quantity })
         scenario!!.onActivity { model.sharing.pause() }
-        await(SharingStatus.PAUSED)
+        rule.waitUntil(10_000) { sharing.value.status == SharingStatus.PAUSED }
         scenario!!.onActivity { model.perform(InventoryAction.SplitBatch(pot, 4000, StorageArea.freezer)) }
-        runBlocking {
-            withTimeout(10_000) {
-                model.state.first { it is FridgeUiState.Ready && it.inventory.batch(pot.id)?.quantity == 2000L }
-            }
+        rule.waitUntil(10_000) {
+            val ready = model.state.value as? FridgeUiState.Ready
+            ready?.inventory?.batch(pot.id)?.quantity == 2000L
         }
         val offline = runBlocking { changeLog.read() }
         assertEquals(6, offline.size)
         assertEquals("pot", BatchSplits.sources(offline).values.single())
-        val conflict = await(SharingStatus.CONFLICT)
-        assertEquals(Conflict.STOCK, conflict.conflict)
+        rule.waitUntil(300_000) { sharing.value.status == SharingStatus.CONFLICT }
+        assertEquals(Conflict.STOCK, sharing.value.conflict)
         waitFor(hasTestTag("sharing_recovery"))
         assertEquals(offline, runBlocking { changeLog.read() })
         tap("sharing_unpair")
         tap("sharing_unpair_confirm")
-        await(SharingStatus.OFF)
+        rule.waitUntil(10_000) { sharing.value.status == SharingStatus.OFF }
         assertNull(runBlocking { app.householdKeys.load() })
         assertEquals(offline, runBlocking { changeLog.read() })
     }
