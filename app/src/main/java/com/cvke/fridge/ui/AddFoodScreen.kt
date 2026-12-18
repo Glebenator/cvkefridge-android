@@ -36,8 +36,11 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,12 +70,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.core.Food
-import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.inventory.AddAgain
 import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.ExpiryChoice
 import com.cvke.fridge.inventory.ExpiryInput
+import com.cvke.fridge.inventory.FoodSearch
 import com.cvke.fridge.inventory.FoodSuggestions
 import com.cvke.fridge.inventory.Suggestion
 import com.cvke.fridge.lookup.ScanSource
@@ -82,6 +85,10 @@ import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.BrandSpinner
 import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal const val NAME_DELAY_MS = 60L
@@ -133,14 +140,15 @@ fun AddFoodScreen(
         }
         mutableStateOf(if (screen.openAreaId == area) initial.withArea(area) else initial)
     }
-    val pending = form.pendingName
-    val matching = pending != null
-    LaunchedEffect(pending, ready.foods, stock) {
-        if (pending != null && stock != null) {
-            val snapshot = form
-            val match = withContext(Dispatchers.Default) { snapshot.resolve(pending, ready.foods) }
-            if (form.pendingName == pending) form = form.withMatch(match, ready.foods, areas)
-        }
+    var revision by remember { mutableLongStateOf(0) }
+    var results by remember(stock) { mutableStateOf<FoodSearch?>(null) }
+    var queuedSave by rememberSaveable { mutableStateOf<Boolean?>(null) }
+
+    fun changeName(next: AddFoodForm) {
+        revision++
+        queuedSave = null
+        if (next.name.isBlank() || next.foodChosen) results = null
+        form = next
     }
 
     var another by rememberSaveable { mutableStateOf(false) }
@@ -154,8 +162,7 @@ fun AddFoodScreen(
         when {
             scan != null -> onSaved(another)
             another -> {
-                form = form.next().copy(areaKept = screen.openAreaId == form.storageAreaId)
-
+                changeName(form.next().copy(areaKept = screen.openAreaId == form.storageAreaId))
                 photo = null
                 nameFocus.requestFocus()
             }
@@ -178,37 +185,56 @@ fun AddFoodScreen(
         focusAsked = true
     }
 
+    val matching = form.pendingName != null
     val existing = if (matching) null else form.product(products)
-    val conflict = if (matching) null else form.barcodeConflict(products)
-    val separateName = if (!matching && conflict == null) form.separateName(products, ready.foods) else null
+    val conflict = if (matching) null else form.barcodeConflict(products, existing)
+    val separateName = if (!matching && conflict == null) form.separateName(products, ready.foods, existing) else null
 
     val photoField = existing == null || photos[existing.id] == null
-    var queuedSave by remember(form.name) { mutableStateOf<Boolean?>(null) }
     val canSave = !saving && !makingPhoto && queuedSave == null
     fun save(addAnother: Boolean) {
         if (saving || makingPhoto) return
-        if (matching || stock == null) {
+        val current = viewModel.state.value as? FridgeUiState.Ready
+        if (form.pendingName != null || stock == null || current?.stock !== stock) {
             queuedSave = addAnother
             return
         }
-        val action = form.action(products, areas, ready.foods, ready.today)
+        val action = form.action(products, current.inventory.storageAreas, current.foods, current.today)
         if (action == null) {
             form = form.copy(checked = true)
             when {
-                form.nameError() != null || conflict != null -> nameFocus.requestFocus()
+                form.nameError() != null || form.barcodeConflict(products) != null -> nameFocus.requestFocus()
                 form.quantityError() != null -> amountFocus.requestFocus()
             }
         } else {
+            focus.clearFocus()
             another = addAnother
-            viewModel.perform(action, token, photo?.takeIf { photoField }?.let(::PreparedPhoto))
+            val usePhoto = action.productId == null || photos[action.productId] == null
+            viewModel.perform(action, token, photo?.takeIf { usePhoto }?.let(::PreparedPhoto))
         }
     }
 
-    LaunchedEffect(queuedSave, matching, stock) {
-        val addAnother = queuedSave ?: return@LaunchedEffect
-        if (!matching && stock != null) {
+    val edit = revision
+    val focused = nameFocused
+    val request = queuedSave
+    LaunchedEffect(edit, stock, focused, request, saving) {
+        if (stock == null || saving) return@LaunchedEffect
+        val snapshot = form
+        val suggest = focused && request == null && snapshot.name.isNotBlank()
+        if (snapshot.pendingName != null || suggest) {
+            if (suggest && snapshot.pendingName != null) delay(NAME_DELAY_MS)
+            val found = withContext(Dispatchers.Default) {
+                FoodSearch.run(edit, snapshot, products, ready.foods, areas, suggest) { ensureActive() }
+            }
+            if (!found.appliesTo(revision, form) || (viewModel.state.value as? FridgeUiState.Ready)?.stock !== stock) {
+                return@LaunchedEffect
+            }
+            form = found.applyTo(revision, form, ready.foods, areas)
+            results = found
+        }
+        if (request != null && queuedSave == request && edit == revision) {
             queuedSave = null
-            save(addAnother)
+            save(request)
         }
     }
 
@@ -289,7 +315,7 @@ fun AddFoodScreen(
             if (showBanner) ScanCard(::requestScan)
             TextField(
                 value = form.name,
-                onValueChange = { form = form.editingName(it) },
+                onValueChange = { if (it != form.name) changeName(form.editingName(it)) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(nameFocus)
@@ -332,45 +358,58 @@ fun AddFoodScreen(
                 singleLine = true,
             )
 
-            val forms = remember(form.choices, ready.foods) { form.choices.mapNotNull(ready.foods::food) }
+            val shown = results
+            val choiceIds = if (matching && focused) shown?.choices.orEmpty() else form.choices
+            val forms = remember(choiceIds, ready.foods) { choiceIds.mapNotNull(ready.foods::food) }
             val formsView = remember { BringIntoViewRequester() }
+            fun currentEdit() = edit == revision && queuedSave == null &&
+                (viewModel.state.value as? FridgeUiState.Ready)?.stock === stock
             if (forms.isNotEmpty()) {
-                FoodForms(forms, form.foodId, Modifier.bringIntoViewRequester(formsView)) { food ->
-                    focus.clearFocus()
-                    form = form.withChoice(food, ready.foods, areas)
+                FoodForms(forms, form.foodId, !matching && canSave, Modifier.bringIntoViewRequester(formsView)) { food ->
+                    if (currentEdit() && form.pendingName == null && food.id in form.choices) {
+                        focus.clearFocus()
+                        changeName(form.withChoice(food, ready.foods, areas))
+                    }
                 }
             }
 
             val recent = scan == null && form.name.isBlank()
             val suggestions = when {
-                !nameFocused || matching || stock == null -> emptyList()
-                recent -> AddAgain.shown(ready.recent, recentHidden).map(Suggestion::OfProduct)
-                else -> nameSuggestions(form, products, ready.foods)
+                !focused || stock == null -> emptyList()
+                recent -> remember(ready.recent, recentHidden) { AddAgain.shown(ready.recent, recentHidden).map(Suggestion::OfProduct) }
+                else -> shown?.suggestions.orEmpty()
             }
             val suggestionsView = remember { BringIntoViewRequester() }
-            LaunchedEffect(nameFocused, forms, suggestions) {
-                if (nameFocused) {
-                    if (forms.isNotEmpty()) formsView.bringIntoView()
-                    else if (suggestions.isNotEmpty()) suggestionsView.bringIntoView()
-                }
+            val target by rememberUpdatedState(
+                when {
+                    forms.isNotEmpty() -> formsView
+                    suggestions.isNotEmpty() -> suggestionsView
+                    else -> null
+                },
+            )
+            LaunchedEffect(focused) {
+                if (focused) snapshotFlow { target }.filterNotNull().first().bringIntoView()
             }
             if (suggestions.isNotEmpty()) {
+                val enabled = canSave && (recent || shown?.canSelect(edit, form) == true)
                 Suggestions(
                     suggestions,
+                    enabled = enabled,
                     modifier = Modifier.bringIntoViewRequester(suggestionsView),
                     inStock = inStock,
                     title = if (recent) stringResource(R.string.suggestions_recent) else null,
-                    onRemove = if (recent) viewModel::hideRecent else null,
+                    onRemove = if (recent) { id -> if (currentEdit() && form.name.isBlank()) viewModel.hideRecent(id) } else null,
                     onSelect = { suggestion ->
+                        if (!currentEdit() || !enabled || (!recent && shown !== results)) return@Suggestions
                         focus.clearFocus()
-                        val selected = form.withSuggestion(suggestion, ready.foods, areas)
-
+                        val selected = form.selecting(suggestion, ready.foods, areas)
                         val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { recent || it.id !in inStock }
-                        form = if (product == null || scan != null || selected.product(products) != product) {
+                        val next = if (product == null || scan != null || selected.product(products) != product) {
                             selected
                         } else {
                             selected.again(checkNotNull(stock).batches.values(product.id), separator)
                         }
+                        changeName(next)
                     },
                 )
             }
@@ -456,7 +495,7 @@ fun AddFoodScreen(
                     },
                 )
             }
-            if (!matching) form.storageAdvice(products, ready.foods)?.let { StorageAdviceCard(it) }
+            if (!matching) form.storageAdvice(existing, ready.foods)?.let { StorageAdviceCard(it) }
             if (failed != null) SaveFailedNote(failed.reason)
         }
     }
@@ -509,16 +548,7 @@ private fun FormPhotoField(photo: String?, making: Boolean, sources: PhotoSource
 }
 
 @Composable
-private fun nameSuggestions(form: AddFoodForm, products: FoodSuggestions.Products, foods: FoodTable): List<Suggestion> {
-    val result = remember(form.name, form.foodId, form.choices, products, foods) { mutableStateOf(emptyList<Suggestion>()) }
-    LaunchedEffect(result) {
-        result.value = withContext(Dispatchers.Default) { form.suggestions(products, foods) }
-    }
-    return result.value
-}
-
-@Composable
-private fun FoodForms(foods: List<Food>, selected: String?, modifier: Modifier, onSelect: (Food) -> Unit) {
+private fun FoodForms(foods: List<Food>, selected: String?, enabled: Boolean, modifier: Modifier, onSelect: (Food) -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(R.string.food_form_prompt),
@@ -534,6 +564,7 @@ private fun FoodForms(foods: List<Food>, selected: String?, modifier: Modifier, 
                 val label = food.subtitle?.let { stringResource(R.string.food_with_subtitle, food.name, it) } ?: food.name
                 FilterChip(
                     selected = chosen,
+                    enabled = enabled,
                     onClick = { onSelect(food) },
                     label = { Text(label, Modifier.padding(vertical = 6.dp)) },
                     leadingIcon = if (chosen) ({ Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)) }) else null,
@@ -547,6 +578,7 @@ private fun FoodForms(foods: List<Food>, selected: String?, modifier: Modifier, 
 @Composable
 private fun Suggestions(
     suggestions: List<Suggestion>,
+    enabled: Boolean,
     inStock: Set<String>,
     title: String?,
     onSelect: (Suggestion) -> Unit,
@@ -593,11 +625,11 @@ private fun Suggestions(
                         FoodArt(name, category, size = 38.dp)
                     },
                     headlineContent = { Text(headline, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.clickable { onSelect(suggestion) }.testTag(tag),
+                    modifier = Modifier.clickable(enabled = enabled) { onSelect(suggestion) }.testTag(tag),
                     supportingContent = detail?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
                     trailingContent = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { onRemove != null }?.let { product ->
                         {
-                            IconButton({ onRemove?.invoke(product.id) }, Modifier.testTag("recent_remove_${product.id}")) {
+                            IconButton({ onRemove?.invoke(product.id) }, enabled = enabled, modifier = Modifier.testTag("recent_remove_${product.id}")) {
                                 Icon(
                                     painterResource(R.drawable.ic_close),
                                     contentDescription = stringResource(R.string.recent_remove, product.name),

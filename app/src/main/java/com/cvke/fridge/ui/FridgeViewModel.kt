@@ -511,7 +511,7 @@ class FridgeViewModel(
         val previous = _state.value as? FridgeUiState.Ready
         val stock = when {
             loaded.loadingFoods -> null
-            previous?.inventory === loaded.inventory && previous.stock != null -> previous.stock
+            previous?.inventory === loaded.inventory && previous.foods === loaded.foods && previous.stock != null -> previous.stock
             else -> FoodStock.of(loaded.inventory, previous?.stock)
         }
         FridgeUiState.Ready(

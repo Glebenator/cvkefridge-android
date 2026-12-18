@@ -48,15 +48,17 @@ data class AddFoodForm(
     data class Lookup(val tags: List<String>?, val category: Category)
 
     @Serializable
-    data class PendingName(val text: String, val previousId: String? = null, val chosen: Boolean = false)
+    data class PendingName(
+        val text: String, val previousId: String? = null, val chosen: Boolean = false, val suggestion: Boolean = false,
+    )
 
     internal data class Match(val food: Food?, val chosen: Boolean, val choices: List<String>)
 
     val keepUnit: Boolean get() = unitSpecified || quantityEdited
 
-    fun barcodeConflict(products: Products): Product? {
+    fun barcodeConflict(products: Products, existing: Product? = product(products)): Product? {
         val code = barcode ?: return null
-        return products.withBarcode(code)?.takeUnless { it == product(products) }
+        return products.withBarcode(code)?.takeUnless { it == existing }
     }
 
     fun product(products: List<Product>): Product? = product(Products(products))
@@ -81,8 +83,8 @@ data class AddFoodForm(
         }
     }
 
-    fun separateName(products: Products, foods: FoodTable): String? {
-        if (products.named(name) == null || product(products) != null) return null
+    fun separateName(products: Products, foods: FoodTable, existing: Product? = product(products)): String? {
+        if (existing != null || products.named(name) == null) return null
         val label = barcode ?: foodId?.let(foods::food)?.subtitle?.take(40)
         val base = Names.clean(name)
         return generateSequence(1) { it + 1 }.map { index ->
@@ -93,10 +95,11 @@ data class AddFoodForm(
 
     fun food(foods: FoodTable): Food? = foodId?.let(foods::food)
 
-    private fun choiceOf(text: String, foods: FoodTable): FoodChoice = when {
-        lookup == null -> FoodMatch.named(text, foods)
+    private fun choiceOf(text: String, foods: FoodTable, checkActive: () -> Unit): FoodChoice = when {
+        foods.foods.isEmpty() -> FoodChoice.None
+        lookup == null -> FoodMatch.named(text, foods, checkActive)
         lookup.tags == null -> FoodChoice.None
-        else -> FoodMatch.find(text, lookup.tags, foods)
+        else -> FoodMatch.find(text, lookup.tags, foods, checkActive)
     }
 
     internal fun editingName(text: String): AddFoodForm {
@@ -110,13 +113,18 @@ data class AddFoodForm(
             storageAreaId = if (areaKept || hintKind != null) storageAreaId else startAreaId,
             category = if (categoryChosen) category else lookup?.category ?: Category.OTHER,
             note = if (noteEdited) note else "",
-            pendingName = if (text.isBlank() || text.length > Names.MAX_FOOD_LENGTH) null else previous.copy(text = text),
+            pendingName = if (text.isBlank() || text.length > Names.MAX_FOOD_LENGTH) null else previous.copy(text = text, suggestion = false),
         )
     }
 
-    internal fun resolve(input: PendingName, foods: FoodTable): Match {
-        val result = choiceOf(input.text, foods)
+    internal fun resolve(input: PendingName, foods: FoodTable, checkActive: () -> Unit = {}): Match {
+        val result = choiceOf(input.text, foods, checkActive)
         val previous = input.previousId?.let(foods::food)
+        if (input.suggestion) {
+            val choices = if (previous in result.forms) result.forms.map { it.id } else emptyList()
+            return Match(previous, previous != null, choices)
+        }
+        checkActive()
         val chosen = previous?.takeIf { food ->
             input.chosen && (food in result.forms || result.food == food ||
                 (result == FoodChoice.None && FoodMatch.keeps(food, input.text, foods)))
@@ -150,7 +158,10 @@ data class AddFoodForm(
         return withMatch(Match(chosen, chosen != null, choices), foods, areas)
     }
 
-    fun withSuggestion(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm = when (suggestion) {
+    internal fun withSuggestion(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
+        selecting(suggestion, foods, areas).withTable(foods, areas)
+
+    internal fun selecting(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm = when (suggestion) {
         is Suggestion.OfProduct -> copy(
             name = suggestion.product.name,
             foodId = suggestion.product.foodId,
@@ -163,13 +174,12 @@ data class AddFoodForm(
         )
         is Suggestion.OfFood -> {
             val label = suggestion.alias?.replaceFirstChar { it.titlecase() } ?: suggestion.food.name
-            val forms = choiceOf(label, foods).forms
             copy(
                 name = label,
                 foodId = suggestion.food.id,
                 foodChosen = true,
-                choices = if (suggestion.food in forms) forms.map { it.id } else emptyList(),
-                pendingName = null,
+                choices = emptyList(),
+                pendingName = PendingName(label, suggestion.food.id, chosen = true, suggestion = true),
                 note = if (noteEdited) note else "",
                 category = if (categoryChosen) category else suggestion.food.category,
             )
@@ -187,8 +197,10 @@ data class AddFoodForm(
 
     fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? = storageAdvice(Products(products), foods)
 
-    fun storageAdvice(products: Products, foods: FoodTable): StorageAdvice? =
-        StorageAdvices.of(storageText ?: product(products)?.storageText, food(foods))
+    fun storageAdvice(products: Products, foods: FoodTable): StorageAdvice? = storageAdvice(product(products), foods)
+
+    internal fun storageAdvice(existing: Product?, foods: FoodTable): StorageAdvice? =
+        StorageAdvices.of(storageText ?: existing?.storageText, food(foods))
 
     fun withExpiry(input: ExpiryInput): AddFoodForm = copy(expiry = input, dateType = dateType.takeIf { input is ExpiryInput.Printed })
 
@@ -201,13 +213,13 @@ data class AddFoodForm(
 
     fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> = suggestions(Products(products), foods)
 
-    fun suggestions(products: Products, foods: FoodTable): List<Suggestion> {
+    fun suggestions(products: Products, foods: FoodTable, checkActive: () -> Unit = {}): List<Suggestion> {
         if (pendingName != null || (foodChosen && foodId in choices)) return emptyList()
         val existing = product(products)
         if (existing?.foodId != null) return emptyList()
         val food = foodId?.let(foods::food)
         if (food != null && (Names.same(food.name, name) || Names.clean(name).lowercase() in food.aliases)) return emptyList()
-        val results = FoodSuggestions.find(name, products, foods, exclude = choices)
+        val results = FoodSuggestions.find(name, products, foods, exclude = choices, checkActive = checkActive)
         return if (existing == null) results else results - Suggestion.OfProduct(existing)
     }
 
@@ -226,13 +238,13 @@ data class AddFoodForm(
 
     fun action(products: Products, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
         if (pendingName != null) return null
-        if (nameError() != null || barcodeConflict(products) != null || areas.none { it.id == storageAreaId }) return null
         val existing = product(products)
+        if (nameError() != null || barcodeConflict(products, existing) != null || areas.none { it.id == storageAreaId }) return null
         val targetUnit = if (existing == null) unit else existing.unit
         val amount = convertedQuantity(targetUnit) ?: return null
         return InventoryAction.AddFood(
             productId = existing?.id,
-            name = existing?.name ?: separateName(products, foods) ?: Names.clean(name),
+            name = existing?.name ?: separateName(products, foods, existing) ?: Names.clean(name),
             category = existing?.category ?: category,
             unit = targetUnit,
             foodId = if (existing != null) existing.foodId else foodId,

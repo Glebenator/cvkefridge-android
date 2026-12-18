@@ -86,6 +86,75 @@ class FoodStockTest {
     }
 
     @Test
+    fun aLateSearchCannotChangeTheNameOrOfferAnOldSuggestionAfterTypingTheSameNameAgain() {
+        val products = FoodStock.of(inventory).products
+        val typed = AddFoodForm().editingName("Milk")
+        val old = FoodSearch.run(1, typed, products, table, areas, suggest = true)
+        val resolved = old.applyTo(1, typed, table, areas)
+        assertTrue(old.canSelect(1, resolved))
+        assertFalse(old.canSelect(1, typed))
+        assertTrue(Suggestion.OfProduct(item) in old.suggestions)
+        val next = resolved.editingName("Butter")
+        val again = next.editingName("Milk")
+        assertSame(next, old.applyTo(2, next, table, areas))
+        assertSame(again, old.applyTo(3, again, table, areas))
+        assertNull(again.action(products, areas, table, today))
+        val save = FoodSearch.run(3, again, products, table, areas, suggest = false)
+        val final = save.applyTo(3, again, table, areas)
+        assertFalse(old.canSelect(3, final))
+        assertTrue(save.suggestions.isEmpty())
+        assertEquals("Milk", checkNotNull(final.action(products, areas, table, today)).name)
+    }
+
+    @Test
+    fun aTapDefersMatchingAndMergesTheChosenFormWithLaterManualChanges() {
+        val products = FoodStock.of(inventory).products
+        val scan = AddFoodForm(
+            name = "Mature Cheddar", barcode = "3017620422003",
+            lookup = AddFoodForm.Lookup(listOf("en:dairies", "en:cheeses"), Category.DAIRY),
+        )
+        val choice = Suggestion.OfFood(checkNotNull(table.food("fk-5")), "cheddar")
+        val selected = scan.selecting(choice, table, areas)
+        assertEquals("Cheddar", selected.name)
+        assertTrue(selected.choices.isEmpty())
+        assertNull(selected.action(products, areas, table, today))
+        val edited = selected.withArea("freezer").withNote("For Friday").copy(
+            quantity = "300", quantityEdited = true, unit = MeasureUnit.G,
+            category = Category.SNACKS, categoryChosen = true,
+            expiry = ExpiryInput.Printed(today), dateType = DateType.BEST_BEFORE,
+        )
+        val result = FoodSearch.run(1, selected, products, table, areas, suggest = false)
+        val final = result.applyTo(1, edited, table, areas)
+        assertEquals(listOf("fk-3", "fk-5"), final.choices)
+        val action = checkNotNull(final.action(products, areas, table, today))
+        assertEquals("fk-5", action.foodId)
+        assertEquals(300000L, action.quantity)
+        assertEquals(MeasureUnit.G, action.unit)
+        assertEquals("For Friday", action.note)
+        assertEquals(Category.SNACKS, action.category)
+        assertEquals("freezer", action.storageAreaId)
+        assertEquals(ExpiryDate(today, ExpirySource.PRINTED, DateType.BEST_BEFORE), action.expiry)
+        val changed = selected.editingName("Tomato soup")
+        assertSame(changed, result.applyTo(2, changed, table, areas))
+        val correction = FoodSearch.run(2, changed, products, table, areas, suggest = false)
+        assertNull(correction.applyTo(2, changed, table, areas).foodId)
+    }
+
+    @Test
+    fun aCancelledPackageSearchCannotClearThePendingName() {
+        val tags = List(64) { "en:cheddar-cheese-$it" }
+        val form = AddFoodForm(lookup = AddFoodForm.Lookup(tags, Category.DAIRY)).editingName("Cheddar")
+        val products = FoodStock.of(inventory).products
+        var remaining = 10
+        assertThrows(CancellationException::class.java) {
+            FoodSearch.run(1, form, products, table, areas, suggest = false) {
+                if (--remaining == 0) throw CancellationException()
+            }
+        }
+        assertNull(form.action(products, areas, table, today))
+    }
+
+    @Test
     fun aProductEditChecksOtherOwnersAndDiscardsAnOldResult() {
         val other = item.copy(id = "different", name = "Farm Yogurt")
         val products = FoodSuggestions.Products(listOf(item, other))
@@ -124,7 +193,7 @@ class FoodStockTest {
         val empty = FoodTable(emptyList())
         val typed = AddFoodForm().withName("Butter", empty, areas)
         assertNull(typed.action(emptyList(), areas, empty, today))
-        val pending = checkNotNull(typed.pendingName)
+        val products = FoodSuggestions.Products(emptyList())
         val edited = typed.copy(
             quantity = "250", unit = MeasureUnit.G, quantityEdited = true,
             category = Category.SNACKS, categoryChosen = true,
@@ -135,8 +204,9 @@ class FoodStockTest {
         assertSame(table, loaded)
         assertSame(loaded, catalog.requireTable())
         assertSame(loaded, FoodMatch.index(loaded).table)
-        val form = edited.withMatch(typed.resolve(pending, loaded), loaded, areas)
-        val action = checkNotNull(form.action(emptyList(), areas, loaded, today))
+        val result = FoodSearch.run(1, typed, products, loaded, areas, suggest = false)
+        val form = result.applyTo(1, edited, loaded, areas)
+        val action = checkNotNull(form.action(products, areas, loaded, today))
         assertEquals("fk-1", action.foodId)
         assertEquals(250000L, action.quantity)
         assertEquals(MeasureUnit.G, action.unit)
@@ -155,8 +225,9 @@ class FoodStockTest {
             assertTrue(empty.foods.isEmpty())
             assertNull(catalog.loaded)
             val typed = AddFoodForm().editingName("Butter").withExpiry(ExpiryInput.Chosen(today))
-            val match = typed.resolve(checkNotNull(typed.pendingName), empty)
-            val action = checkNotNull(typed.withMatch(match, empty, areas).action(emptyList(), areas, empty, today))
+            val products = FoodSuggestions.Products(emptyList())
+            val result = FoodSearch.run(1, typed, products, empty, areas, suggest = false)
+            val action = checkNotNull(result.applyTo(1, typed, empty, areas).action(products, areas, empty, today))
             assertNull(action.foodId)
             assertEquals("Butter", action.name)
             assertEquals(ExpiryDate(today, ExpirySource.CHOSEN), action.expiry)
