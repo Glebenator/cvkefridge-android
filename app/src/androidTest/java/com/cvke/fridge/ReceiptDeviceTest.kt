@@ -1,0 +1,215 @@
+// Check receipt review, retry, Undo, manual entry and actions on filtered stock.
+package com.cvke.fridge
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import com.cvke.fridge.backup.BackupLog
+import com.cvke.fridge.core.Batch
+import com.cvke.fridge.core.Category
+import com.cvke.fridge.core.Change
+import com.cvke.fridge.core.ChangeBody
+import com.cvke.fridge.core.DateType
+import com.cvke.fridge.core.ExpiryDate
+import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.Product
+import com.cvke.fridge.scan.ScanRead
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReceiptDeviceTest : DeviceTest() {
+    private val butter = Product("butter", "Butter", Category.DAIRY, MeasureUnit.PACK, "036000291452", "fk-1")
+
+    private fun stock(): List<Change> {
+        val date = today()
+        val expiry = ExpiryDate(checkNotNull(date.plusDays(3)), ExpirySource.PRINTED, DateType.USE_BY)
+        val batch = Batch("old", butter.id, 6000, "fridge", checkNotNull(date.plusDays(-4)), expiry)
+        return listOf(
+            Change("original", 1, "test", ChangeBody.ProductSaved(butter)),
+            Change("original-batch", 2, "test", ChangeBody.BatchAdded(batch)),
+        )
+    }
+
+    private fun node(tag: String) = rule.onNodeWithTag(tag)
+
+    private fun row(tag: String) = node(tag).also {
+        node("receipt_list").performScrollToNode(hasTestTag(tag))
+    }
+
+    private fun openScanner() {
+        node("add_food").performClick()
+        waitFor(hasTestTag("scan_receipt"))
+        node("scan_receipt").performScrollTo().performClick()
+        waitFor(hasTestTag("receipt_scan_screen"))
+        waitUntilGone(hasTestTag("add_food_screen"))
+        rule.waitForIdle()
+    }
+
+    private fun read(lines: List<String>) {
+        TestScanReads.read(ScanRead.Lines(lines))
+        waitFor(hasTestTag("receipt_review"))
+    }
+
+    private fun doubleSave() {
+        node("receipt_save").performSemanticsAction(SemanticsActions.OnClick) { submit ->
+            submit()
+            submit()
+        }
+    }
+
+    private fun checkedLog() = runBlocking { BackupLog.read(File(app.filesDir, "changes.jsonl")) }
+
+    @Test
+    fun editingOneDuplicateAndRetryingAfterRotationSavesTheSelectionOnce() {
+        start(stock())
+        val before = inventory()
+        openScanner()
+        read(listOf("PURCHASE DATE 2026-05-06", "BUTTER 4.99", "BUTTER 4.99", "BASIL 1.29", "VISA 11.27", "**** 1234"))
+        row("receipt_select_2").assertIsOn().performClick()
+        row("receipt_edit_1").performClick()
+        waitFor(hasTestTag("field_quantity") and hasText("1"))
+        node("field_quantity").performScrollTo().performTextReplacement("3")
+        node("expiry_scan").performScrollTo().performClick()
+        waitFor(hasTestTag("date_scan_screen"))
+        waitUntilGone(hasTestTag("receipt_item"))
+        val printed = checkNotNull(today().plusDays(9))
+        rule.waitForIdle()
+        TestScanReads.read(ScanRead.Lines(listOf("BEST BEFORE " + printed.text)))
+        waitFor(hasTestTag("date_use"))
+        node("date_use").performScrollTo().performClick()
+        waitFor(hasTestTag("receipt_item"))
+        node("date_type_bestBefore").performScrollTo().assertIsSelected()
+        node("field_quantity").assertTextContains("3")
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("receipt_review"))
+        assertEquals(before, inventory())
+
+        val blocked = File(app.filesDir, "changes.jsonl.new")
+        assertTrue(blocked.mkdir())
+        val marker = File(blocked, "busy")
+        try {
+            marker.writeText("busy")
+            doubleSave()
+            waitFor(hasTestTag("save_failed"))
+            assertEquals(before, inventory())
+            checkNotNull(scenario).recreate()
+            waitFor(hasTestTag("save_failed"))
+            row("receipt_select_2").assertIsOff()
+            row("receipt_edit_1").performClick()
+            waitFor(hasTestTag("field_quantity") and hasText("3"))
+            node("date_type_bestBefore").performScrollTo().assertIsSelected()
+            node("back").performClick()
+            waitFor(hasTestTag("receipt_review"))
+        } finally {
+            marker.delete()
+            blocked.delete()
+        }
+        doubleSave()
+        waitUntilGone(hasTestTag("receipt_review"))
+        waitFor(hasText("Undo"))
+        val saved = checkedLog()
+        assertEquals(4, saved.changes.size)
+        assertEquals(listOf(butter), saved.inventory.products)
+        assertEquals(before.batch("old"), saved.inventory.batch("old"))
+        val added = saved.inventory.batchIdsInAddOrder.drop(1).map { checkNotNull(saved.inventory.batch(it)) }
+        assertEquals(listOf(1000L, 3000L), added.map { it.quantity })
+        assertEquals(ExpirySource.ESTIMATED, added.first().expiry?.source)
+        assertEquals(ExpiryDate(printed, ExpirySource.PRINTED, DateType.BEST_BEFORE), added.last().expiry)
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitUntil(10_000) { inventory() == before }
+        assertEquals(before, checkedLog().inventory)
+        assertTrue(FakeServer.requests.isEmpty())
+    }
+
+    @Test
+    fun failedReadKeepsManualEntryAvailable() {
+        start(emptyList())
+        openScanner()
+        node("receipt_privacy").performScrollTo().assertTextContains("food entries you approve", substring = true)
+        TestScanReads.read(ScanRead.Lines(listOf("STORE #1", "LOYALTY 123456", "GST 0.34", "CREDIT CARD 7.59")))
+        waitFor(hasTestTag("receipt_unreadable"))
+        node("receipt_manual").performScrollTo().performClick()
+        waitFor(hasTestTag("field_name") and hasText(""))
+        node("field_name").performScrollTo().performTextReplacement("Rye bread")
+        node("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals("Rye bread", checkedLog().inventory.products.single().name)
+        assertTrue(FakeServer.requests.isEmpty())
+    }
+
+    @Test
+    fun aLongReviewSupportsCorrectionsMissingFoodAndSafeCancellation() {
+        start(emptyList())
+        openScanner()
+        read(List(50) { "APPLES 1.49" } + listOf("XRG BRD 3.00", "SUBTOTAL 77.50"))
+        row("receipt_select_50").assertIsOff()
+        row("receipt_edit_50").performClick()
+        waitFor(hasTestTag("receipt_item"))
+        node("field_name").performTextReplacement("VISA **** 1234")
+        waitFor(hasTestTag("receipt_apply") and isEnabled())
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("error_name"))
+        node("field_name").performTextReplacement("Bread")
+        waitFor(hasTestTag("receipt_apply") and isEnabled())
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("receipt_review"))
+        row("receipt_select_50").assertIsOn()
+        row("receipt_add").performClick()
+        waitFor(hasTestTag("receipt_item"))
+        node("field_name").performTextReplacement("Limes")
+        waitFor(hasTestTag("receipt_apply") and isEnabled())
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("receipt_review"))
+        row("receipt_edit_51").assertTextContains("Limes").assertIsDisplayed()
+        node("back").performClick()
+        node("receipt_keep").performClick()
+        row("receipt_edit_50").assertTextContains("Bread")
+        node("back").performClick()
+        node("receipt_discard").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        assertTrue(inventory().batches.isEmpty())
+        assertTrue(FakeServer.requests.isEmpty())
+    }
+
+    @Test
+    fun deletingFilteredStockAfterImportLeavesThePrintedBatch() {
+        val old = stock()
+        val estimated = ExpiryDate(checkNotNull(today().plusDays(6)), ExpirySource.ESTIMATED)
+        val batch = Batch("estimate", butter.id, 1000, "fridge", today(), estimated)
+        start(old + Change("extra", 3, "test", ChangeBody.BatchAdded(batch)))
+        val printed = inventory().batch("old")
+        node("tab_my_fridge").performClick()
+        waitFor(hasTestTag("filter_estimated"))
+        node("my_fridge_screen").performScrollToNode(hasTestTag("filter_estimated"))
+        node("filter_estimated").performClick()
+        waitFor(hasTestTag("food_butter/fridge") and isEnabled())
+        openScanner()
+        read(listOf("BUTTER 4.99"))
+        doubleSave()
+        waitFor(hasTestTag("filter_estimated"))
+        node("filter_estimated").assertIsSelected()
+        waitFor(hasTestTag("food_butter/fridge") and isEnabled())
+        assertEquals(3, checkedLog().inventory.batches.size)
+        node("food_menu_butter/fridge").performClick()
+        node("menu_delete").performClick()
+        waitFor(hasTestTag("list_no_match"))
+        assertEquals(listOf(printed), checkedLog().inventory.batches)
+    }
+}
