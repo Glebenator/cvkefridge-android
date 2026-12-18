@@ -49,8 +49,8 @@ class FormStateTest {
         assertTrue(write.beginSave("portion"))
         write.value = FormWrite.Saved("portion")
         assertFalse(write.beginSave("portion"))
-        write.value = FormWrite.Idle
-        assertTrue(write.beginSave("portion"))
+        assertTrue(write.beginSave("next draft"))
+        assertFalse(write.beginSave("next draft"))
     }
 
     @Test

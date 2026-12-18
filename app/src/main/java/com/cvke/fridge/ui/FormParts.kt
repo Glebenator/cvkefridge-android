@@ -212,17 +212,13 @@ internal fun ScannedDateEffect(viewModel: FridgeViewModel, token: String, onDate
 internal data class FormSubmission(val token: String, val saving: Boolean, val failed: FormWrite.Failed?)
 
 @Composable
-internal fun rememberFormSubmission(viewModel: FridgeViewModel, onSaved: () -> Unit): FormSubmission {
-    val token = rememberSaveable { UUID.randomUUID().toString() }
+internal fun rememberFormSubmission(viewModel: FridgeViewModel, onSaved: () -> Unit, draft: Int = 0): FormSubmission {
+    val token = rememberSaveable(draft) { UUID.randomUUID().toString() }
     val write = viewModel.formWrite.collectAsStateWithLifecycle().value
     LaunchedEffect(token, write) {
-        if (write == FormWrite.Saved(token)) {
-            viewModel.formWriteRead(token)
-            onSaved()
-        }
+        if (write == FormWrite.Saved(token)) onSaved()
     }
-    val saving = write == FormWrite.Saving(token) || write == FormWrite.Saved(token)
-    return FormSubmission(token, saving, (write as? FormWrite.Failed)?.takeIf { it.token == token })
+    return FormSubmission(token, write.blocksSave(token), (write as? FormWrite.Failed)?.takeIf { it.token == token })
 }
 
 @Composable

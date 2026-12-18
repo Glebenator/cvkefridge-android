@@ -114,6 +114,8 @@ sealed interface FormPhoto {
 }
 
 sealed interface FormWrite {
+    fun blocksSave(token: String): Boolean = this is Saving || this is Saved && this.token == token
+
     data object Idle : FormWrite
 
     data class Saving(val token: String) : FormWrite
@@ -125,7 +127,7 @@ sealed interface FormWrite {
 
 internal fun MutableStateFlow<FormWrite>.beginSave(token: String): Boolean {
     val previous = value
-    if (previous is FormWrite.Saving || previous == FormWrite.Saved(token)) return false
+    if (previous.blocksSave(token)) return false
     return compareAndSet(previous, FormWrite.Saving(token))
 }
 
@@ -471,11 +473,6 @@ class FridgeViewModel(
     }
 
     fun lookupShown(id: Long) = _lookup.update { if (it is LookupState.Done && it.id == id) LookupState.Idle else it }
-
-    fun formWriteRead(token: String) = _formWrite.update { current ->
-        val done = current is FormWrite.Saved && current.token == token || current is FormWrite.Failed && current.token == token
-        if (done) FormWrite.Idle else current
-    }
 
     fun setRemindersOn(on: Boolean, fromOffer: Boolean = false) = settingsAction {
         reminders.setEnabled(on)

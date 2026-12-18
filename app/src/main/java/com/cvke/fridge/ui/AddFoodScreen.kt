@@ -36,6 +36,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,6 +146,7 @@ fun AddFoodScreen(
         form = next
     }
 
+    var draft by rememberSaveable { mutableIntStateOf(0) }
     var another by rememberSaveable { mutableStateOf(false) }
 
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
@@ -152,10 +154,11 @@ fun AddFoodScreen(
     val amountFocus = remember { FocusRequester() }
     val nameFocus = remember { FocusRequester() }
     var nameFocused by remember { mutableStateOf(false) }
-    val (token, saving, failed) = rememberFormSubmission(viewModel) {
+    fun saved() {
         when {
             scan != null -> onSaved(another)
             another -> {
+                draft++
                 changeName(form.next().copy(areaKept = screen.openAreaId == form.storageAreaId))
                 photo = null
                 nameFocus.requestFocus()
@@ -163,6 +166,7 @@ fun AddFoodScreen(
             else -> onSaved(false)
         }
     }
+    val (token, saving, failed) = rememberFormSubmission(viewModel, ::saved, draft)
     val makingPhoto = formPhotos[token] == FormPhoto.Making
     LaunchedEffect(formPhotos[token]) {
         val made = formPhotos[token] as? FormPhoto.Ready ?: return@LaunchedEffect
@@ -187,7 +191,7 @@ fun AddFoodScreen(
     val photoField = existing == null || photos[existing.id] == null
     val canSave = !saving && !makingPhoto && queuedSave == null
     fun save(addAnother: Boolean) {
-        if (saving || makingPhoto) return
+        if (saving || makingPhoto || queuedSave != null || viewModel.formWrite.value.blocksSave(token)) return
         val current = viewModel.state.value as? FridgeUiState.Ready
         if (form.pendingName != null || stock == null || current?.stock !== stock) {
             queuedSave = addAnother
@@ -250,7 +254,7 @@ fun AddFoodScreen(
         unfocusedContainerColor = scheme.surfaceContainer,
         focusedContainerColor = scheme.secondaryContainer,
     )
-    val canScan = scan == null && screen.productId == null && !makingPhoto && !saving
+    val canScan = scan == null && (screen.productId == null || draft > 0) && !makingPhoto && !saving
     var confirmScan by rememberSaveable { mutableStateOf(false) }
     fun requestScan() {
         if (form.copy(checked = false) == form.next().copy(areaKept = screen.openAreaId == form.storageAreaId) && photo == null) onScan(null) else confirmScan = true
