@@ -84,6 +84,7 @@ fun TabsScreen(
     onOpenFood: (Screen.Food) -> Unit,
     onManageAreas: () -> Unit,
     onBackup: () -> Unit,
+    onHousehold: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
@@ -153,7 +154,7 @@ fun TabsScreen(
                         onAddAgain = ::addAgain,
                         insets = insets,
                     )
-                    Tab.SETTINGS -> SettingsScreen(viewModel, insets, onBackup)
+                    Tab.SETTINGS -> SettingsScreen(viewModel, insets, onBackup, onHousehold)
                 }
             }
         }

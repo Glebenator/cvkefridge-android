@@ -70,9 +70,10 @@ fun FridgeApp(
     LaunchedEffect(inReceipt) { if (!inReceipt) viewModel.closeReceipt() }
     val inBackup = Screen.Backup in backStack
     LaunchedEffect(inBackup) { if (!inBackup) viewModel.backup.reset() }
-    val protectEdits = backStack.any { it != Screen.Tabs }
+    val protectEdits = backStack.any { it != Screen.Tabs && it != Screen.Household }
     LaunchedEffect(protectEdits) { viewModel.sharing.protectEdits(protectEdits) }
     fun follow(request: FridgeViewModel.EntryRequest) {
+        if (Screen.Household in backStack) viewModel.sharing.leaveSetup()
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         when (val destination = request.destination) {
             EntryPoint.Add -> open(Screen.AddFood())
@@ -119,10 +120,14 @@ fun FridgeApp(
                     onOpenFood = ::open,
                     onManageAreas = { open(Screen.StorageAreas) },
                     onBackup = { open(Screen.Backup) },
+                    onHousehold = { open(Screen.Household) },
                 )
             }
             entry<Screen.Backup> { screen ->
                 BackupScreen(viewModel, backupPicker, onBack = { close(screen) })
+            }
+            entry<Screen.Household> { screen ->
+                HouseholdScreen(viewModel.sharing, onBack = { close(screen) })
             }
             entry<Screen.AddFood> { screen ->
                 AddFoodScreen(

@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.TestReminderButton
+import com.cvke.fridge.household.SharingStatus
 import com.cvke.fridge.reminder.NotificationAccess
 import com.cvke.fridge.reminder.ReminderRules
 import com.cvke.fridge.reminder.ReminderSchedule
@@ -71,7 +72,9 @@ fun SettingsScreen(
     viewModel: FridgeViewModel,
     insets: PaddingValues,
     onBackup: () -> Unit,
+    onHousehold: () -> Unit,
 ) {
+    val sharing by viewModel.sharing.state.collectAsStateWithLifecycle()
     val settings = viewModel.reminderSettings.collectAsStateWithLifecycle().value
     val appearance = viewModel.appearance.collectAsStateWithLifecycle().value
     var timeDialog by rememberSaveable { mutableStateOf(false) }
@@ -130,6 +133,15 @@ fun SettingsScreen(
                     )
                 }
                 SectionTitle(stringResource(R.string.settings_data), Modifier.padding(top = 16.dp))
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.sharing_title)) },
+                    supportingContent = {
+                        Text(stringResource(if (sharing.status == SharingStatus.OFF) R.string.sharing_off_summary else sharing.label()))
+                    },
+                    trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onHousehold).testTag("settings_household"),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.backup_title)) },
                     supportingContent = { Text(stringResource(R.string.backup_setting_body)) },

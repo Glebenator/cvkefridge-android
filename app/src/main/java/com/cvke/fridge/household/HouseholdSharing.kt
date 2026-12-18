@@ -93,6 +93,13 @@ internal class HouseholdSharing(
 
     fun cancel() = start(Request.OPEN)
 
+    fun leaveSetup() {
+        val current = screen.value
+        if ((!current.paired && current.status != SharingStatus.OFF) ||
+            current.status == SharingStatus.REVIEW_WIFI || current.status == SharingStatus.ADDRESS
+        ) cancel()
+    }
+
     fun changed() {
         requests?.trySend(Unit)
     }
@@ -217,7 +224,12 @@ internal class HouseholdSharing(
                     is PairingLost, is PeerChanged, is GeneralSecurityException -> SharingStatus.PAIR_AGAIN
                     else -> SharingStatus.FAILED
                 }
-                screen.value = old.copy(status = status, paired = old.paired || failure is PairingLost, code = null)
+                screen.value = old.copy(
+                    status = status,
+                    paired = old.paired || failure is PairingLost,
+                    peer = if (failure is InvalidAddress) address ?: old.peer else old.peer,
+                    code = null,
+                )
             } finally {
                 if (work == currentCoroutineContext()[Job]) {
                     session?.stop()

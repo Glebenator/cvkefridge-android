@@ -616,7 +616,7 @@
     <string name="backup_restore_title">Restore a backup</string>
     <string name="backup_choose_body">Choose a CVKE Fridge ZIP file for Android that you trust. Keep the ZIP file intact. You can check the contents before you restore it.</string>
     <string name="backup_choose">Choose backup</string>
-    <string name="backup_preferences">Your settings and reminders stay on this phone.</string>
+    <string name="backup_preferences">Settings and reminders stay on this phone. A restore stops household sharing. Pair again only if you want to share the restored history.</string>
     <string name="backup_blocked">The app cannot read the current inventory. To protect your data, backup and restore are unavailable until it loads.</string>
     <string name="backup_checking">Checking the backup…</string>
     <string name="backup_saving">Saving and checking the backup…</string>
