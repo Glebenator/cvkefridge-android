@@ -1,0 +1,4 @@
+<!-- Ask the person to select a food form. -->
+<resources>
+    <string name="food_form_prompt">Which one is it?</string>
+</resources>

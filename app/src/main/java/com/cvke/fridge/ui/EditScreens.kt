@@ -1,3 +1,4 @@
+// Edit a saved product or batch and check the values before saving.
 package com.cvke.fridge.ui
 
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,11 +33,11 @@ import com.cvke.fridge.inventory.ExpiryChoice
 import com.cvke.fridge.inventory.FreezerMove
 import com.cvke.fridge.inventory.ProductForm
 import java.text.DecimalFormatSymbols
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
-/**
- * The form that edits a product: its name, its category, its unit, and its note. The unit is the unit of all batches of the
- * product. A write that fails leaves the form as it is, with a message.
- */
 @Composable
 fun EditProductScreen(
     viewModel: FridgeViewModel,
@@ -45,26 +48,63 @@ fun EditProductScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val title = stringResource(R.string.edit_food)
     val ready = state as? FridgeUiState.Ready
-    val product = ready?.inventory?.products?.firstOrNull { it.id == screen.productId }
+    val product = ready?.inventory?.product(screen.productId)
     if (ready == null || product == null) {
         if (ready != null) LaunchedEffect(Unit) { onClose() }
         SubScreen(title, onClose, snackbar, "edit_food_screen", close = true) { NotReady(state, viewModel::load, it) }
         return
     }
-    val products = ready.inventory.products
+    val stock = ready.stock
+    val products = stock?.products
     val submission = rememberFormSubmission(viewModel, onClose)
     var form by rememberSaveable(stateSaver = jsonSaver<ProductForm>()) { mutableStateOf(ProductForm.of(product)) }
-    val nameError = form.nameError(product, products)?.takeIf { form.checked }?.let { stringResource(it.foodMessage()) }
+    var revision by remember { mutableLongStateOf(0) }
+    var queuedSave by rememberSaveable { mutableStateOf(false) }
+    var result by remember(product, stock) { mutableStateOf<ProductForm.Match?>(null) }
+
+    fun submit(match: ProductForm.Match) {
+        val action = form.action(product, match)
+        if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
+    }
+
+    val edit = revision
+    LaunchedEffect(edit, product, stock, queuedSave) {
+        if (products == null) return@LaunchedEffect
+        val snapshot = form
+        val match = result ?: run {
+            if (!queuedSave && snapshot.name != product.name) delay(NAME_DELAY_MS)
+            withContext(Dispatchers.Default) { snapshot.resolve(product, products, ready.foods) { ensureActive() } }
+        }
+        if (edit != revision || match.name != form.name || (viewModel.state.value as? FridgeUiState.Ready)?.stock !== stock) return@LaunchedEffect
+        form = form.withMatch(match)
+        result = match
+        if (queuedSave) {
+            queuedSave = false
+            submit(match)
+        }
+    }
+    val nameError = result?.error?.takeIf { form.checked }?.let { stringResource(it.foodMessage()) }
     EditFormScreen(
-        title, "edit_food_screen", snackbar, submission, onClose,
+        title, "edit_food_screen", snackbar, submission.copy(saving = submission.saving || queuedSave), onClose,
         onSave = {
-            val action = form.action(product, products, ready.foods)
-            if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
+            val match = result
+            if (match == null || match.name != form.name || (viewModel.state.value as? FridgeUiState.Ready)?.stock !== stock) {
+                queuedSave = true
+            } else {
+                submit(match)
+            }
         },
     ) {
-        NameField(form.name, { form = form.withName(it, product, ready.foods) }, nameError)
+        NameField(form.name, { text ->
+            if (text != form.name) {
+                revision++
+                queuedSave = false
+                result = null
+                form = form.copy(name = text)
+            }
+        }, nameError)
         CategoryField(form.category, onSelect = { form = form.copy(category = it, categoryChosen = true) })
-        if (ready.inventory.batches.any { it.productId == product.id }) {
+        if (stock?.batches?.hasBatches(product.id) != false) {
             Text(
                 stringResource(R.string.edit_food_unit_note, stringResource(unitName(product.unit))),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -77,13 +117,6 @@ fun EditProductScreen(
     }
 }
 
-/**
- * The form that edits a batch: its quantity, its storage area, its date added, its expiry date, and its opened date.
- * An estimated date follows a change of the storage area or of the date added. A printed date stays, and it has its
- * date type below it. "Scan date" opens the date scanner, and the date that the person accepts there becomes the
- * printed date, with the date type that its label words give. The opened date is the last field: the person corrects
- * it here, or removes it with "Not opened".
- */
 @Composable
 fun EditBatchScreen(
     viewModel: FridgeViewModel,
@@ -96,8 +129,8 @@ fun EditBatchScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val title = stringResource(R.string.edit_batch)
     val ready = state as? FridgeUiState.Ready
-    val batch = ready?.inventory?.batches?.firstOrNull { it.id == screen.batchId }
-    val product = ready?.inventory?.products?.firstOrNull { it.id == batch?.productId }
+    val batch = ready?.inventory?.batch(screen.batchId)
+    val product = batch?.let { ready.inventory.product(it.productId) }
     if (ready == null || batch == null || product == null) {
         if (ready != null) LaunchedEffect(Unit) { onClose() }
         SubScreen(title, onClose, snackbar, "edit_batch_screen", close = true) { NotReady(state, viewModel::load, it) }
@@ -116,9 +149,11 @@ fun EditBatchScreen(
     val food = product.foodId?.let(ready.foods::food)
     val tableEstimate = if (food == null || area == null) null else ready.foods.estimate(food.id, area.kind, form.dateAdded)
     EditFormScreen(
-        title, "edit_batch_screen", snackbar, submission, onClose,
-        onSave = {
-            val action = form.action(batch, product, areas, ready.foods, ready.today)
+        title, "edit_batch_screen", snackbar, submission.copy(saving = submission.saving || ready.stock == null), onClose,
+        onSave = save@{
+            val current = viewModel.state.value as? FridgeUiState.Ready ?: return@save
+            if (current.stock == null || current.stock !== ready.stock) return@save
+            val action = form.action(batch, product, areas, current.foods, current.today)
             if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
         },
     ) {
@@ -151,7 +186,7 @@ fun EditBatchScreen(
             input = form.expiry,
             expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
             suggested = suggested,
-            // The hint is true only for a date that comes from the table of foods for these values.
+
             estimateHint = if (suggested != null && suggested == tableEstimate) estimateHint(food, area?.kind) else null,
             onChange = { form = form.withExpiry(it) },
             onScanDate = { onScanDate(submission.token) },
@@ -172,11 +207,6 @@ fun EditBatchScreen(
     }
 }
 
-/**
- * Below the storage area of the edit form, when the form moves the batch to a freezer or out of a freezer (ADR 0016 in
- * the cvkefridge repository): what the move does to the date of the batch. When the freeze check does not permit the
- * move to a freezer, the text is the reason, as a problem of the form, and "Save" does not save.
- */
 @Composable
 private fun FreezerMoveNote(move: FreezerMove?, problem: NoFreezeReason?) {
     if (move == null) return
@@ -198,11 +228,6 @@ private fun FreezerMoveNote(move: FreezerMove?, problem: NoFreezeReason?) {
     )
 }
 
-/**
- * The frozen date and the thawed date of the batch in the edit form. The person cannot enter them: "Move to freezer",
- * "Move to fridge", and a new storage area in this form set them. The button removes the two dates. The batch then has
- * its expiry date again. It is for a move that was a mistake.
- */
 @Composable
 private fun FrozenDatesNote(frozenDate: CalendarDate?, thawedDate: CalendarDate?, onRemove: () -> Unit) {
     if (frozenDate == null && thawedDate == null) return
