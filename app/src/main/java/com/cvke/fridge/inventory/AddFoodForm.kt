@@ -83,7 +83,7 @@ data class AddFoodForm(
         if (!keepUnit || unit == target) return value
         return when (unit to target) {
             MeasureUnit.G to MeasureUnit.KG, MeasureUnit.ML to MeasureUnit.L -> if (value % 1000L == 0L) value / 1000 else null
-            MeasureUnit.KG to MeasureUnit.G, MeasureUnit.L to MeasureUnit.ML -> (value * 1000L).takeIf { it <= 99_999_999L }
+            MeasureUnit.KG to MeasureUnit.G, MeasureUnit.L to MeasureUnit.ML -> (value * 1000L).takeIf { it <= MAX_THOUSANDTHS }
             else -> null
         }
     }
@@ -254,13 +254,15 @@ data class AddFoodForm(
     fun again(values: AgainValues, decimalSeparator: Char): AddFoodForm = copy(
         storageAreaId = if (areaKept) storageAreaId else values.storageAreaId ?: storageAreaId,
         areaKept = areaKept || values.storageAreaId != null,
-        quantity = if (keepUnit) quantity else values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
+        quantity = if (keepUnit) quantity else values.quantity?.takeIf { it in 1..MAX_THOUSANDTHS }
+            ?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
     )
 
     fun next(): AddFoodForm = AddFoodForm(storageAreaId = storageAreaId)
 
     companion object {
         const val DEFAULT_QUANTITY = "1"
+        private const val MAX_THOUSANDTHS = 99_999_999L
 
         fun scannedExpiry(scan: Scanned?): ExpiryInput =
             scan?.printedDate?.let(CalendarDate::parse)?.let(ExpiryInput::Printed) ?: ExpiryInput.Suggested

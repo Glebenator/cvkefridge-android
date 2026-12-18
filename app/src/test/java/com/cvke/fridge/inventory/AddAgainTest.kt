@@ -95,6 +95,41 @@ class AddAgainTest {
     }
 
     @Test
+    fun aCorrectionAfterUseCanExceedTheFormLimitWithoutChangingThePurchaseTotal() {
+        val log = listOf(
+            product("milk", "Milk", MeasureUnit.L),
+            batch("old", "milk", 6_489, "fridge", "2026-11-10"),
+            ChangeBody.BatchUsed("old", 489, today),
+        ).mapIndexed { i, body -> Change("c$i", i.toLong(), "phone", body) }
+        val before = Inventory.replay(log)
+        val product = before.products.single()
+        val batch = before.batches.single()
+        val form = BatchForm.of(batch, '.').copy(quantity = "99999.999")
+        val edit = checkNotNull(form.action(batch, product, before.storageAreas, foods, today))
+        val corrected = log + Change("correction", 3, "phone", edit.edit)
+        val inventory = Inventory.replay(corrected)
+        val stock = FoodStock.of(inventory, splitSources = BatchSplits.sources(corrected))
+        assertEquals(99_999_999L, inventory.batches.single().quantity)
+        val selected = AddFoodForm().selecting(Suggestion.OfProduct(product), foods, inventory.storageAreas)
+        for (scan in listOf(false, true)) {
+            val values = stock.batches.values(product.id, forScan = scan)
+            assertEquals(100_000_488L, values.quantity)
+            val repeat = AddFoodForm.again(product, values, "fridge", ',')
+            for (draft in listOf(repeat, selected.again(values, ','))) {
+                assertNull(draft.quantityError())
+                assertEquals("1", draft.quantity)
+                assertEquals(1_000L, draft.action(stock.products, inventory.storageAreas, foods, today)?.quantity)
+            }
+            assertEquals("2,5", selected.copy(quantity = "2,5", quantityEdited = true).again(values, ',').quantity)
+        }
+        assertEquals("99999,999", selected.again(AgainValues(null, 99_999_999), ',').quantity)
+        assertEquals("0,001", selected.again(AgainValues(null, 1), ',').quantity)
+        for (amount in listOf(null, 0L, -1L, Long.MAX_VALUE)) {
+            assertEquals("1", selected.again(AgainValues(null, amount), ',').quantity)
+        }
+    }
+
+    @Test
     fun aPurchaseOfSixStaysOnePurchaseAfterFreezingFourAndThawingOne() {
         val log = mutableListOf<Change>()
         var sequence = 0
