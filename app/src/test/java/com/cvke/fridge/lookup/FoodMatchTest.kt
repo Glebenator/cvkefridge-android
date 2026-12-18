@@ -93,6 +93,28 @@ class FoodMatchTest {
     }
 
     @Test
+    fun aLongTagListPreservesFormsAndRejectsConflictsAtEitherEnd() {
+        for (size in listOf(16, 32, 64)) {
+            val related = List(size - 1) { index ->
+                ("en:" + "-".repeat(index) + "cheddar-cheese").padEnd(128, '-')
+            }
+            val tags = listOf("en:dairies") + related
+            assertEquals(forms("fk-3", "fk-5"), FoodMatch.find("Acme", tags, table))
+            assertEquals(forms("fk-3", "fk-5"), FoodMatch.find("Mature Cheddar", tags.reversed(), table))
+            val conflict = tags.dropLast(1) + "en:pet-food"
+            assertEquals(FoodChoice.None, FoodMatch.find("Mature Cheddar", conflict, table))
+            assertEquals(FoodChoice.None, FoodMatch.find("Mature Cheddar", conflict.reversed(), table))
+            val mixed = listOf("en:dairies", "en:cheeses", "en:cheddars") + List(size - 4) { "fr:fromages-regionaux-$it" } +
+                "en:cheese-substitutes"
+            assertEquals(FoodChoice.None, FoodMatch.find("Mature Cheddar", mixed, table))
+        }
+        val limit = List(64) { "en:cheddar-cheese-$it".padEnd(128, '-') }
+        assertEquals(FoodChoice.None, FoodMatch.find("Cheddar", limit, table))
+        assertEquals(FoodChoice.None, FoodMatch.find("Cheddar", limit + "en:dairies", table))
+        assertEquals(FoodChoice.None, FoodMatch.find("Cheddar", listOf("en:dairies", "a".repeat(129)), table))
+    }
+
+    @Test
     fun tagsRefineTheNameAndCannotSupplyAnUnrelatedFood() {
         val tags = arrayOf("en:meats", "en:hot-dogs")
         assertEquals(one("fk-98"), scan("Hot Dogs", *tags))

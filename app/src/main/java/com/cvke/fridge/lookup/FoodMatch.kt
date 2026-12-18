@@ -47,7 +47,6 @@ object FoodMatch {
 
     private val substituteStarts = listOf("vegan", "vegetar", "vegetal")
     private val substituteBases = setOf("tofu", "seitan", "tempeh", "soy", "quorn")
-    private const val BASED = "based"
     private val animalFoods = setOf(Category.MEAT, Category.DAIRY)
     private val kinds = setOf(
         "soup", "salad", "sauce", "jam", "jelly", "marmalade", "compote", "curd", "chip", "crisp", "juice", "pie", "cake", "spread",
@@ -106,17 +105,19 @@ object FoodMatch {
         return inWords.filter { term -> inWords.none { it.size > term.size && it.containsAll(term) } }
     }
 
-    private fun forms(words: Set<String>, terms: Set<Set<String>>, permitted: List<FoodEntry>): List<FoodEntry>? {
+    private fun forms(words: Set<String>, terms: Set<Set<String>>, permitted: List<FoodEntry>): Set<FoodEntry>? {
         val heads = heads(words, terms)
-        val forms = heads.map { head ->
+        fun ownersOf(head: Set<String>): Set<FoodEntry> {
             val owners = permitted.filter { head in it.terms }
-            permitted.filter { entry ->
+            return permitted.filterTo(LinkedHashSet()) { entry ->
                 owners.any { owner -> owner.name == entry.name || owner.terms.any { it in entry.terms && words.containsAll(it) } }
             }
-        }.distinct().singleOrNull() ?: return null
+        }
+        val forms = ownersOf(heads.firstOrNull() ?: return null)
+        if (heads.drop(1).any { ownersOf(it) != forms }) return null
         fun partOf(head: Set<String>, term: Set<String>) = term.size < head.size && head.containsAll(term)
 
-        val stated = permitted.filter { entry ->
+        val stated = permitted.filterTo(HashSet()) { entry ->
             entry !in forms && heads.any { head -> entry.vocabulary.containsAll(head) && entry.terms.any { partOf(head, it) } }
         }
 
@@ -128,7 +129,7 @@ object FoodMatch {
             }
         }
         if (stated.isEmpty() && examples.isEmpty()) return forms
-        return permitted.filter { entry -> entry in forms || entry in stated || entry.terms.any(examples::contains) }
+        return permitted.filterTo(LinkedHashSet()) { entry -> entry in forms || entry in stated || entry.terms.any(examples::contains) }
     }
 
     private fun names(tag: FoodTerms, entry: FoodEntry): Boolean =
@@ -143,9 +144,7 @@ object FoodMatch {
             .map { TagText(it, true) }
     }
 
-    private val groupWords = setOf("and", "product", "food")
-
-    private fun isLevelUp(tag: FoodTerms, forms: List<FoodEntry>, product: FoodEvidence, terms: Set<Set<String>>, foods: List<FoodEntry>): Boolean {
+    private fun isLevelUp(tag: FoodTerms, forms: Set<FoodEntry>, product: FoodEvidence, terms: Set<Set<String>>, foods: List<FoodEntry>): Boolean {
         if (tag.words.any(groupWords::contains)) return true
         if (heads(tag.words, terms).all { term -> forms.any { it.description.containsAll(term) } }) return true
         val own = forms.flatMap { it.terms }.filter(product.words::containsAll)
@@ -158,6 +157,7 @@ object FoodMatch {
     ): Set<FoodEntry> = texts.flatMapTo(LinkedHashSet()) { tag ->
         if (inCategory.any { entry -> entry.terms.any(tag.text.words::containsAll) }) return@flatMapTo emptyList()
         val named = rest.filter { !it.madeAtHome && names(tag.text, it) }
+        if (named.isEmpty()) return@flatMapTo emptyList()
         val product = FoodEvidence(name + tag.text, tags)
         val notGiven = named.any { entry ->
             !permitted(entry) || product.selectedForms.any(entry::conflictsWith) ||
@@ -170,37 +170,50 @@ object FoodMatch {
 
     private fun withTags(
         name: FoodTerms, tags: CategoryTerms, texts: List<TagText>, terms: Set<Set<String>>, permitted: List<FoodEntry>, all: FoodIndex,
+        checkActive: () -> Unit,
     ): FoodEvidence? {
-        val naming = texts.filter { tag -> terms.any(tag.text.words::containsAll) }
-        val (clearTexts, otherTexts) = naming.partition { tag -> permitted.any { names(tag.text, it) } }
+        val eligible = permitted.toHashSet()
+        fun naming(text: FoodTerms) = all.termsIn(text.words).any(terms::contains)
+        val (known, unknown) = texts.partition { naming(it.text) }
+        val (clearTexts, otherTexts) = known.partition { tag -> permitted.any { names(tag.text, it) } }
         val clear = clearTexts.map { it.text }
         val others = otherTexts.map { it.text }
-        val foreign = texts.map { it.text }.filter { tag ->
-            terms.none(tag.words::containsAll) && all.candidates(tag.words).any { it !in permitted && !it.madeAtHome && names(tag, it) }
+        val named = naming(name)
+        if (!named && clear.isEmpty()) return FoodEvidence(name, tags)
+        val foreign = unknown.map { it.text }.filterTo(HashSet()) { tag ->
+            all.candidates(tag.words).any { it !in eligible && !it.madeAtHome && names(tag, it) }
         }
-        fun levelUp(tag: FoodTerms, forms: List<FoodEntry>, text: FoodTerms): Boolean {
+        fun levelUp(tag: FoodTerms, forms: Set<FoodEntry>, text: FoodTerms): Boolean {
             val product = FoodEvidence(text, tags)
+            val namedTerms = all.termsIn(tag.words)
             return if (tag in foreign) {
-                isLevelUp(tag, forms, product, all.termsIn(tag.words).toSet(), all.candidates(tag.words))
+                isLevelUp(tag, forms, product, namedTerms.toSet(), all.candidates(tag.words))
             } else {
-                isLevelUp(tag, forms, product, terms, permitted)
+                isLevelUp(tag, forms, product, namedTerms.filterTo(HashSet(), terms::contains), permitted)
             }
         }
 
-        val named = terms.any(name.words::containsAll)
-        if (!named && clear.isEmpty()) return FoodEvidence(name, tags)
-        val giving = if (named) emptyList() else clear.filter { tag ->
-            val text = name + tag
-            val forms = forms(text.words, terms, permitted) ?: return@filter false
-            clear.all { other -> other === tag || forms(text.words + other.words, terms, permitted) != null || levelUp(other, forms, text) }
+        val giving = if (named) emptyList() else {
+            val vocabulary = permitted.flatMapTo(HashSet()) { entry -> entry.terms.flatten() }
+            val groups = clear.groupBy { it.words.intersect(vocabulary) }
+            clear.filter { tag ->
+                checkActive()
+                val text = name + tag
+                val forms = forms(text.words, terms, permitted) ?: return@filter false
+                groups.all { (words, group) ->
+                    text.words.containsAll(words) || forms(text.words + words, terms, permitted) != null ||
+                        group.all { other -> other === tag || levelUp(other, forms, text) }
+                }
+            }
         }
         if (!named && giving.isEmpty()) return null
         val base = giving.fold(name, FoodTerms::plus)
         val forms = forms(base.words, terms, permitted) ?: return null
-        val about = clear.filter { tag -> forms(base.words + tag.words, terms, permitted) != null }
-        val apart = clear.filter { it !in about && !levelUp(it, forms, base) }
+        val (about, apart) = clear.partition { tag ->
+            base.words.containsAll(tag.words) || forms(base.words + tag.words, terms, permitted) != null
+        }
         val agreed = named && about.isNotEmpty()
-        if (!agreed && (apart.isNotEmpty() || foreign.any { !levelUp(it, forms, base) })) return null
+        if (!agreed && (apart.any { !levelUp(it, forms, base) } || foreign.any { !levelUp(it, forms, base) })) return null
         val text = about.fold(base, FoodTerms::plus)
         val heads = heads(text.words, terms)
         val (same, different) = others.partition { tag -> heads(text.words + tag.words, terms) == heads }
@@ -210,15 +223,16 @@ object FoodMatch {
         val given = heads(base.words, terms)
         val (exact, oneLevelUp) = (about + same).partition { tag -> given.any(tag.words::containsAll) }
         val weak = oneLevelUp.flatMapTo(HashSet()) { it.words } - base.words - exact.flatMapTo(HashSet()) { it.words }
-        val oneHasAll = giving.isEmpty() || giving.any { tag -> giving.all { tag.words.containsAll(it.words) } }
+        val allGiven = giving.flatMapTo(HashSet()) { it.words }
+        val oneHasAll = giving.isEmpty() || giving.any { it.words.containsAll(allGiven) }
         val ofSomeTags = if (oneHasAll) emptySet() else
-            giving.flatMapTo(HashSet()) { it.words } - giving.map { it.words }.reduce { shared, words -> shared.intersect(words) } - name.words
+            allGiven - giving.map { it.words }.reduce { shared, words -> shared.intersect(words) } - name.words
         val completed = clearTexts.any { it.completed && it.text in giving }
         return FoodEvidence(same.fold(text, FoodTerms::plus), tags, weak + ofSomeTags, completed)
     }
 
     private fun namesSecondFood(
-        name: FoodTerms, product: FoodEvidence, form: FoodEntry, forms: List<FoodEntry>, heads: List<Set<String>>, all: FoodIndex,
+        name: FoodTerms, product: FoodEvidence, form: FoodEntry, forms: Set<FoodEntry>, heads: List<Set<String>>, all: FoodIndex,
     ): Boolean {
         val words = product.words
         val own = (form.name + form.terms.filter(words::containsAll).flatMapTo(HashSet()) { it }) - connectors
@@ -235,7 +249,7 @@ object FoodMatch {
 
     private fun formsConflict(name: FoodName, product: FoodEvidence, tags: CategoryTerms?): Boolean {
         val text = name.text
-        val shown = text.words + tags?.specific.orEmpty().flatMap { it.words }
+        val shown = text.words + tags?.specificWords.orEmpty()
         val negated = formsNegatedBy(text.negated + text.neutral)
         return shown.any { word -> conflictingForms[word]?.any(product.forms::contains) == true } ||
             name.notForms.any(product.forms::contains) ||
@@ -246,6 +260,7 @@ object FoodMatch {
 
     private fun wordsConflict(name: FoodTerms, tags: CategoryTerms, terms: Set<Set<String>>): Boolean {
         val negated = name.negated + name.neutral
+        if (negated.isEmpty() && tags.specific.none { it.negated.isNotEmpty() }) return false
         return tags.specific.any { tag ->
             terms.any(tag.words::containsAll) && (tag.words.any(negated::contains) || tag.negated.any(name.words::contains))
         }
@@ -254,10 +269,9 @@ object FoodMatch {
     private fun isSubstitute(word: String): Boolean = word in substitutes || substituteStarts.any(word::startsWith)
 
     private fun isOtherPreparation(product: FoodEvidence, tags: CategoryTerms?, result: FoodEntry): Boolean {
-        val ofGroups = tags?.specific.orEmpty().filter { tag -> tag.words.any { it in groupWords || it == BASED } }.flatMap { it.words }
-        val ofAllTags = tags?.specific.orEmpty().flatMap { it.words }
-        val ofTags = tags?.specific.orEmpty().filter { tag -> result.terms.any(tag.words::containsAll) }.flatMap { it.words }
-        val shown = product.words + ofTags
+        val ofGroups = tags?.groups.orEmpty()
+        val ofAllTags = tags?.specificWords.orEmpty()
+        val shown = if (tags == null) product.words else product.words + tags.wordsFor(result)
         val animal = result.food.category in animalFoods
         if (result.food.category == Category.DAIRY && "dairy" in product.text.negated) return true
         if (result.food.category == Category.MEAT && "meat" in product.text.negated) return true
@@ -267,17 +281,16 @@ object FoodMatch {
         if (result.food.category == Category.MEAT && "raw" in shown && "deli" in result.vocabulary) return true
         if (product.explicit.any { it in distinctForms && !result.describes(it) && it !in result.required }) return true
         if (CONCENTRATE in product.explicit && !result.describes(CONCENTRATE) && "paste" !in result.name) return true
-        return hasDifferentCut(product, tags, result) || shown.any { word ->
+        return hasDifferentCut(shown, result) || shown.any { word ->
             (word in preparations || isSubstitute(word)) && word !in result.vocabulary && formsIn(setOf(word)).none(result::describes)
         } || substitutePhrases.any { shown.containsAll(it) && !result.vocabulary.containsAll(it) } ||
             (product.words + ofGroups).any { it in substituteBases && it !in result.vocabulary } ||
             (animal && ofAllTags.any { word -> substituteStarts.any(word::startsWith) && word !in result.vocabulary })
     }
 
-    private fun hasDifferentCut(product: FoodEvidence, tags: CategoryTerms?, result: FoodEntry): Boolean {
+    private fun hasDifferentCut(shown: Set<String>, result: FoodEntry): Boolean {
         if (exclusiveForms.any(result::supports) || result.vocabulary.any(preparedWords::contains)) return false
-        val ofTags = tags?.specific.orEmpty().filter { tag -> result.terms.any(tag.words::containsAll) }.flatMap { it.words }
-        return (product.words + ofTags).any { word ->
+        return shown.any { word ->
             word in cuts && word !in result.vocabulary && (word != PEELED || result.food.category == Category.PRODUCE)
         }
     }
@@ -292,20 +305,18 @@ object FoodMatch {
         ) return true
         val last = name.main.indexOfLast { word -> heads.any { word in it } }
         if (last < 0) return false
-        val ofCategory = categoryWords(tags)
+        val ofCategory = tags?.categoryWords.orEmpty()
         return name.main.drop(last + 1).any { word ->
             word !in form.vocabulary && word !in connectors && word !in generic && word !in ofCategory && (word in kinds || word in all.nameWords)
         }
     }
 
-    private fun categoryWords(tags: CategoryTerms?): Set<String> = tags?.all.orEmpty().filter { !it.second }.flatMapTo(HashSet()) { it.first.words }
-
     private enum class Source { TYPED, SCANNED, SELECTED, SAVED }
 
-    private class ProductName(val name: FoodName, val words: Set<String>, tags: CategoryTerms?, val all: FoodIndex, val fitted: List<FoodEntry>?) {
+    private class ProductName(val name: FoodName, val words: Set<String>, tags: CategoryTerms?, val all: FoodIndex, val fitted: Set<FoodEntry>?) {
         private val inName = name.main.toSet()
         private val last = name.main.lastOrNull()
-        private val ofCategory = categoryWords(tags)
+        private val ofCategory = tags?.categoryWords.orEmpty()
         private val terms: List<Set<String>> = all.termsIn(inName).filterNot(name.text.reversed::contains)
 
         fun names(form: FoodEntry): Boolean = fitted?.contains(form) == true || form.terms.any { term ->
@@ -343,10 +354,12 @@ object FoodMatch {
     private fun identified(
         name: FoodName, tags: CategoryTerms?, all: FoodIndex, permitted: List<FoodEntry>, others: List<FoodEntry>,
         outside: Set<FoodEntry> = emptySet(), texts: List<TagText> = emptyList(), source: Source = Source.SAVED,
+        checkActive: () -> Unit = {},
     ): FoodChoice {
+        checkActive()
         if (name.text.words in name.text.reversed) return FoodChoice.None
         val terms = permitted.flatMapTo(LinkedHashSet()) { it.terms }.apply { removeAll(name.text.reversed) }
-        val product = if (tags == null) FoodEvidence(name.text) else withTags(name.text, tags, texts, terms, permitted, all) ?: return FoodChoice.None
+        val product = if (tags == null) FoodEvidence(name.text) else withTags(name.text, tags, texts, terms, permitted, all, checkActive) ?: return FoodChoice.None
         val words = product.words
 
         if (words.isEmpty() || formsConflict(name, product, tags) || (tags != null && wordsConflict(name.text, tags, terms))) return FoodChoice.None
@@ -371,7 +384,7 @@ object FoodMatch {
         }
 
         val (contradicted, open) = forms.partition { form ->
-            form.contradicts(product.text, product.formWords, name.added, name.notForms) || (source == Source.SCANNED && form.madeAtHome) ||
+            form.contradicts(product.text, product.formWords, name.added, name.notForms, product.shown) || (source == Source.SCANNED && form.madeAtHome) ||
                 isOtherKind(form)
         }
 
@@ -389,7 +402,7 @@ object FoodMatch {
             return FoodChoice.None
         }
         val rivals = contradicted + wrongForm + against + others.filter { other -> heads.any(other.terms::contains) }
-        val cutAway = against.filter { hasDifferentCut(product, tags, it) }
+        val cutAway = against.filter { hasDifferentCut(product.words + tags?.wordsFor(it).orEmpty(), it) }
         val negatedForms = contradicted.filter { it.isNegatedBy(product.text) }
 
         fun isDifferent(found: List<FoodEntry>): Boolean = tags != null && name.text.words in all.terms &&
@@ -397,6 +410,7 @@ object FoodMatch {
 
         val byName = if (tags != null) ProductName(name, words, tags, all, forms(name.main.toSet(), terms, permitted)) else null
         val result = possible.singleOrNull { form ->
+            checkActive()
             possible.all { it === form || selects(product, form, it) } &&
                 negatedForms.all { other -> form.negated.any(product.text.negated::contains) || selects(product, form, other) } &&
                 cutAway.all { other -> selects(product, form, other) } &&
@@ -442,7 +456,8 @@ object FoodMatch {
     private const val MIN_FORMS = 2
     const val MAX_FORMS = 4
 
-    fun find(productName: String, tags: List<String>, foods: FoodTable): FoodChoice {
+    fun find(productName: String, tags: List<String>, foods: FoodTable, checkActive: () -> Unit = {}): FoodChoice {
+        checkActive()
         if (productName.length > Names.MAX_FOOD_LENGTH || !ProductCategories.canRetain(tags) ||
             isPetProduct(productName) || ProductCategories.excluded(tags)
         ) return FoodChoice.None
@@ -452,29 +467,35 @@ object FoodMatch {
         val name = parseFoodName(productName, all, homeWords)
         if (tags.isEmpty()) {
             if (heads(name.text.words, all.termsIn(name.text.words).toSet() - name.text.reversed).none(name.main::containsAll)) return FoodChoice.None
-            return identified(name, null, all, all.candidates(name.text.words), emptyList(), source = Source.SCANNED)
+            return identified(name, null, all, all.candidates(name.text.words), emptyList(), source = Source.SCANNED, checkActive = checkActive)
         }
 
         val inOtherPackage = formsIn(name.text.words).any { it in packageForms && it != CANNED }
         val evidence = CategoryTerms(
-            ProductCategories.named(tags).map { (text, specific) -> parseTerms(text) to specific }.filter { it.first.words.isNotEmpty() },
+            ProductCategories.named(tags).map { (text, specific) ->
+                checkActive()
+                parseTerms(text) to specific
+            }.filter { it.first.words.isNotEmpty() },
             ProductCategories.formWords(tags).filterNotTo(LinkedHashSet()) { inOtherPackage && it == CANNED },
+            all,
         )
+        checkActive()
         val filter = CategoryFilter(tags)
-        val searchWords = name.text.words + evidence.specific.flatMap { it.words } + evidence.formWords
+        val searchWords = name.text.words + evidence.specificWords + evidence.formWords
         val (inCategory, rest) = all.candidates(searchWords).partition(filter::permits)
         val texts = texts(evidence, all.terms)
         val outside = outside(texts, evidence, name.text, inCategory, rest, filter::permitsSpecificTag)
         if (inCategory.isEmpty() && outside.isEmpty()) return FoodChoice.None
         val (permitted, others) = rest.partition { it in outside }
-        return identified(name, evidence, all, inCategory + permitted, others, outside, texts, Source.SCANNED)
+        return identified(name, evidence, all, inCategory + permitted, others, outside, texts, Source.SCANNED, checkActive)
     }
 
-    fun named(name: String, foods: FoodTable): FoodChoice {
+    fun named(name: String, foods: FoodTable, checkActive: () -> Unit = {}): FoodChoice {
+        checkActive()
         if (name.length > Names.MAX_FOOD_LENGTH || isPetProduct(name)) return FoodChoice.None
         val all = index(foods)
         val typed = parseFoodName(name, all)
-        return identified(typed, null, all, all.candidates(typed.text.words), emptyList(), source = Source.TYPED)
+        return identified(typed, null, all, all.candidates(typed.text.words), emptyList(), source = Source.TYPED, checkActive = checkActive)
     }
 
     fun stated(text: String, foods: FoodTable): List<Food> {

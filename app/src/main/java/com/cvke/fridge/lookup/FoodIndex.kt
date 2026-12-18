@@ -10,16 +10,29 @@ import com.cvke.fridge.core.StorageKind
 private const val OPEN_LIST = "etc"
 private const val EXAMPLES = "such as"
 
-internal class CategoryTerms(val all: List<Pair<FoodTerms, Boolean>>, val formWords: Set<String>) {
-    val specific: List<FoodTerms> = all.filter { it.second }.map { it.first }
+internal val groupWords = setOf("and", "product", "food")
+
+internal class CategoryTerms(all: List<Pair<FoodTerms, Boolean>>, val formWords: Set<String>, index: FoodIndex) {
+    val specific = all.filter { it.second }.map { it.first }.distinctBy { Triple(it.words, it.negated, it.neutral) }
+    val categoryWords = all.filterNot { it.second }.flatMapTo(HashSet()) { it.first.words }
+    val specificWords = specific.flatMapTo(HashSet()) { it.words }
+    val groups = specific.filter { tag -> tag.words.any { it in groupWords || it == "based" } }.flatMapTo(HashSet()) { it.words }
     val forms: Set<String> = formsIn(formWords) + specific.flatMap { formsIn(it.words) }
+    private val byTerm = buildMap<Set<String>, MutableSet<String>> {
+        for (tag in specific) {
+            for (term in index.termsIn(tag.words)) getOrPut(term) { HashSet() }.addAll(tag.words)
+        }
+    }
+
+    fun wordsFor(entry: FoodEntry) = entry.terms.flatMapTo(HashSet()) { byTerm[it].orEmpty() }
 }
 
 internal class FoodEvidence(val text: FoodTerms, tags: CategoryTerms? = null, val weak: Set<String> = emptySet(), val completed: Boolean = false) {
     val formWords: Set<String> = tags?.formWords.orEmpty()
     val words: Set<String> get() = text.words
     val describing: Set<String> = text.words + formWords
-    val explicit = formsIn(describing) + tags?.forms.orEmpty()
+    val shown = formsIn(describing)
+    val explicit = shown + tags?.forms.orEmpty()
     val forms: Set<String> = if (CANNED in explicit) explicit + SHELF_STABLE else explicit
     val selectedForms: Set<String> = forms.intersect(exclusiveForms)
     val tagForms: Set<String> = tags?.forms.orEmpty().intersect(exclusiveForms)
@@ -108,13 +121,14 @@ internal class FoodEntry(val food: Food, val position: Int = -1, parse: (String)
 
     fun contradicts(
         text: FoodTerms, formWords: Set<String> = emptySet(), added: Set<String> = emptySet(), notForms: Set<String> = emptySet(),
+        shown: Set<String> = formsIn(text.words + formWords),
     ): Boolean =
         negated.any { it in text.words || it in formWords || it in added } || isNegatedBy(text) ||
-            (negatedForms.isNotEmpty() && formsIn(text.words + formWords).any(negatedForms::contains)) ||
+            (negatedForms.isNotEmpty() && shown.any(negatedForms::contains)) ||
             text.words.any { it in stateWords && it !in vocabulary } ||
             text.words.any { word -> conflictingForms[word]?.any { describes(it) || it in required } == true } ||
             notForms.any { describes(it) || it in required } ||
-            formsIn(text.words + formWords).let { shown -> packageForms.any { it in shown && !describes(it) && packageForms.any(::describes) } } ||
+            packageForms.any { it in shown && !describes(it) && packageForms.any(::describes) } ||
             formsIn(added).any { it in explicitForms && conflictsWith(it) }
 
     fun describes(form: String): Boolean = form in stated
