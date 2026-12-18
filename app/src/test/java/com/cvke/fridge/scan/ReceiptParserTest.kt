@@ -172,6 +172,17 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun columnHeadingsAndWordCommasKeepOnlyThePricedNames() {
+        val found = read(
+            "DEPARTMENT", "PRODUCT DESCRIPTION", "PEPPER, RED", "CHEDDAR, MILD", "TOMATO SOUP",
+            "2.49", "3.29", "1.99", "VISA, CREDIT 7.77", "LOYALTY, REWARD 0.25", "TOTAL 7.77",
+        )
+        assertEquals(listOf("Pepper, red", "Cheddar, mild", "Tomato soup").map(::ReceiptItem), found)
+        assertEquals(listOf(ReceiptItem("Carrots")), read("PRODUCTS", "APPLES", "PEARS", "CARROTS", "1.50", "2.20"))
+        assertTrue(read("DESCRIPTION 2.00", "ITEM NAME 1.50", "SALT, 42.90 2.50", "TENDER, CASH 4.00").isEmpty())
+    }
+
+    @Test
     fun longReadsPreserveEveryPurchaseAndCanBeCancelled() {
         val input = List(400) { "BREAD   4.99" } + "TOTAL 1996.00"
         assertEquals(List(400) { ReceiptItem("Bread") }, ReceiptParser.read(input))

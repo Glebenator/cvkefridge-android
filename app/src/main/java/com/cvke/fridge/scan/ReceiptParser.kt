@@ -36,6 +36,7 @@ internal object ReceiptParser {
         RegexOption.IGNORE_CASE,
     )
     private val word = Regex("""\p{L}{2,}""")
+    private val wordComma = Regex("""(?<=[\p{L}\p{M}])\s*,\s*(?=\p{L})""")
     private val nameCharacters = Regex("""[\p{L}\p{M} '&’+.-]+""")
     private val end = Regex(
         """^(?:(?:(?:sub|grand|net)[ -]*)?t\s*o\s*t\s*a\s*l|balance\s+due|amount\s+due|tender(?:ed)?|thank\s+you)\b""",
@@ -44,6 +45,10 @@ internal object ReceiptParser {
     private val reversal = Regex("""^(?:void(?:ed)?|refund|return)\s+""", RegexOption.IGNORE_CASE)
     private val adjustment = Regex("""\s+[-−]?\s*($PRICE)[-−]?\s*[a-z]?$""", RegexOption.IGNORE_CASE)
     private val bagTypes = setOf("plastic", "shopping", "paper", "reusable", "carryout", "grocery")
+    private val headings = setOf(
+        "item", "items", "product", "products", "name", "names", "description", "descriptions", "quantity", "qty",
+        "unit", "units", "price", "prices", "amount", "amounts", "code", "codes",
+    )
     private val excluded = setOf(
         "subtotal", "balance", "due", "tax", "taxes", "gst", "hst", "pst", "qst", "vat", "tip", "gratuity", "service",
         "revenue", "report", "gross", "collected", "cashout", "sales", "tendered", "charge", "charges", "transaction",
@@ -187,10 +192,12 @@ internal object ReceiptParser {
 
     fun isItemName(name: String): Boolean {
         if (name.length !in 2..Names.MAX_FOOD_LENGTH) return false
-        val words = name.replace(pack, " ").trim()
+        val label = name.replace(pack, " ").trim()
+        val words = if (',' in label) label.replace(wordComma, " ") else label
         if (!nameCharacters.matches(words) || !word.containsMatchIn(words)) return false
         if (words.first() == '-' || words.last() == '-' || words.contains("..")) return false
         val terms = Names.words(words)
+        if (terms.all(headings::contains)) return false
         if (terms.firstOrNull() == "total" || terms.lastOrNull() == "total") return false
         if ("snap" in terms && "peas" !in terms && "pea" !in terms) return false
         if (("bag" in terms || "bags" in terms) && (terms.size == 1 || terms.any(bagTypes::contains))) return false
