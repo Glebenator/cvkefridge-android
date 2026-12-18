@@ -203,6 +203,25 @@ class AddAgainTest {
     }
 
     @Test
+    fun onlyAcceptedLocalPurchasesSetTheLastAreaWhileOtherPhonesStillUpdateRecentFoods() {
+        val log = listOf(
+            Change("p", 1, "phone", product("milk", "Milk", MeasureUnit.L)),
+            Change("b", 2, "phone", batch("milk1", "milk", 1000, "fridge", today.text)),
+            Change("c", 3, "phone", batch("milk2", "milk", 2000, "freezer", today.text)),
+            Change("d", 4, "phone", ChangeBody.ChangeUndone("c")),
+            Change("e", 5, "other", batch("milk3", "milk", 3000, "freezer", today.text)),
+            Change("f", 6, "phone", batch("milk1", "milk", 4000, "freezer", today.text)),
+        )
+        val inventory = Inventory.replay(log)
+        assertEquals("f", inventory.rejected.single().changeId)
+        for (changes in listOf(log, log.reversed())) {
+            val recent = AddAgain.recent(changes, inventory, "phone", BatchSplits.sources(changes))
+            assertEquals("fridge", recent.lastAreaId)
+            assertEquals(5L, recent.foods.single().at)
+        }
+    }
+
+    @Test
     fun theFormOfAddAgainHasTheValuesAndAnEstimateFromToday() {
         val milk = inventory.products.single { it.id == "milk" }
         val form = AddFoodForm.again(milk, AddAgain.values(inventory, "milk"), startArea = "fridge", decimalSeparator = ',')

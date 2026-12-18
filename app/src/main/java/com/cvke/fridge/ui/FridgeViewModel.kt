@@ -519,6 +519,7 @@ class FridgeViewModel(
         val date = today()
         val sample = loaded.changes.any { it.origin == SAMPLE_ORIGIN }
         val splitSources = BatchSplits.sources(loaded.changes)
+        val recent = AddAgain.recent(loaded.changes, loaded.inventory, loaded.origin, splitSources)
         val previous = _state.value as? FridgeUiState.Ready
         val stock = when {
             loaded.loadingFoods -> null
@@ -532,8 +533,8 @@ class FridgeViewModel(
             inventory = loaded.inventory,
             foods = loaded.foods,
             stock = stock,
-            lastAreaId = AddAgain.lastAreaId(loaded.changes, loaded.inventory, loaded.origin, splitSources),
-            recent = AddAgain.recent(loaded.changes, loaded.inventory, splitSources),
+            lastAreaId = recent.lastAreaId,
+            recent = recent.foods,
             tips = tips ?: NO_TIPS,
         )
     }
