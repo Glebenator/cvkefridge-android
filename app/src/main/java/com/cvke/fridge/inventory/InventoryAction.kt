@@ -42,9 +42,9 @@ sealed interface InventoryAction {
             ChangeBody.BatchAdded(Batch(id, product, quantity, storageAreaId, today, expiry))
     }
 
-    data class SaveProduct(val product: Product) : InventoryAction
+    data class SaveProduct(val product: Product, val source: Product? = null) : InventoryAction
 
-    data class EditBatch(val edit: ChangeBody.BatchEdited) : InventoryAction
+    data class EditBatch(val edit: ChangeBody.BatchEdited, val source: Batch? = null) : InventoryAction
 
     data class Take(
         val productId: String,
@@ -133,8 +133,14 @@ object InventoryActions {
     fun plan(action: InventoryAction, inventory: Inventory, today: CalendarDate, foods: FoodTable, newId: () -> String): Planned = when (action) {
         is InventoryAction.AddFood -> addFood(action, inventory, today, newId)
         is AddReceipt -> action.plan(inventory, foods, today, newId)
-        is InventoryAction.SaveProduct -> saveProduct(action.product, inventory, foods)
-        is InventoryAction.EditBatch -> Planned.Changes(listOf(action.edit))
+        is InventoryAction.SaveProduct -> {
+            if (action.source != null && action.source != inventory.product(action.product.id)) Planned.StockChanged
+            else saveProduct(action.product, inventory, foods)
+        }
+        is InventoryAction.EditBatch -> {
+            if (action.source != null && action.source != inventory.batch(action.edit.batchId)) Planned.StockChanged
+            else Planned.Changes(listOf(action.edit))
+        }
         is InventoryAction.Take -> take(action, inventory, today, foods)
         is InventoryAction.OpenBatch -> Planned.Changes(
             listOf(ChangeBody.BatchOpened(action.batchId, today)),

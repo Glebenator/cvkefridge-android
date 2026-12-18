@@ -60,6 +60,7 @@ data class ProductForm(
         if (match.name != name || match.error != null) return null
         return InventoryAction.SaveProduct(
             product.copy(name = Names.clean(name), category = category, unit = unit, foodId = match.id, note = cleanNote(note)),
+            source = product,
         )
     }
 
@@ -131,7 +132,7 @@ data class BatchForm(
                 null -> thawedDate
             },
         )
-        return InventoryAction.EditBatch(edit)
+        return InventoryAction.EditBatch(edit, source = batch)
     }
 
     companion object {

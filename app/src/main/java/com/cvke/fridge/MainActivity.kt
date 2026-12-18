@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.cvke.fridge.household.hasLocalAccess
 import com.cvke.fridge.scan.deviceToday
 import com.cvke.fridge.ui.FridgeApp
 import com.cvke.fridge.ui.FridgeViewModel
@@ -42,6 +43,9 @@ class MainActivity : ComponentActivity() {
                     app.recent,
                     app::refreshWidgets,
                     app.backup,
+                    app.householdKeys,
+                    app::hasLocalAccess,
+                    { app.homeWifi.current() },
                 )
             }
         }
@@ -78,6 +82,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshToday()
+        viewModel.sharing.open()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) viewModel.sharing.close()
+        super.onStop()
     }
 
     private fun applyEntryPoint(intent: Intent) {

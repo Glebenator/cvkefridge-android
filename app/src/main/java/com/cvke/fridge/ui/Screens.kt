@@ -39,4 +39,7 @@ sealed interface Screen : NavKey {
 
     @Serializable
     data object Backup : Screen
+
+    @Serializable
+    data object Household : Screen
 }

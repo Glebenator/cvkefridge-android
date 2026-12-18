@@ -1,0 +1,259 @@
+// Let the person verify, pause, retry or remove the paired phone.
+package com.cvke.fridge.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cvke.fridge.R
+import com.cvke.fridge.household.Conflict
+import com.cvke.fridge.household.HouseholdSharing
+import com.cvke.fridge.household.SharingState
+import com.cvke.fridge.household.SharingStatus
+import java.time.Instant
+import java.time.ZoneId
+
+@Composable
+internal fun HouseholdScreen(sharing: HouseholdSharing, onBack: () -> Unit) {
+    val state by sharing.state.collectAsStateWithLifecycle()
+    val permission = rememberSharingPermission(state, sharing)
+    fun back() {
+        sharing.leaveSetup()
+        onBack()
+    }
+    BackHandler(onBack = ::back)
+    SubScreen(stringResource(R.string.sharing_title), ::back, snackbar = null, tag = "sharing_screen") { padding ->
+        key(state.status) {
+            FormColumn(padding) {
+                if (state.status == SharingStatus.CHECKING) {
+                    LoadingRow()
+                    return@FormColumn
+                }
+                Text(
+                    stringResource(state.label()),
+                    Modifier.testTag("sharing_status").semantics {
+                        heading()
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                when (state.status) {
+                    SharingStatus.OFF, SharingStatus.ACCESS -> SharingConsent(state, permission)
+                    SharingStatus.SETUP, SharingStatus.ADDRESS, SharingStatus.REVIEW_WIFI -> AddressForm(state, sharing)
+                    SharingStatus.LISTENING -> {
+                        LocalAddress(state)
+                        Text(stringResource(R.string.sharing_listening_body))
+                        CancelPairing(sharing)
+                    }
+                    SharingStatus.VERIFY -> VerifyPhone(checkNotNull(state.code), sharing)
+                    SharingStatus.CONNECTING, SharingStatus.APPROVING -> {
+                        LoadingRow()
+                        if (!state.paired) CancelPairing(sharing)
+                    }
+                    SharingStatus.CHECKING -> Unit
+                    else -> SyncDetails(state, sharing)
+                }
+                if (state.paired) Unpair(sharing)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalAddress(state: SharingState) {
+    val address = state.wifi?.local ?: return
+    SurfaceCard(Modifier.fillMaxWidth(), prominent = true) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.sharing_address_label), style = MaterialTheme.typography.labelLarge)
+            Text(
+                address,
+                Modifier.testTag("sharing_address"),
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddressForm(state: SharingState, sharing: HouseholdSharing) {
+    var address by rememberSaveable(state.peer) { mutableStateOf(state.peer.orEmpty()) }
+    val invalid = state.status == SharingStatus.ADDRESS
+    LocalAddress(state)
+    if (state.paired) {
+        Text(stringResource(R.string.sharing_review_body))
+    } else {
+        Text(stringResource(R.string.sharing_role))
+        Button(sharing::host, Modifier.action("sharing_host")) { Text(stringResource(R.string.sharing_host)) }
+        HorizontalDivider()
+        Text(stringResource(R.string.sharing_guest), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    }
+    OutlinedTextField(
+        value = address,
+        onValueChange = { if (it.length <= 15) address = it },
+        modifier = Modifier.fillMaxWidth().testTag("sharing_peer"),
+        label = { Text(stringResource(R.string.sharing_peer)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+        isError = invalid && address == state.peer,
+    )
+    if (invalid) Text(stringResource(R.string.sharing_address_help), color = MaterialTheme.colorScheme.error)
+    OutlinedButton(
+        { if (state.paired) sharing.approveWifi(address) else sharing.join(address) },
+        Modifier.action("sharing_connect"),
+        enabled = address.isNotBlank(),
+    ) { Text(stringResource(if (state.paired) R.string.sharing_use_wifi else R.string.sharing_connect)) }
+}
+
+@Composable
+private fun VerifyPhone(code: String, sharing: HouseholdSharing) {
+    Text(stringResource(R.string.sharing_verify_body))
+    val parts = code.chunked(4)
+    SurfaceCard(Modifier.fillMaxWidth(), prominent = true) {
+        Text(
+            parts.joinToString(" "),
+            Modifier.padding(16.dp).testTag("sharing_code").clearAndSetSemantics {
+                contentDescription = parts.joinToString(", ") { it.toList().joinToString(" ") }
+            },
+            style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+        )
+    }
+    Button({ sharing.confirm(code) }, Modifier.action("sharing_confirm")) { Text(stringResource(R.string.sharing_confirm)) }
+    CancelPairing(sharing)
+}
+
+@Composable
+private fun CancelPairing(sharing: HouseholdSharing) {
+    OutlinedButton(sharing::cancel, Modifier.action("sharing_cancel")) { Text(stringResource(R.string.sharing_cancel)) }
+}
+
+@Composable
+private fun SyncDetails(state: SharingState, sharing: HouseholdSharing) {
+    val status = state.status
+    val body = when (status) {
+        SharingStatus.WIFI -> R.string.sharing_wifi_error
+        SharingStatus.WAITING -> R.string.sharing_waiting_body
+        SharingStatus.SYNCED -> R.string.sharing_synced_body
+        SharingStatus.PAUSED -> R.string.sharing_paused_body
+        SharingStatus.CONFLICT -> when (state.conflict) {
+            Conflict.BARCODE -> R.string.sharing_barcode_conflict
+            Conflict.ID -> R.string.sharing_id_conflict
+            Conflict.STOCK -> R.string.sharing_stock_conflict
+            Conflict.LIMIT -> R.string.sharing_too_large
+            else -> R.string.sharing_invalid_log
+        }
+        SharingStatus.INCOMPATIBLE -> R.string.sharing_update
+        SharingStatus.PAIR_AGAIN -> R.string.sharing_identity
+        SharingStatus.OFF_FAILED -> R.string.sharing_off_failed_body
+        SharingStatus.SYNCING -> null
+        else -> R.string.sharing_failed_body
+    }
+    if (body != null) Text(stringResource(body)) else LoadingRow()
+    if (status == SharingStatus.CONFLICT) {
+        Text(stringResource(R.string.sharing_recovery), Modifier.testTag("sharing_recovery"))
+    }
+    state.lastSync?.let {
+        val time = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+        Text(
+            stringResource(R.string.sharing_last_sync, dateText(time.toLocalDate()), timeText(time.toLocalTime())),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    when {
+        status == SharingStatus.OFF_FAILED -> return
+        !state.paired -> Button(sharing::setup, Modifier.action("sharing_retry")) { Text(stringResource(R.string.action_try_again)) }
+        status == SharingStatus.PAUSED ->
+            Button(sharing::retry, Modifier.action("sharing_resume")) { Text(stringResource(R.string.sharing_resume)) }
+        else -> {
+            if (status != SharingStatus.SYNCING) {
+                Button(sharing::retry, Modifier.action("sharing_retry")) { Text(stringResource(R.string.sharing_retry)) }
+                OutlinedButton(sharing::setup, Modifier.action("sharing_wifi")) { Text(stringResource(R.string.sharing_edit_wifi)) }
+            }
+            OutlinedButton(sharing::pause, Modifier.action("sharing_pause")) { Text(stringResource(R.string.sharing_pause)) }
+        }
+    }
+}
+
+@Composable
+private fun Unpair(sharing: HouseholdSharing) {
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    TextButton({ confirm = true }, Modifier.action("sharing_unpair")) {
+        Text(stringResource(R.string.sharing_unpair), color = MaterialTheme.colorScheme.error)
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.sharing_unpair_title)) },
+            text = { Text(stringResource(R.string.sharing_unpair_body), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(sharing::unpair, Modifier.heightIn(min = 48.dp).testTag("sharing_unpair_confirm")) {
+                    Text(stringResource(R.string.sharing_unpair), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton({ confirm = false }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+}
+
+private fun Modifier.action(tag: String) = fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
+
+@StringRes
+internal fun SharingState.label() = when (status) {
+    SharingStatus.CHECKING -> R.string.sharing_title
+    SharingStatus.OFF -> R.string.sharing_intro
+    SharingStatus.ACCESS -> R.string.sharing_permission
+    SharingStatus.WIFI -> R.string.sharing_no_wifi
+    SharingStatus.SETUP -> R.string.sharing_setup_title
+    SharingStatus.ADDRESS -> R.string.sharing_address_error
+    SharingStatus.REVIEW_WIFI -> R.string.sharing_review
+    SharingStatus.LISTENING -> R.string.sharing_listening
+    SharingStatus.CONNECTING -> R.string.sharing_connecting
+    SharingStatus.VERIFY -> R.string.sharing_verify
+    SharingStatus.APPROVING -> R.string.sharing_approving
+    SharingStatus.WAITING -> R.string.sharing_waiting
+    SharingStatus.SYNCING -> R.string.sharing_syncing
+    SharingStatus.SYNCED -> R.string.sharing_synced
+    SharingStatus.PAUSED -> R.string.sharing_paused
+    SharingStatus.CONFLICT -> R.string.sharing_conflict
+    SharingStatus.FAILED -> if (paired) R.string.sharing_failed else R.string.sharing_pair_failed
+    SharingStatus.INCOMPATIBLE -> R.string.sharing_incompatible
+    SharingStatus.PAIR_AGAIN -> R.string.sharing_pair_again
+    SharingStatus.OFF_FAILED -> R.string.sharing_off_failed
+}

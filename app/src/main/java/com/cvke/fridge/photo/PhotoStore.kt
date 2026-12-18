@@ -36,7 +36,7 @@ class PhotoStore(
         withContext(io) { operation(_photos.value) }
     }
 
-    internal suspend fun replaceAll(names: Map<String, String>, install: (Map<String, ProductPhoto>) -> Unit) =
+    internal suspend fun replaceAll(names: Map<String, String>, install: suspend (Map<String, ProductPhoto>) -> Unit) =
         withPhotos { current ->
             val next = names.mapValues { ProductPhoto(File(directory, it.value).path) }
             install(current)

@@ -19,6 +19,8 @@ import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.PhoneId
 import com.cvke.fridge.data.PlatformHttpTransport
 import com.cvke.fridge.data.RestoreFiles
+import com.cvke.fridge.household.HomeWifi
+import com.cvke.fridge.household.HouseholdKeys
 import com.cvke.fridge.lookup.HttpTransport
 import com.cvke.fridge.lookup.OpenFoodFactsClient
 import com.cvke.fridge.lookup.ProductLookup
@@ -62,6 +64,10 @@ open class FridgeApplication : Application() {
     val backup: LocalBackup by lazy { LocalBackup(inventoryFiles, changeLog, photos, contentResolver, "$packageName.photos") }
 
     val phoneId: PhoneId by lazy { PhoneId(File(filesDir, "phone-id")) }
+
+    internal val householdKeys = HouseholdKeys { File(noBackupFilesDir, "household") }
+
+    internal val homeWifi by lazy { HomeWifi(this) }
 
     val productLookup: ProductLookup by lazy {
         ProductLookup(

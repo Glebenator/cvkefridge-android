@@ -56,6 +56,7 @@ data class AddFoodForm(
     internal data class Match(val food: Food?, val chosen: Boolean, val choices: List<String>)
 
     val keepUnit: Boolean get() = unitSpecified || quantityEdited
+    internal val usesSavedNote: Boolean get() = selectedProductId != null && !noteEdited
 
     fun barcodeConflict(products: Products, existing: Product? = product(products)): Product? {
         val code = barcode ?: return null
@@ -242,7 +243,7 @@ data class AddFoodForm(
             storageAreaId = storageAreaId,
             expiry = ExpiryChoice.expiry(expiry, estimate(areas, foods, today), dateType),
             barcode = barcode,
-            note = cleanNote(note),
+            note = if (usesSavedNote) null else cleanNote(note),
             storageText = storageText,
         )
     }

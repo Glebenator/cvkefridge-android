@@ -41,8 +41,10 @@ import kotlinx.coroutines.delay
 fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifier: Modifier = Modifier) {
     var editing by rememberSaveable(productId) { mutableStateOf(false) }
     var draft by rememberSaveable(productId) { mutableStateOf("") }
+    var original by rememberSaveable(productId) { mutableStateOf<String?>(null) }
     val scheme = MaterialTheme.colorScheme
     when {
+        editing && original != note -> EditChangedDialog { editing = false }
         editing -> {
             val focus = remember { FocusRequester() }
             val editor = remember { BringIntoViewRequester() }
@@ -78,6 +80,7 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
                 .clickable(onClickLabel = stringResource(R.string.food_edit_note)) {
+                    original = note
                     draft = note
                     editing = true
                 }
@@ -98,6 +101,7 @@ fun FoodNote(productId: String, note: String?, onSave: (String?) -> Unit, modifi
         }
         else -> TextButton(
             onClick = {
+                original = null
                 draft = ""
                 editing = true
             },

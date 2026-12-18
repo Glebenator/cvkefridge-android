@@ -70,7 +70,10 @@ fun FridgeApp(
     LaunchedEffect(inReceipt) { if (!inReceipt) viewModel.closeReceipt() }
     val inBackup = Screen.Backup in backStack
     LaunchedEffect(inBackup) { if (!inBackup) viewModel.backup.reset() }
+    val protectEdits = backStack.any { it != Screen.Tabs && it != Screen.Household }
+    LaunchedEffect(protectEdits) { viewModel.sharing.protectEdits(protectEdits) }
     fun follow(request: FridgeViewModel.EntryRequest) {
+        if (Screen.Household in backStack) viewModel.sharing.leaveSetup()
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         when (val destination = request.destination) {
             EntryPoint.Add -> open(Screen.AddFood())
@@ -102,7 +105,10 @@ fun FridgeApp(
     NavDisplay(
         backStack = backStack,
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-        onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        onBack = {
+            if (backStack.lastOrNull() == Screen.Household) viewModel.sharing.leaveSetup()
+            if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        },
         transitionSpec = { forward },
         popTransitionSpec = { back },
         predictivePopTransitionSpec = { back },
@@ -117,10 +123,14 @@ fun FridgeApp(
                     onOpenFood = ::open,
                     onManageAreas = { open(Screen.StorageAreas) },
                     onBackup = { open(Screen.Backup) },
+                    onHousehold = { open(Screen.Household) },
                 )
             }
             entry<Screen.Backup> { screen ->
                 BackupScreen(viewModel, backupPicker, onBack = { close(screen) })
+            }
+            entry<Screen.Household> { screen ->
+                HouseholdScreen(viewModel.sharing, onBack = { close(screen) })
             }
             entry<Screen.AddFood> { screen ->
                 AddFoodScreen(
@@ -248,8 +258,7 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
     LaunchedEffect(notice?.id) {
         if (notice == null || text == null) return@LaunchedEffect
         val result = snackbar.showSnackbar(NoticeVisuals(text, label, noticeTone(notice.message)))
-        if (result == SnackbarResult.ActionPerformed) onAction(notice)
-        onShown(notice.id)
+        if (result == SnackbarResult.ActionPerformed) onAction(notice) else onShown(notice.id)
     }
 }
 
