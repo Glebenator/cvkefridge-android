@@ -222,9 +222,6 @@ object FoodSuggestions {
         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }
         .thenBy { it.second.id }
 
-    fun find(query: String, products: List<Product>, foods: FoodTable, limit: Int = 4): List<Suggestion> =
-        find(query, Products(products), foods, limit)
-
     fun find(
         query: String,
         products: Products,

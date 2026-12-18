@@ -61,8 +61,6 @@ data class AddFoodForm(
         return products.withBarcode(code)?.takeUnless { it == existing }
     }
 
-    fun product(products: List<Product>): Product? = product(Products(products))
-
     fun product(products: Products): Product? {
         val match = products.named(name) ?: return null
         if (foodId != match.foodId) return null
@@ -144,22 +142,11 @@ data class AddFoodForm(
             pendingName = null,
         ).withUsualArea(foods, areas)
 
-    fun withTable(foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
-        val input = pendingName ?: return this
-        return if (foods.foods.isEmpty()) this else withMatch(resolve(input, foods), foods, areas)
-    }
-
-    fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
-        editingName(text).withTable(foods, areas)
-
     fun withChoice(food: Food, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
         if (food.id !in choices) return this
         val chosen = food.takeUnless { foodChosen && foodId == it.id }
         return withMatch(Match(chosen, chosen != null, choices), foods, areas)
     }
-
-    internal fun withSuggestion(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
-        selecting(suggestion, foods, areas).withTable(foods, areas)
 
     internal fun selecting(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm = when (suggestion) {
         is Suggestion.OfProduct -> copy(
@@ -195,8 +182,6 @@ data class AddFoodForm(
         return copy(storageAreaId = kind?.let { areaOfKind(it, startAreaId, areas) } ?: startAreaId)
     }
 
-    fun storageAdvice(products: List<Product>, foods: FoodTable): StorageAdvice? = storageAdvice(Products(products), foods)
-
     fun storageAdvice(products: Products, foods: FoodTable): StorageAdvice? = storageAdvice(product(products), foods)
 
     internal fun storageAdvice(existing: Product?, foods: FoodTable): StorageAdvice? =
@@ -210,8 +195,6 @@ data class AddFoodForm(
     fun withNote(text: String): AddFoodForm = copy(note = text, noteEdited = true)
 
     fun withArea(id: String): AddFoodForm = copy(storageAreaId = id, areaKept = true)
-
-    fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> = suggestions(Products(products), foods)
 
     fun suggestions(products: Products, foods: FoodTable, checkActive: () -> Unit = {}): List<Suggestion> {
         if (pendingName != null || (foodChosen && foodId in choices)) return emptyList()
@@ -232,9 +215,6 @@ data class AddFoodForm(
     fun nameError(): NameError? = Names.error(name, Names.MAX_FOOD_LENGTH)
 
     fun quantityError(): TypedQuantity.Error? = QuantityText.parse(quantity) as? TypedQuantity.Error
-
-    fun action(products: List<Product>, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? =
-        action(Products(products), areas, foods, today)
 
     fun action(products: Products, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
         if (pendingName != null) return null

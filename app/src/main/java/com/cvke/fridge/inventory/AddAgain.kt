@@ -16,9 +16,6 @@ object AddAgain {
 
     private const val RECENT_KEPT = 30
 
-    fun values(inventory: Inventory, productId: String, forScan: Boolean = false): AgainValues =
-        Batches(inventory).values(productId, forScan)
-
     class Batches(inventory: Inventory) {
         private val areas = inventory.storageAreas.mapTo(HashSet()) { it.id }
         private val byProduct: Map<String, List<Batch>>
@@ -76,6 +73,4 @@ object AddAgain {
             .map { it.product }
             .toList()
     }
-
-    fun inStock(inventory: Inventory, productId: String): Boolean = inventory.activeBatches.any { it.productId == productId }
 }

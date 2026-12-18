@@ -53,17 +53,8 @@ data class ProductForm(
     internal fun withMatch(match: Match): ProductForm =
         if (name != match.name || categoryChosen || match.category == null) this else copy(category = match.category)
 
-    fun withName(text: String, product: Product, foods: FoodTable): ProductForm =
-        copy(name = text).let { it.withMatch(it.resolve(product, FoodSuggestions.Products(emptyList()), foods)) }
-
-    private fun nameError(product: Product, products: FoodSuggestions.Products): NameError? =
+    internal fun nameError(product: Product, products: FoodSuggestions.Products): NameError? =
         Names.error(name, Names.MAX_FOOD_LENGTH) { cleaned -> products.nameInUse(cleaned, product.id) }
-
-    internal fun nameError(product: Product, products: List<Product>): NameError? =
-        nameError(product, FoodSuggestions.Products(products))
-
-    internal fun action(product: Product, products: List<Product>, foods: FoodTable): InventoryAction.SaveProduct? =
-        action(product, resolve(product, FoodSuggestions.Products(products), foods))
 
     internal fun action(product: Product, match: Match): InventoryAction.SaveProduct? {
         if (match.name != name || match.error != null) return null
