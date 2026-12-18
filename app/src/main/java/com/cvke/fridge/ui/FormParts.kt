@@ -221,7 +221,8 @@ internal fun rememberFormSubmission(viewModel: FridgeViewModel, onSaved: () -> U
             onSaved()
         }
     }
-    return FormSubmission(token, write == FormWrite.Saving(token), (write as? FormWrite.Failed)?.takeIf { it.token == token })
+    val saving = write == FormWrite.Saving(token) || write == FormWrite.Saved(token)
+    return FormSubmission(token, saving, (write as? FormWrite.Failed)?.takeIf { it.token == token })
 }
 
 @Composable
@@ -276,11 +277,12 @@ internal fun NameField(
 @Composable
 internal fun <T> RadioOptionList(
     options: Iterable<T>,
-    selected: T,
+    selected: T?,
     optionLabel: @Composable (T) -> String,
     optionTag: (T) -> String,
     onSelect: (T) -> Unit,
     labelColor: Color = Color.Unspecified,
+    enabled: Boolean = true,
 ) {
     Column(Modifier.selectableGroup()) {
         options.forEach { option ->
@@ -288,12 +290,12 @@ internal fun <T> RadioOptionList(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }
+                    .selectable(selected = option == selected, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
                     .testTag(optionTag(option)),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = option == selected, onClick = null)
+                RadioButton(selected = option == selected, onClick = null, enabled = enabled)
                 Text(optionLabel(option), color = labelColor, style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -364,10 +366,12 @@ fun QuantityField(
     errorText: String?,
     modifier: Modifier = Modifier,
     unit: String? = null,
+    enabled: Boolean = true,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
+        enabled = enabled,
         modifier = modifier.fillMaxWidth().semantics { if (errorText != null) error(errorText) }.testTag("field_quantity"),
         label = { Text(stringResource(R.string.field_quantity), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         suffix = unit?.let { { Text(it) } },

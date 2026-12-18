@@ -104,6 +104,12 @@ fun FoodDetailScreen(
 
     val take = rememberTakeHandler(ready, viewModel::perform)
     val delete = rememberDeleteHandler(ready, viewModel::perform)
+    var splitting by rememberSaveable(stateSaver = jsonSaver<SplitSource?>()) { mutableStateOf(null) }
+    val request = splitting
+    if (detail != null && request != null) {
+        val line = remember(detail, request) { detail.batches.firstOrNull { it.id == request.batchId } }
+        SplitBatchDialog(viewModel, detail.product, request, line, onDismiss = { splitting = null })
+    }
 
     SubScreen(
         title = stringResource(R.string.food_title),
@@ -123,9 +129,10 @@ fun FoodDetailScreen(
             NotReady(state, viewModel::load, padding)
             return@SubScreen
         }
-        val selected = detail.batches.filter { screen.batchIds == null || it.id in screen.batchIds }
-        val selectedIds = selected.map { it.id }
-        val selectedArea = selectedIds.mapNotNull { ready?.inventory?.batch(it)?.storageAreaId }.distinct().singleOrNull()
+        val scope = remember(screen.batchIds) { screen.batchIds?.toHashSet() }
+        val selected = remember(detail.batches, scope) { if (scope == null) detail.batches else detail.batches.filter { it.id in scope } }
+        val selectedIds = remember(selected) { selected.map { it.id } }
+        val selectedArea = remember(selected) { selected.map { it.area.id }.distinct().singleOrNull() }
         CenteredLazyColumn(
             modifier = Modifier.padding(padding),
             listModifier = Modifier.testTag("food_list"),
@@ -189,6 +196,7 @@ fun FoodDetailScreen(
                         detail = detail,
                         useFirst = selected.size > 1 && batch.id == selected.first().id,
                         onEdit = { onEditBatch(batch.id) },
+                        onSplit = { splitting = SplitSource.of(batch, detail.product) },
                         onTake = { take(TakeRequest(screen.productId, listOf(batch.id), it)) },
                         today = today,
                         onDelete = { delete(screen.productId, listOf(batch.id)) },
@@ -375,6 +383,7 @@ private fun BatchCard(
     detail: FoodDetail,
     useFirst: Boolean,
     onEdit: () -> Unit,
+    onSplit: () -> Unit,
     onTake: (Outcome) -> Unit,
     today: CalendarDate?,
     onDelete: () -> Unit,
@@ -440,7 +449,7 @@ private fun BatchCard(
             }
         }
         val below = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-        if (batch.openedDate == null || batch.freezeTargets.isNotEmpty() || batch.thawTargets.isNotEmpty() || batch.canChangeFrozenDate) {
+        if (batch.canSplit || batch.openedDate == null || batch.freezeTargets.isNotEmpty() || batch.thawTargets.isNotEmpty() || batch.canChangeFrozenDate) {
             FlowRow(
                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -467,6 +476,9 @@ private fun BatchCard(
                     onMove = { onPerform(InventoryAction.ThawBatch(batch.id, it)) },
                     tag = "batch_thaw_${batch.id}",
                 )
+                if (batch.canSplit) {
+                    ActionChip(R.string.split_batch, "batch_split_${batch.id}", R.string.split_batch_description, onClick = onSplit)
+                }
                 if (batch.canChangeFrozenDate) {
                     ActionChip(
                         R.string.action_change_frozen_date, "batch_change_date_${batch.id}",

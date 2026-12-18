@@ -249,6 +249,16 @@
     <string name="action_move_to_fridge_description">Move this batch out of the freezer today. It is then good for 1 day.</string>
     <string name="action_opened_today">Opened today</string>
     <string name="action_opened_today_description">Record this batch as opened today</string>
+    <string name="split_batch">Split batch</string>
+    <string name="split_batch_description">Select a quantity from this batch to open or move</string>
+    <string name="split_available">You have %1$s of %2$s in %3$s.</string>
+    <string name="split_smaller">Enter less than %1$s to split this batch.</string>
+    <string name="split_remainder">%1$s will stay in the original batch.</string>
+    <string name="split_freeze">Freeze in %1$s</string>
+    <string name="split_move">Move to %1$s</string>
+    <string name="split_thaw">The app records today as the thaw date. The estimated expiry date is tomorrow.</string>
+    <string name="split_select_action">Select an action for this quantity.</string>
+    <string name="split_confirm">Split</string>
 
     <string name="later_date_none_use_by">No later date: this batch has a use-by date.</string>
     <string name="later_date_none_strict">No later date for this kind of food.</string>
