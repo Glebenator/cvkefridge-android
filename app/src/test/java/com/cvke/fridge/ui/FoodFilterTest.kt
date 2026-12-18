@@ -76,6 +76,9 @@ class FoodFilterTest {
         assertEquals(1, due.expiringCount)
         assertEquals(1, due.expiredCount)
         assertEquals(listOf(CategoryCount(Category.DAIRY, 1)), due.categories)
+        val allDue = content.filtered(FoodFilter(areaId = "fridge", category = Category.DAIRY, freshness = setOf(Freshness.EXPIRING)))
+        assertEquals(5, allDue.rows.single().batches.size)
+        assertEquals(3, allDue.rows.single().dateCount)
     }
 
     @Test

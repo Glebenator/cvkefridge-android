@@ -14,6 +14,7 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
+import java.util.EnumSet
 
 internal interface AgendaBatch {
     val id: String
@@ -81,8 +82,11 @@ data class FoodRow(
     val goodUntil = batches.first().goodUntil
     val daysLeft = batches.first().daysLeft
     val freshness = batches.first().freshness
-    val batchFreshness = batches.mapTo(HashSet()) { it.freshness }
-    val dateCount = batches.mapNotNull { it.goodUntil?.date }.distinct().size
+    val batchFreshness: Set<Freshness> = batches.mapTo(EnumSet.noneOf(Freshness::class.java)) { it.freshness }
+    val dateCount = batches.indices.count { index ->
+        val date = batches[index].goodUntil?.date
+        date != null && (index == 0 || date != batches[index - 1].goodUntil?.date)
+    }
     val openedDateCounted = batches.any {
         when (it.goodUntil?.source) {
             GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> true
@@ -193,7 +197,7 @@ data class InventoryContent(
                 SortKey.CATEGORY -> compareBy(direction<String>()) { it.category.key }
                 SortKey.QUANTITY -> compareBy(direction<Long>()) { it.quantity }
                 SortKey.DATE_ADDED -> compareBy(direction<CalendarDate>()) { it.dateAdded }
-                SortKey.EXPIRY -> compareBy(nullsLast(direction<CalendarDate>())) { it.goodUntil?.date }
+                SortKey.EXPIRY -> compareBy(nullsLast(direction<Int>())) { it.daysLeft }
             }
         }
 
