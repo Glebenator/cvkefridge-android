@@ -17,6 +17,7 @@ import com.cvke.fridge.core.GoodUntil
 import com.cvke.fridge.core.GoodUntilSource
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageArea
@@ -121,6 +122,50 @@ class BatchSplitsTest {
         assertEquals(frozen.inventory, refrozen.inventory)
         val undoFreeze = InventoryAction.Undo(frozen.changes.drop(initial.size).map { it.id })
         assertEquals(before, restore(apply(refrozen.changes, undoFreeze, later)).inventory)
+    }
+
+    @Test
+    fun nestedPortionsCountAsOnePurchaseEvenAfterUseAndRestore() = runBlocking {
+        val initial = start()
+        val recent = AddAgain.recent(initial, Inventory.replay(initial))
+        val freeze = apply(initial, InventoryAction.SplitBatch(batch, 4000, ice))
+        val frozen = Inventory.replay(freeze).batches.single { it.id != batch.id }
+        val thaw = apply(freeze, InventoryAction.SplitBatch(frozen, 1000, fridge))
+        val split = restore(thaw)
+        assertEquals(recent, AddAgain.recent(thaw, split.inventory))
+        assertTrue(AddAgain.shown(AddAgain.recent(thaw, split.inventory), mapOf(product.id to recent.single().at)).isEmpty())
+        val one = split.inventory.batches.single { it.thawedDate != null }
+        val used = apply(thaw, InventoryAction.Take(product.id, listOf(one.id), 1000, Outcome.USED))
+        val discarded = apply(used, InventoryAction.Take(product.id, listOf(frozen.id), 250, Outcome.THROWN_AWAY))
+        val undo = apply(thaw, InventoryAction.Undo(thaw.drop(freeze.size).map { it.id }))
+        for (log in listOf(freeze, thaw, discarded, undo)) {
+            val stock = restore(log)
+            val sources = BatchSplits.sources(stock.changes)
+            val batches = FoodStock.of(stock.inventory, splitSources = sources).batches
+            assertEquals(fridge.id, AddAgain.lastAreaId(stock.changes, stock.inventory, "phone", sources))
+            assertEquals(AgainValues(fridge.id, 7250), batches.values(product.id))
+            assertEquals(AgainValues(fridge.id, 7250), batches.values(product.id, forScan = true))
+        }
+        assertEquals(discarded.last().at, AddAgain.recent(discarded, Inventory.replay(discarded)).single().at)
+        val bought = apply(
+            discarded, InventoryAction.AddFood(product.id, product.name, product.category, product.unit, product.foodId, 2250, pantry.id, null),
+        )
+        val stock = restore(bought)
+        val sources = BatchSplits.sources(stock.changes)
+        assertEquals(pantry.id, AddAgain.lastAreaId(stock.changes, stock.inventory, "phone", sources))
+        assertEquals(AgainValues(pantry.id, 2250), AddAgain.Batches(stock.inventory, sources).values(product.id, forScan = true))
+    }
+
+    @Test
+    fun deletingTheRemainderKeepsTheUnitLockedAndDoesNotTurnThePortionIntoAPurchase() {
+        val split = apply(start(), InventoryAction.SplitBatch(batch, 3000, freezer))
+        val log = apply(split, InventoryAction.DeleteBatches(product.id, listOf(batch.id)))
+        val stock = Inventory.replay(log)
+        val batches = AddAgain.Batches(stock, BatchSplits.sources(log))
+        assertTrue(batches.hasBatches(product.id))
+        assertTrue(product.id in batches.active)
+        assertEquals(AgainValues(null, null), batches.values(product.id))
+        assertTrue(AddAgain.recent(log, stock).isEmpty())
     }
 
     @Test

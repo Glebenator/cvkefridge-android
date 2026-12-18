@@ -21,6 +21,7 @@ import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.PhoneId
 import com.cvke.fridge.history.HistoryContent
 import com.cvke.fridge.inventory.AddAgain
+import com.cvke.fridge.inventory.BatchSplits
 import com.cvke.fridge.inventory.FoodCatalog
 import com.cvke.fridge.inventory.FoodStock
 import com.cvke.fridge.inventory.InventoryAction
@@ -507,14 +508,12 @@ class FridgeViewModel(
     private suspend fun buildReady(loaded: Loaded): FridgeUiState.Ready = withContext(work) {
         val date = today()
         val sample = loaded.changes.any { it.origin == SAMPLE_ORIGIN }
-        val lastAdded = loaded.changes.asSequence()
-            .filter { it.origin == loaded.origin && it.body is ChangeBody.BatchAdded }
-            .maxWithOrNull(compareBy<Change> { it.at }.thenBy { it.id })
+        val splitSources = BatchSplits.sources(loaded.changes)
         val previous = _state.value as? FridgeUiState.Ready
         val stock = when {
             loaded.loadingFoods -> null
             previous?.inventory === loaded.inventory && previous.foods === loaded.foods && previous.stock != null -> previous.stock
-            else -> FoodStock.of(loaded.inventory, previous?.stock)
+            else -> FoodStock.of(loaded.inventory, previous?.stock, splitSources)
         }
         FridgeUiState.Ready(
             content = InventoryContent.of(loaded.inventory, date, loaded.foods, sample),
@@ -523,10 +522,8 @@ class FridgeViewModel(
             inventory = loaded.inventory,
             foods = loaded.foods,
             stock = stock,
-            lastAreaId = (lastAdded?.body as? ChangeBody.BatchAdded)?.batch?.storageAreaId?.takeIf { areaId ->
-                loaded.inventory.storageAreas.any { it.id == areaId }
-            },
-            recent = AddAgain.recent(loaded.changes, loaded.inventory),
+            lastAreaId = AddAgain.lastAreaId(loaded.changes, loaded.inventory, loaded.origin, splitSources),
+            recent = AddAgain.recent(loaded.changes, loaded.inventory, splitSources),
             tips = tips ?: NO_TIPS,
         )
     }
