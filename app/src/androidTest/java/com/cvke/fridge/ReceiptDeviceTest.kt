@@ -2,6 +2,8 @@
 package com.cvke.fridge
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -165,7 +167,8 @@ class ReceiptDeviceTest : DeviceTest() {
         node("field_name").performTextReplacement("VISA **** 1234")
         waitFor(hasTestTag("receipt_apply") and isEnabled())
         node("receipt_apply").performClick()
-        waitFor(hasTestTag("error_name"))
+        val error = SemanticsMatcher.expectValue(SemanticsProperties.Error, app.getString(R.string.receipt_clean_name))
+        waitFor(hasTestTag("field_name") and error)
         node("field_name").performTextReplacement("Bread")
         waitFor(hasTestTag("receipt_apply") and isEnabled())
         node("receipt_apply").performClick()
