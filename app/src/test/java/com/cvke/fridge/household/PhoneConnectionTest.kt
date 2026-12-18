@@ -172,6 +172,50 @@ class PhoneConnectionTest {
     }
 
     @Test
+    fun changingAnAgreedRecordOrRestartingCannotHideAConflictBehindTheLastDigest() = runBlocking {
+        val a = phone(initial)
+        val b = phone(initial)
+        sync(a, b).succeeded()
+        val other = initial.first().copy(body = ChangeBody.ProductSaved(food.copy(name = "Grain")))
+        a.changes = listOf(other, initial.last(), take)
+        b.changes += extra
+        a.store.replace(a.changes)
+        b.store.replace(b.changes)
+        repeat(2) {
+            val failures = sync(a, b)
+            assertEquals(Conflict.ID, (failures.first as LogConflict).reason)
+            assertEquals(Conflict.ID, (failures.second as LogConflict).reason)
+            assertEquals(a.changes, a.store.read())
+            assertEquals(b.changes, b.store.read())
+            a.stock.forget()
+            b.stock.forget()
+        }
+    }
+
+    @Test
+    fun aRestartFindsTheCommonPrefixAndStillChecksEveryEarlierRecord() = runBlocking {
+        val shared = initial + List(150) { i ->
+            Change("purchase-$i", i + 3L, "original", ChangeBody.BatchAdded(batch.copy(id = "bowl-$i")))
+        }
+        val a = phone(shared + take.copy(at = 160))
+        val more = extra.copy(id = "more", at = 161, body = ChangeBody.BatchAdded(batch.copy(id = "more")))
+        val b = phone(shared + extra.copy(at = 160) + more)
+        sync(a, b).succeeded()
+        assertEquals(shared.size + 3, a.changes.size)
+        assertEquals(a.changes, b.changes)
+        a.stock.forget()
+        b.stock.forget()
+        val other = initial.first().copy(body = ChangeBody.ProductSaved(food.copy(name = "Another name")))
+        a.changes = listOf(other) + a.changes.drop(1)
+        a.store.replace(a.changes)
+        val failures = sync(a, b)
+        assertEquals(Conflict.ID, (failures.first as LogConflict).reason)
+        assertEquals(Conflict.ID, (failures.second as LogConflict).reason)
+        assertEquals(a.changes, a.store.read())
+        assertEquals(b.changes, b.store.read())
+    }
+
+    @Test
     fun overdrawAndMalformedChangesCannotReachEitherFile() = runBlocking {
         val a = phone(initial + take)
         val b = phone(initial + take.copy(id = "other", origin = "second"))

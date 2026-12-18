@@ -7,7 +7,6 @@ import com.cvke.fridge.data.InventoryChanged
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -15,16 +14,41 @@ import kotlinx.coroutines.sync.withLock
 
 internal class StockSnapshot(val source: List<Change>, val log: HouseholdLog)
 
+private const val PREFIX_STEP = 128
+
 internal class SharedInventory(
     private val read: suspend () -> List<Change>,
     private val install: suspend (List<Change>, HouseholdLog, ShareSession) -> Unit,
 ) {
     private val validation = Mutex()
     private var cached: StockSnapshot? = null
+    private class Agreement(val changes: List<Change>, val summary: LogSummary)
 
-    suspend fun snapshot(): StockSnapshot = validation.withLock {
+    @Volatile
+    private var agreed: Agreement? = null
+
+    fun prefix(log: HouseholdLog): LogSummary {
+        val last = agreed ?: return log.summary
+        if (last.changes.size > log.changes.size || last.changes != log.changes.subList(0, last.changes.size)) {
+            return log.summary
+        }
+        return last.summary
+    }
+
+    fun remember(log: HouseholdLog) {
+        agreed = Agreement(log.changes, log.summary)
+    }
+
+    suspend fun forget() = validation.withLock {
+        cached = null
+        agreed = null
+    }
+
+    suspend fun snapshot(): StockSnapshot {
         val source = read()
-        cached?.takeIf { it.source === source } ?: StockSnapshot(source, HouseholdLog.check(source)).also { cached = it }
+        return validation.withLock {
+            cached?.takeIf { it.source === source } ?: StockSnapshot(source, HouseholdLog.check(source)).also { cached = it }
+        }
     }
 
     suspend fun current(snapshot: StockSnapshot) = read() === snapshot.source
@@ -43,42 +67,41 @@ internal class LogExchange(
     private val client: Boolean,
     private val session: ShareSession,
 ) {
-    private data class Summary(val count: Int, val bytes: Int, val digest: String)
-
     suspend fun sync(stock: SharedInventory) {
         val snapshot = agree { stock.snapshot() }
         val local = snapshot.log
         session.check()
-        val peer = exchangeSummary(local)
-        val result = if (peer.digest == local.digest) {
-            requireLog(peer.count == local.changes.size && peer.bytes == local.bytes)
+        val peer = exchangeSummary(local.summary)
+        val result = if (peer.digest == local.summary.digest) {
+            requireLog(peer == local.summary)
             local
         } else {
-            val common = sharedPrefix(local, peer)
+            val common = sharedPrefix(local, peer, stock)
             val received = if (client) {
-                send(local, common)
+                send(local, common?.count ?: 0)
                 receive(peer, local, common)
             } else {
                 val changes = receive(peer, local, common)
-                send(local, common)
+                send(local, common?.count ?: 0)
                 changes
             }
             agree {
                 session.check()
                 if (received == null) local else {
                     val other = HouseholdLog.check(received)
-                    requireLog(other.digest == peer.digest && other.bytes == peer.bytes)
+                    requireLog(other.summary == peer)
                     local.merge(other)
                 }
             }
         }
         session.check()
-        val proposed = exchangeSummary(result)
-        requireLog(proposed == Summary(result.changes.size, result.bytes, result.digest))
+        val proposed = exchangeSummary(result.summary)
+        requireLog(proposed == result.summary)
         ready(stock.current(snapshot))
         currentCoroutineContext().ensureActive()
         stock.apply(snapshot, result, session)
         ready(true)
+        stock.remember(result)
     }
 
     private suspend fun <T : Any> agree(check: suspend () -> T): T {
@@ -110,8 +133,8 @@ internal class LogExchange(
         else -> throw IncompatiblePhone()
     }
 
-    private fun exchangeSummary(log: HouseholdLog): Summary {
-        output.writeInt(log.changes.size)
+    private fun exchangeSummary(log: LogSummary): LogSummary {
+        output.writeInt(log.count)
         output.writeInt(log.bytes)
         output.write(log.digest.hexToByteArray())
         output.flush()
@@ -119,25 +142,29 @@ internal class LogExchange(
         val bytes = input.readInt()
         requireLog(count in 0..BackupLog.MAX_CHANGES && bytes in count..BackupLog.MAX_BYTES, Conflict.LIMIT)
         requireLog(count > 0 || bytes == 0)
-        return Summary(count, bytes, ByteArray(32).also(input::readFully).toHexString())
+        return LogSummary(count, bytes, ByteArray(32).also(input::readFully).toHexString())
     }
 
-    private suspend fun sharedPrefix(log: HouseholdLog, peer: Summary): Int {
-        if (peer.count == log.changes.size || peer.count == 0 || log.changes.isEmpty()) return 0
-        if (peer.count > log.changes.size) return if (readFlag()) log.changes.size else 0
-        val hash = MessageDigest.getInstance("SHA-256")
-        var size = 0
-        for (i in 0 until peer.count) {
-            currentCoroutineContext().ensureActive()
-            val bytes = HouseholdLog.encode(log.changes[i])
-            size += bytes.size + 1
-            hash.update(bytes)
-            hash.update(10)
-        }
-        val matches = peer.bytes == size && hash.digest().toHexString() == peer.digest
-        output.writeBoolean(matches)
-        output.flush()
-        return if (matches) peer.count else 0
+    private suspend fun sharedPrefix(log: HouseholdLog, peer: LogSummary, stock: SharedInventory): LogSummary? {
+        if (peer.count == 0 || log.changes.isEmpty()) return null
+        val known = stock.prefix(log)
+        val other = exchangeSummary(known)
+        requireLog(other.count <= peer.count && other.bytes <= peer.bytes)
+        if (other.count == peer.count) requireLog(other == peer)
+        if (known == other && known.count > 0) return known
+        val shorter = minOf(peer.count, log.changes.size)
+        if (log.changes.size > shorter) {
+            val matches = HouseholdLog.summarize(log.changes.subList(0, shorter)) == peer
+            output.writeBoolean(matches)
+            output.flush()
+            if (matches) return peer
+        } else if (peer.count > shorter && readFlag()) return log.summary
+        val candidate = (shorter - 1) / PREFIX_STEP * PREFIX_STEP
+        if (candidate == 0) return null
+        val prefix = HouseholdLog.summarize(log.changes.subList(0, candidate))
+        val received = exchangeSummary(prefix)
+        requireLog(received.count == candidate && received.bytes < peer.bytes)
+        return prefix.takeIf { it == received }
     }
 
     private suspend fun send(log: HouseholdLog, start: Int) {
@@ -152,17 +179,15 @@ internal class LogExchange(
         output.flush()
     }
 
-    private suspend fun receive(peer: Summary, local: HouseholdLog, common: Int): List<Change>? {
-        if (common > 0 && common == peer.count) return null
+    private suspend fun receive(peer: LogSummary, local: HouseholdLog, common: LogSummary?): List<Change>? {
+        if (common == peer) return null
         val changes = ArrayList<Change>(peer.count)
-        var remaining = peer.bytes
-        if (common > 0) {
-            changes.addAll(local.changes)
-            remaining -= local.bytes
-        }
+        val start = common?.count ?: 0
+        if (start > 0) changes.addAll(local.changes.subList(0, start))
+        var remaining = peer.bytes - (common?.bytes ?: 0)
         requireLog(remaining >= 0)
         val buffer = ByteArray(minOf(remaining, BackupLog.MAX_LINE_BYTES))
-        for (i in common until peer.count) {
+        for (i in start until peer.count) {
             currentCoroutineContext().ensureActive()
             session.checkRunning()
             val size = input.readInt()

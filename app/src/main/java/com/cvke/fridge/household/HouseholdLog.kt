@@ -22,14 +22,15 @@ internal fun requireLog(valid: Boolean, reason: Conflict = Conflict.INVALID) {
     if (!valid) throw LogConflict(reason)
 }
 
+internal data class LogSummary(val count: Int, val bytes: Int, val digest: String)
+
 internal class HouseholdLog private constructor(
     val changes: List<Change>,
     val inventory: Inventory,
-    val bytes: Int,
-    val digest: String,
+    val summary: LogSummary,
 ) {
     suspend fun merge(other: HouseholdLog): HouseholdLog {
-        if (digest == other.digest) return this
+        if (summary == other.summary) return this
         val byId = changes.associateByTo(HashMap()) { it.id }
         val common = HashSet<String>()
         for (change in other.changes) {
@@ -52,6 +53,19 @@ internal class HouseholdLog private constructor(
         suspend fun check(log: List<Change>): HouseholdLog = try {
             checkSize(log.size <= BackupLog.MAX_CHANGES)
             val ordered = if ((1 until log.size).all { order.compare(log[it - 1], log[it]) <= 0 }) log else log.sortedWith(order)
+            val summary = summarize(ordered)
+            checkHistory(ordered)
+            val checked = BackupLog.from(ordered)
+            HouseholdLog(ordered, checked.inventory, summary)
+        } catch (_: BackupTooLarge) {
+            throw LogConflict(Conflict.LIMIT)
+        } catch (invalid: InvalidBackup) {
+            throw LogConflict(if (invalid.duplicateBarcode) Conflict.BARCODE else Conflict.INVALID)
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            throw LogConflict(Conflict.INVALID)
+        }
+
+        suspend fun summarize(ordered: List<Change>): LogSummary {
             val hash = MessageDigest.getInstance("SHA-256")
             var size = 0
             for (change in ordered) {
@@ -62,15 +76,7 @@ internal class HouseholdLog private constructor(
                 hash.update(line)
                 hash.update(10)
             }
-            checkHistory(ordered)
-            val checked = BackupLog.from(ordered)
-            HouseholdLog(ordered, checked.inventory, size, hash.digest().toHexString())
-        } catch (_: BackupTooLarge) {
-            throw LogConflict(Conflict.LIMIT)
-        } catch (invalid: InvalidBackup) {
-            throw LogConflict(if (invalid.duplicateBarcode) Conflict.BARCODE else Conflict.INVALID)
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            throw LogConflict(Conflict.INVALID)
+            return LogSummary(ordered.size, size, hash.digest().toHexString())
         }
 
         fun encode(change: Change): ByteArray {

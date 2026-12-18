@@ -126,6 +126,7 @@ internal class HouseholdSharing(
                         screen.value = SharingState(SharingStatus.PAUSED, paired = true)
                     } else {
                         keys.erase()
+                        stock.forget()
                         screen.value = SharingState(SharingStatus.OFF)
                     }
                 }
@@ -141,6 +142,7 @@ internal class HouseholdSharing(
         stop()
         try {
             keys.erase()
+            stock.forget()
             screen.value = SharingState(SharingStatus.OFF)
         } catch (failure: Exception) {
             screen.value = SharingState(SharingStatus.OFF_FAILED, paired = true)
