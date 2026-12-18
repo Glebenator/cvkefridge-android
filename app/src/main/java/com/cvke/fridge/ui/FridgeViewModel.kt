@@ -15,7 +15,6 @@ import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Inventory
-import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageHints
 import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.PhoneId
@@ -121,7 +120,13 @@ sealed interface FormWrite {
 
     data class Saved(val token: String) : FormWrite
 
-    data class Failed(val token: String, val reason: RejectionReason?) : FormWrite
+    data class Failed(val token: String, val message: NoticeMessage) : FormWrite
+}
+
+internal fun MutableStateFlow<FormWrite>.beginSave(token: String): Boolean {
+    val previous = value
+    if (previous is FormWrite.Saving || previous == FormWrite.Saved(token)) return false
+    return compareAndSet(previous, FormWrite.Saving(token))
 }
 
 class FridgeViewModel(
@@ -266,11 +271,11 @@ class FridgeViewModel(
     }
 
     fun perform(action: InventoryAction, formToken: String? = null, photo: PreparedPhoto? = null) {
-        if (formToken != null) _formWrite.value = FormWrite.Saving(formToken)
+        if (formToken != null && !_formWrite.beginSave(formToken)) return
         viewModelScope.launch {
             fun fail(message: NoticeMessage = NoticeMessage.SaveFailed) {
                 if (formToken != null) {
-                    _formWrite.value = FormWrite.Failed(formToken, (message as? NoticeMessage.Refused)?.reason)
+                    _formWrite.value = FormWrite.Failed(formToken, message)
                 } else {
                     postNotice(message, retry = action.takeIf { message == NoticeMessage.SaveFailed })
                 }
@@ -278,10 +283,12 @@ class FridgeViewModel(
 
             val (plan, undo) = mutex.withLock {
                 val current = loaded ?: return@launch fail()
-                val planned = when (val plan = InventoryActions.plan(action, current.inventory, today(), current.foods, newId)) {
-                    is Planned.Refused -> return@launch fail(NoticeMessage.Refused(plan.reason))
+                val planned = withContext(work) { InventoryActions.plan(action, current.inventory, today(), current.foods, newId) }
+                when (planned) {
+                    is Planned.Refused -> return@launch fail(NoticeMessage.Refused(planned.reason))
                     Planned.FreezeRefused -> return@launch fail(NoticeMessage.FreezeNotPermitted)
-                    is Planned.Changes -> plan
+                    Planned.StockChanged -> return@launch fail(NoticeMessage.StockChanged)
+                    is Planned.Changes -> Unit
                 }
 
                 val (added, next) = withContext(work) {
@@ -290,7 +297,11 @@ class FridgeViewModel(
                     added to Loaded(changes, Inventory.replay(changes), current.foods, current.origin)
                 }
                 NewChanges.rejection(current.inventory, next.inventory)?.let { return@launch fail(NoticeMessage.Refused(it)) }
-                fileOperation(onFailure = { return@launch fail() }) { changeLog.append(added) }
+                val saved = fileOperation(onFailure = { return@launch fail() }) { changeLog.appendIfUnchanged(current.changes, added) }
+                if (!saved) {
+                    load()
+                    return@launch fail(NoticeMessage.StockChanged)
+                }
                 show(next)
                 inventoryChanged(next.inventory)
                 planned to if (planned.undoable) InventoryAction.Undo(added.map(Change::id)) else null
@@ -311,7 +322,7 @@ class FridgeViewModel(
     }
 
     fun noticeAction(notice: Notice) {
-        if (_notice.value?.id != notice.id) return
+        if (!_notice.compareAndSet(notice, null)) return
         notice.undo?.let(::perform)
         notice.retry?.let(::perform)
         notice.restorePhoto?.let { removed -> viewModelScope.launch { photoStore.restore(removed) } }

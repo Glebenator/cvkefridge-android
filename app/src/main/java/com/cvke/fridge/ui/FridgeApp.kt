@@ -232,7 +232,7 @@ private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
     is NoticeMessage.Deleted, is NoticeMessage.BatchDeleted, NoticeMessage.PhotoRemoved ->
         NoticeTone.REMOVED
     NoticeMessage.RemindersInSettings -> NoticeTone.INFO
-    NoticeMessage.SaveFailed, is NoticeMessage.Refused, NoticeMessage.FreezeNotPermitted, NoticeMessage.SettingsNotSaved,
+    NoticeMessage.SaveFailed, is NoticeMessage.Refused, NoticeMessage.FreezeNotPermitted, NoticeMessage.StockChanged, NoticeMessage.SettingsNotSaved,
     NoticeMessage.PhotoFailed, NoticeMessage.PhotoNotRemoved -> NoticeTone.PROBLEM
     is NoticeMessage.TestReminder -> when (message.result) {
         TestReminderResult.SENT -> NoticeTone.DONE
@@ -242,7 +242,7 @@ private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
 }
 
 @Composable
-private fun noticeText(message: NoticeMessage): String = when (message) {
+internal fun noticeText(message: NoticeMessage): String = when (message) {
     is NoticeMessage.Added -> stringResource(R.string.notice_added, message.name)
     is NoticeMessage.Taken -> stringResource(
         if (message.outcome == Outcome.USED) R.string.notice_used else R.string.notice_thrown_away,
@@ -260,6 +260,7 @@ private fun noticeText(message: NoticeMessage): String = when (message) {
         else stringResource(R.string.notice_part_moved, amount, message.name, message.movedTo)
     }
     NoticeMessage.FreezeNotPermitted -> stringResource(R.string.notice_freeze_not_permitted)
+    NoticeMessage.StockChanged -> stringResource(R.string.notice_stock_changed)
     NoticeMessage.SaveFailed -> stringResource(R.string.save_failed)
     is NoticeMessage.Refused -> stringResource(message.reason.message())
     NoticeMessage.RemindersOn -> stringResource(R.string.reminders_on)

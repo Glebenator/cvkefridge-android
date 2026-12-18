@@ -193,7 +193,7 @@ private fun StorageAreaDialog(
                         }
                     }
                 }
-                if (failed != null) SaveFailedNote(failed.reason)
+                if (failed != null) SaveFailedNote(failed.message)
             }
         },
         confirmButton = {

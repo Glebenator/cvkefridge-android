@@ -95,9 +95,9 @@ import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
-import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.ExpiryInput
+import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.ui.theme.Size
 import java.time.LocalDate
@@ -243,7 +243,7 @@ internal fun EditFormScreen(
     }) { padding ->
         FormColumn(padding) {
             fields()
-            submission.failed?.let { SaveFailedNote(it.reason) }
+            submission.failed?.let { SaveFailedNote(it.message) }
         }
     }
 }
@@ -571,7 +571,7 @@ fun estimateHint(food: Food?, kind: StorageKind?, opened: Boolean = false): Stri
 }
 
 @Composable
-fun SaveFailedNote(reason: RejectionReason?, modifier: Modifier = Modifier) {
+fun SaveFailedNote(message: NoticeMessage, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Card(
         modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("save_failed"),
@@ -579,7 +579,8 @@ fun SaveFailedNote(reason: RejectionReason?, modifier: Modifier = Modifier) {
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_alert), contentDescription = null, Modifier.size(24.dp))
-            Text(stringResource(reason?.message() ?: R.string.save_failed_form), style = MaterialTheme.typography.bodyMedium)
+            val text = if (message == NoticeMessage.SaveFailed) stringResource(R.string.save_failed_form) else noticeText(message)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

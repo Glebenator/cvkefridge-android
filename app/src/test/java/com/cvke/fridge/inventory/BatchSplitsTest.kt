@@ -235,15 +235,15 @@ class BatchSplitsTest {
             assertEquals(Planned.Refused(RejectionReason.INVALID_QUANTITY), plan(request.copy(quantity = amount)))
         }
         val split = apply(start(), request)
-        assertTrue(plan(request, split) is Planned.Refused)
-        assertTrue(plan(request, start(batch.copy(expiry = null))) is Planned.Refused)
+        assertEquals(Planned.StockChanged, plan(request, split))
+        assertEquals(Planned.StockChanged, plan(request, start(batch.copy(expiry = null))))
         assertTrue(plan(request, start(batch.copy(id = "other"))) is Planned.Refused)
         assertEquals(Planned.Refused(RejectionReason.BATCH_ENDED), plan(request, start(batch.copy(quantity = 0))))
         for (target in listOf(fridge, ice.copy(id = "gone"), ice.copy(kind = StorageKind.FRIDGE))) {
             assertTrue(plan(request.copy(moveTo = target)) is Planned.Refused)
         }
         val opened = batch.copy(openedDate = today.plusDays(-3))
-        assertTrue(plan(request.copy(source = opened, moveTo = null), start(opened)) is Planned.Refused)
+        assertEquals(Planned.StockChanged, plan(request.copy(source = opened, moveTo = null), start(opened)))
         assertEquals(Planned.FreezeRefused, plan(request.copy(source = opened), start(opened)))
         assertEquals(Planned.FreezeRefused, plan(request, day = today.plusDays(8)!!))
         val thawed = batch.copy(thawedDate = today)

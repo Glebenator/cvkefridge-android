@@ -24,7 +24,7 @@ internal object BatchSplits {
     ): Planned {
         val batch = inventory.batch(action.source.id) ?: return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
         if (!batch.isActive) return Planned.Refused(RejectionReason.BATCH_ENDED)
-        if (batch != action.source) return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+        if (batch != action.source) return Planned.StockChanged
         if (action.quantity !in 1 until batch.quantity) return Planned.Refused(RejectionReason.INVALID_QUANTITY)
         val product = inventory.product(batch.productId) ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
         val from = inventory.storageAreas.firstOrNull { it.id == batch.storageAreaId }
@@ -32,7 +32,7 @@ internal object BatchSplits {
         val target = action.moveTo
         val changed = when {
             target == null -> {
-                if (batch.openedDate != null) return Planned.Refused(RejectionReason.UNKNOWN_BATCH)
+                if (batch.openedDate != null) return Planned.StockChanged
                 batch.copy(openedDate = today)
             }
             target.id == from.id || target !in inventory.storageAreas -> return Planned.Refused(RejectionReason.UNKNOWN_STORAGE_AREA)

@@ -496,7 +496,7 @@ fun AddFoodScreen(
                 )
             }
             if (!matching) form.storageAdvice(existing, ready.foods)?.let { StorageAdviceCard(it) }
-            if (failed != null) SaveFailedNote(failed.reason)
+            if (failed != null) SaveFailedNote(failed.message)
         }
     }
 }

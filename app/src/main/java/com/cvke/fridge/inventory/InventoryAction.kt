@@ -88,6 +88,8 @@ sealed interface NoticeMessage {
 
     data object FreezeNotPermitted : NoticeMessage
 
+    data object StockChanged : NoticeMessage
+
     data class ExpiryMoved(val name: String, val date: CalendarDate) : NoticeMessage
 
     data object SaveFailed : NoticeMessage
@@ -115,6 +117,8 @@ sealed interface Planned {
     data class Refused(val reason: RejectionReason) : Planned
 
     data object FreezeRefused : Planned
+
+    data object StockChanged : Planned
 }
 
 object InventoryActions {
