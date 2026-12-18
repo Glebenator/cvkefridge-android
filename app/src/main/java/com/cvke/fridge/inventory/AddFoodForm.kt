@@ -43,6 +43,7 @@ data class AddFoodForm(
     val foodChosen: Boolean = false,
     val lookup: Lookup? = null,
     val pendingName: PendingName? = null,
+    val selectedProductId: String? = null,
 ) {
     @Serializable
     data class Lookup(val tags: List<String>?, val category: Category)
@@ -62,7 +63,13 @@ data class AddFoodForm(
     }
 
     fun product(products: Products): Product? {
-        val match = products.named(name) ?: return null
+        val match = if (selectedProductId == null) {
+            products.named(name) ?: return null
+        } else {
+            val selected = products[selectedProductId] ?: return null
+            if (name != selected.name && !Names.same(name, selected.name)) return null
+            selected
+        }
         if (foodId != match.foodId) return null
         if (categoryChosen && category != match.category) return null
         if (barcode != null && match.barcode != null && products.withBarcode(barcode) != match) return null
@@ -76,13 +83,13 @@ data class AddFoodForm(
         if (!keepUnit || unit == target) return value
         return when (unit to target) {
             MeasureUnit.G to MeasureUnit.KG, MeasureUnit.ML to MeasureUnit.L -> if (value % 1000L == 0L) value / 1000 else null
-            MeasureUnit.KG to MeasureUnit.G, MeasureUnit.L to MeasureUnit.ML -> (value * 1000L).takeIf { it <= 99_999_999L }
+            MeasureUnit.KG to MeasureUnit.G, MeasureUnit.L to MeasureUnit.ML -> (value * 1000L).takeIf { it <= MAX_THOUSANDTHS }
             else -> null
         }
     }
 
     fun separateName(products: Products, foods: FoodTable, existing: Product? = product(products)): String? {
-        if (existing != null || products.named(name) == null) return null
+        if (existing != null || selectedProductId != null || products.named(name) == null) return null
         val label = barcode ?: foodId?.let(foods::food)?.subtitle?.take(40)
         val base = Names.clean(name)
         return generateSequence(1) { it + 1 }.map { index ->
@@ -105,6 +112,7 @@ data class AddFoodForm(
         val previous = pendingName ?: PendingName(text, foodId, foodChosen)
         return copy(
             name = text,
+            selectedProductId = null,
             foodId = null,
             foodChosen = false,
             choices = emptyList(),
@@ -151,6 +159,10 @@ data class AddFoodForm(
     internal fun selecting(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm = when (suggestion) {
         is Suggestion.OfProduct -> copy(
             name = suggestion.product.name,
+            selectedProductId = suggestion.product.id.takeIf {
+                barcode == null && (!categoryChosen || category == suggestion.product.category) &&
+                    (!keepUnit || unit == suggestion.product.unit)
+            },
             foodId = suggestion.product.foodId,
             foodChosen = suggestion.product.foodId != null,
             choices = emptyList(),
@@ -163,6 +175,7 @@ data class AddFoodForm(
             val label = suggestion.alias?.replaceFirstChar { it.titlecase() } ?: suggestion.food.name
             copy(
                 name = label,
+                selectedProductId = null,
                 foodId = suggestion.food.id,
                 foodChosen = true,
                 choices = emptyList(),
@@ -219,6 +232,7 @@ data class AddFoodForm(
     fun action(products: Products, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
         if (pendingName != null) return null
         val existing = product(products)
+        if (selectedProductId != null && existing == null) return null
         if (nameError() != null || barcodeConflict(products, existing) != null || areas.none { it.id == storageAreaId }) return null
         val targetUnit = if (existing == null) unit else existing.unit
         val amount = convertedQuantity(targetUnit) ?: return null
@@ -240,13 +254,15 @@ data class AddFoodForm(
     fun again(values: AgainValues, decimalSeparator: Char): AddFoodForm = copy(
         storageAreaId = if (areaKept) storageAreaId else values.storageAreaId ?: storageAreaId,
         areaKept = areaKept || values.storageAreaId != null,
-        quantity = if (keepUnit) quantity else values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
+        quantity = if (keepUnit) quantity else values.quantity?.takeIf { it in 1..MAX_THOUSANDTHS }
+            ?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
     )
 
     fun next(): AddFoodForm = AddFoodForm(storageAreaId = storageAreaId)
 
     companion object {
         const val DEFAULT_QUANTITY = "1"
+        private const val MAX_THOUSANDTHS = 99_999_999L
 
         fun scannedExpiry(scan: Scanned?): ExpiryInput =
             scan?.printedDate?.let(CalendarDate::parse)?.let(ExpiryInput::Printed) ?: ExpiryInput.Suggested
@@ -277,8 +293,11 @@ data class AddFoodForm(
             )
         }
 
-        fun again(product: Product, values: AgainValues, startArea: String, decimalSeparator: Char): AddFoodForm =
-            AddFoodForm(
+        fun again(
+            product: Product, values: AgainValues, startArea: String, decimalSeparator: Char, scan: Scanned? = null,
+        ): AddFoodForm {
+            val form = AddFoodForm(
+                selectedProductId = product.id,
                 name = product.name,
                 foodId = product.foodId,
                 foodChosen = product.foodId != null,
@@ -287,6 +306,13 @@ data class AddFoodForm(
                 storageAreaId = startArea,
                 note = product.note.orEmpty(),
             ).again(values, decimalSeparator)
+            return if (scan == null) form else form.copy(
+                barcode = scan.barcode,
+                unitSpecified = true,
+                expiry = scannedExpiry(scan),
+                dateType = scannedDateType(scan),
+            )
+        }
 
         fun startArea(lastUsedId: String?, openTabId: String?, areas: List<StorageArea>): String =
             listOfNotNull(openTabId, lastUsedId).firstOrNull { id -> areas.any { it.id == id } } ?: StorageArea.fridge.id

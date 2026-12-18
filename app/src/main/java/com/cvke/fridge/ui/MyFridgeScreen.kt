@@ -78,6 +78,7 @@ fun MyFridgeScreen(
     filter: FoodFilter,
     onFilterChange: (FoodFilter) -> Unit,
     onAddFood: () -> Unit,
+    onAddAgain: (productId: String) -> Unit,
     onScan: () -> Unit,
     onOpenFood: (Screen.Food) -> Unit,
     onManageAreas: () -> Unit,
@@ -169,11 +170,12 @@ fun MyFridgeScreen(
                         }
                     }
                 }
-                else -> items(rows, key = { it.key }) { row ->
+                else -> items(rows, key = { it.key }, contentType = { "food" }) { row ->
                     FoodCard(
                         row,
                         photos[row.productId],
                         onOpen = { onOpenFood(Screen.Food(row.productId, row.batchIds)) },
+                        onAddAgain = { onAddAgain(row.productId) },
                         onAction = { act(row, it) },
                         Modifier.padding(side),
                         showArea = filter.areaId == null,

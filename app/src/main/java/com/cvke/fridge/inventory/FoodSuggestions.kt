@@ -152,6 +152,7 @@ object FoodSuggestions {
     }
 
     class Products(private val products: List<Product>) {
+        private val byId = HashMap<String, Product>()
         private val names = TreeMap<String, Product>(String.CASE_INSENSITIVE_ORDER)
         private val duplicateNames = TreeSet(String.CASE_INSENSITIVE_ORDER)
         private val barcodes = HashMap<String, Product>()
@@ -162,6 +163,7 @@ object FoodSuggestions {
 
         init {
             for (product in products) {
+                byId[product.id] = product
                 val name = Names.clean(product.name)
                 val first = names.putIfAbsent(name, product)
                 if (first != null && first.id != product.id) duplicateNames.add(name)
@@ -171,6 +173,8 @@ object FoodSuggestions {
         }
 
         internal fun matches(items: List<Product>) = products == items
+
+        operator fun get(id: String): Product? = byId[id]
 
         fun named(name: String): Product? = names[Names.clean(name)]
 

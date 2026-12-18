@@ -241,13 +241,20 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   of a phone.
 - **The history of one food.** The screen of a food shows its history below its batches: for each outcome the
   quantity and the number of batches, the first five entries, and "Show all".
-- **Add again.** Each history entry has a button that adds the food again, and screen readers have "Add again" as an
-  action of the entry. The core keeps a product when all its batches end, so the screen of such a food says "You have
-  none of this food now" and has "Add again". "Add again" and "Add a batch" open the add form with the name of the
-  product, the storage area of its newest batch (when that storage area is still there), the quantity that most of its
-  batches had when they were added, and the estimated date from today. The form never takes a date of an earlier
-  batch. A food with no estimate has no expiry date in the form, and the person can enter the printed date. The new
-  batch goes to the same product: the app makes no second product.
+- **Add again.** On a food card in My Fridge, tap the plus button. Check the quantity, storage area and date.
+  Tap "Save". This takes two taps when the card is visible and the values are correct. The product screen route
+  takes three taps. Tap the card, "Add a batch" and "Save". The count excludes scrolling. Screen readers offer
+  "Add again" on the card and on each History entry. History also works when the last batch ends.
+- **Repeat purchases.** The form uses the same product. A selected storage area takes priority. Otherwise, the
+  form uses the area of the latest purchase if the area still exists. The usual quantity is the most frequent
+  purchase quantity. The latest purchase breaks a tie. A known barcode uses the latest purchase quantity and
+  works offline. A partial move does not count as a purchase. For example, buy six, freeze four and thaw one.
+  The next purchase still starts at six. If the quantity is outside the limits of the form, the field keeps its
+  editable default. The stored quantities do not change.
+- **Dates and saving.** A new package keeps the printed date from its barcode. Otherwise, the form shows an
+  estimate from today or leaves the date empty. It does not copy the previous printed, opened, frozen or thawed
+  dates. You can change the date before you save. Two quick taps on "Save" add one batch. To record a second
+  purchase, use "Save and add another" or "Save and scan next".
 - **Recent foods.** An empty name field of the add form suggests the five foods that the person added, used, or threw
   away last, the newest first, below the word "Recent". A food in the inventory says "In your inventory", and a food
   that the person has none of now says "You had this before", also in the other suggestions. A selected recent food
@@ -477,6 +484,8 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   It also checks that a frozen product goes to the Freezer from its storage hint, that the form shows the text
   of its package, and that the product keeps the text. It also checks a GS1 DataMatrix and a GS1 Digital Link QR Code
   (the GTIN goes to the lookup, the date into the form) and a QR Code with a plain web link (nothing happens).
+  `RepeatPurchaseDeviceTest` checks the card shortcut, cancellation, rotation, double taps, Undo, a second purchase
+  and offline scans of a product with no stock. It uses `TestScanReads` for the barcode and the package date.
   `DateScanDeviceTest` reads a date into the add form and into the edit form of a batch, with the two dates of
   `03/04/27` and the warning for a date long ago. These tests give the reads with `TestScanReads` in the place of the
   camera and its reader, because the emulator of CI has no camera: they do not prove the reading of a real package.

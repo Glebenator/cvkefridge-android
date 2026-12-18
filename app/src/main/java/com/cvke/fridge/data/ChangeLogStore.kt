@@ -1,8 +1,6 @@
 // Read and save the change log in private app storage.
 package com.cvke.fridge.data
 
-import android.util.AtomicFile
-import androidx.core.util.tryWrite
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeCodec
 import java.io.ByteArrayInputStream
@@ -12,6 +10,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,11 +26,12 @@ internal class UnreadableChangeLog : IOException()
 internal class InventoryChanged : IOException()
 
 class ChangeLogStore(
-    file: File,
+    private val file: File,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val prepare: () -> Unit = {},
 ) {
-    private val file = AtomicFile(file)
+    private val backup = File(file.path + ".bak")
+    private val temporary = File(file.path + ".new")
     private val mutex = Mutex()
 
     suspend fun read(): List<Change> = locked { readLines() }
@@ -38,6 +39,15 @@ class ChangeLogStore(
     private suspend fun <T> locked(operation: suspend () -> T): T = mutex.withLock {
         withContext(io) {
             prepare()
+            if (!Files.notExists(backup.toPath())) {
+                if (!backup.isFile) throw UnreadableChangeLog()
+                try {
+                    Files.move(backup.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                } catch (_: IOException) {
+                    throw UnreadableChangeLog()
+                }
+            }
+            if (temporary.isFile) temporary.delete()
             operation()
         }
     }
@@ -75,10 +85,9 @@ class ChangeLogStore(
 
     private inline fun <T> readFile(operation: (InputStream) -> T): T = try {
         val input = try {
-            file.openRead()
+            file.inputStream()
         } catch (failure: FileNotFoundException) {
-            val backup = File(file.baseFile.path + ".bak")
-            if (!Files.notExists(file.baseFile.toPath()) || !Files.notExists(backup.toPath())) throw failure
+            if (!Files.notExists(file.toPath()) || !Files.notExists(backup.toPath())) throw failure
             ByteArrayInputStream(ByteArray(0))
         }
         input.use(operation)
@@ -103,11 +112,23 @@ class ChangeLogStore(
     }
 
     private fun write(changes: List<Change>) {
-        if (changes.isEmpty()) return file.delete()
-        file.tryWrite { stream ->
-            val writer = stream.bufferedWriter()
-            for (change in changes) writer.append(ChangeCodec.encode(change)).append('\n')
-            writer.flush()
+        if (changes.isEmpty()) {
+            Files.deleteIfExists(temporary.toPath())
+            Files.deleteIfExists(file.toPath())
+            return
+        }
+        file.parentFile?.let { if (!it.isDirectory) Files.createDirectories(it.toPath()) }
+        try {
+            temporary.outputStream().use { stream ->
+                val writer = stream.bufferedWriter()
+                for (change in changes) writer.append(ChangeCodec.encode(change)).append('\n')
+                writer.flush()
+                stream.fd.sync()
+            }
+            Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (failure: IOException) {
+            temporary.delete()
+            throw failure
         }
     }
 }

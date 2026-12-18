@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,7 @@ fun FoodCard(
     row: FoodRow,
     photo: ProductPhoto?,
     onOpen: () -> Unit,
+    onAddAgain: () -> Unit,
     onAction: (CardAction) -> Unit,
     modifier: Modifier = Modifier,
     showArea: Boolean = false,
@@ -66,6 +69,7 @@ fun FoodCard(
     val swipe = rememberSwipeToDismissBoxState()
     val usedLabel = stringResource(R.string.action_used)
     val thrownAwayLabel = stringResource(R.string.action_thrown_away)
+    val againLabel = stringResource(R.string.action_add_again)
     SwipeToDismissBox(
         state = swipe,
         backgroundContent = {
@@ -105,6 +109,10 @@ fun FoodCard(
                                 onAction(CardAction.THROW_AWAY)
                                 true
                             },
+                            CustomAccessibilityAction(againLabel) {
+                                onAddAgain()
+                                true
+                            },
                         )
                     }
                     .testTag("food_${row.key}"),
@@ -131,7 +139,18 @@ fun FoodCard(
                     }
                 },
                 leadingContent = { ProductTile(photo, row.category, row.name, size = 52.dp) },
-                trailingContent = { CardMenu(row, onAction) },
+                trailingContent = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CardMenu(row, onAction)
+                        IconButton(onClick = onAddAgain, Modifier.size(48.dp).testTag("add_again_${row.key}")) {
+                            Icon(
+                                painterResource(R.drawable.ic_add),
+                                contentDescription = stringResource(R.string.add_again_description, row.name),
+                                tint = scheme.primary,
+                            )
+                        }
+                    }
+                },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
         }

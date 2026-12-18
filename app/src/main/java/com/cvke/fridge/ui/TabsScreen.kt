@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -25,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -49,6 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,10 +79,9 @@ fun TabsScreen(
     viewModel: FridgeViewModel,
     entryRequest: FridgeViewModel.EntryRequest?,
     snackbar: SnackbarHostState,
-    onAddFood: (openAreaId: String?) -> Unit,
+    onAddFood: (Screen.AddFood) -> Unit,
     onScan: (openAreaId: String?) -> Unit,
     onOpenFood: (Screen.Food) -> Unit,
-    onAddAgain: (productId: String) -> Unit,
     onManageAreas: () -> Unit,
     onBackup: () -> Unit,
 ) {
@@ -107,7 +110,8 @@ fun TabsScreen(
     }
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
     fun openArea() = filter.areaId.takeIf { tab == Tab.MY_FRIDGE }
-    fun addFood() = onAddFood(openArea())
+    fun addFood() = onAddFood(Screen.AddFood(openAreaId = openArea()))
+    fun addAgain(productId: String) = onAddFood(Screen.AddFood(productId, openArea()))
     fun scan() = onScan(openArea())
 
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).asPaddingValues()
@@ -137,6 +141,7 @@ fun TabsScreen(
                         filter,
                         onFilterChange = { filter = it },
                         onAddFood = ::addFood,
+                        onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
                         onManageAreas = onManageAreas,
@@ -145,7 +150,7 @@ fun TabsScreen(
                     Tab.HISTORY -> HistoryScreen(
                         viewModel,
                         onOpenFood = { onOpenFood(Screen.Food(it)) },
-                        onAddAgain = onAddAgain,
+                        onAddAgain = ::addAgain,
                         insets = insets,
                     )
                     Tab.SETTINGS -> SettingsScreen(viewModel, insets, onBackup)
@@ -156,6 +161,28 @@ fun TabsScreen(
 }
 
 private val RAISE = 20.dp
+
+@Composable
+private fun TabLabel(entry: Tab) {
+    val label = stringResource(entry.label)
+    val minimum = 8.sp
+    val size = TextAutoSize.StepBased(minFontSize = minimum, maxFontSize = 12.sp, stepSize = 0.5.sp)
+    if (entry != Tab.MY_FRIDGE) {
+        Text(label, maxLines = 1, autoSize = size)
+        return
+    }
+    BoxWithConstraints {
+        val style = LocalTextStyle.current.copy(fontSize = minimum)
+        val width = rememberTextMeasurer().measure(label, style, softWrap = false).size.width
+        val compact = width > constraints.maxWidth
+        Text(
+            if (compact) stringResource(R.string.tab_my_fridge_short) else label,
+            if (compact) Modifier.clearAndSetSemantics { contentDescription = label } else Modifier,
+            maxLines = 1,
+            autoSize = size,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -168,13 +195,7 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
             onClick = { onSelect(entry) },
             icon = { Icon(painterResource(if (selected) entry.selectedIcon else entry.icon), contentDescription = null) },
             modifier = Modifier.testTag(entry.tag),
-            label = {
-                Text(
-                    stringResource(entry.label),
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-                )
-            },
+            label = { TabLabel(entry) },
         )
     }
     val add = stringResource(R.string.action_add)

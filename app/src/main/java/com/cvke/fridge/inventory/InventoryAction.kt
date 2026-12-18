@@ -190,14 +190,14 @@ object InventoryActions {
 
     private fun addFood(action: InventoryAction.AddFood, inventory: Inventory, today: CalendarDate, newId: () -> String): Planned {
         val productId = action.productId ?: newId()
-        val barcode = action.barcode?.takeIf { code ->
-            inventory.products.none { it.id != productId && it.barcode?.let(Barcodes::normalize) == code }
-        }
         val existing = action.productId?.let { inventory.product(it) ?: return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT) }
         if (existing != null && existing.unit != action.unit) return Planned.Refused(RejectionReason.INVALID_QUANTITY)
         if (existing != null && existing.foodId != action.foodId) return Planned.Refused(RejectionReason.UNKNOWN_PRODUCT)
+        val barcode = existing?.barcode ?: action.barcode?.takeIf { code ->
+            inventory.products.none { it.id != productId && it.barcode?.let(Barcodes::normalize) == code }
+        }
         val changed = existing?.copy(
-            barcode = existing.barcode ?: barcode,
+            barcode = barcode,
             note = action.note ?: existing.note,
             storageText = action.storageText ?: existing.storageText,
         )

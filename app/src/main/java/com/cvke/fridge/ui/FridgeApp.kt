@@ -110,10 +110,9 @@ fun FridgeApp(
                     viewModel = viewModel,
                     entryRequest = request.takeUnless { editing },
                     snackbar = snackbar,
-                    onAddFood = { open(Screen.AddFood(openAreaId = it)) },
+                    onAddFood = ::open,
                     onScan = { open(Screen.Scan(openAreaId = it)) },
                     onOpenFood = ::open,
-                    onAddAgain = { open(Screen.AddFood(productId = it)) },
                     onManageAreas = { open(Screen.StorageAreas) },
                     onBackup = { open(Screen.Backup) },
                 )

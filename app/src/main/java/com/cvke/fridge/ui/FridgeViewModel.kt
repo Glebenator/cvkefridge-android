@@ -114,6 +114,8 @@ sealed interface FormPhoto {
 }
 
 sealed interface FormWrite {
+    fun blocksSave(token: String): Boolean = this is Saving || this is Saved && this.token == token
+
     data object Idle : FormWrite
 
     data class Saving(val token: String) : FormWrite
@@ -125,7 +127,7 @@ sealed interface FormWrite {
 
 internal fun MutableStateFlow<FormWrite>.beginSave(token: String): Boolean {
     val previous = value
-    if (previous is FormWrite.Saving || previous == FormWrite.Saved(token)) return false
+    if (previous.blocksSave(token)) return false
     return compareAndSet(previous, FormWrite.Saving(token))
 }
 
@@ -421,10 +423,12 @@ class FridgeViewModel(
         _lookup.value = LookupState.Looking(code)
         lookupJob = viewModelScope.launch {
             val ready = _state.value as? FridgeUiState.Ready
-            val known = when {
-                ready == null -> null
-                ready.stock != null -> ready.stock.products.withBarcode(barcode)
-                else -> withContext(work) { ScannedFoods.productWithBarcode(ready.inventory.products, barcode) }
+            val known = withContext(work) {
+                when {
+                    ready == null -> null
+                    ready.stock != null -> ready.stock.products.withBarcode(barcode)
+                    else -> ScannedFoods.productWithBarcode(ready.inventory.products, barcode)
+                }
             }
             _lookup.value = if (known != null) {
                 LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.IN_INVENTORY).withDate(code), known.id)
@@ -469,11 +473,6 @@ class FridgeViewModel(
     }
 
     fun lookupShown(id: Long) = _lookup.update { if (it is LookupState.Done && it.id == id) LookupState.Idle else it }
-
-    fun formWriteRead(token: String) = _formWrite.update { current ->
-        val done = current is FormWrite.Saved && current.token == token || current is FormWrite.Failed && current.token == token
-        if (done) FormWrite.Idle else current
-    }
 
     fun setRemindersOn(on: Boolean, fromOffer: Boolean = false) = settingsAction {
         reminders.setEnabled(on)
@@ -520,6 +519,7 @@ class FridgeViewModel(
         val date = today()
         val sample = loaded.changes.any { it.origin == SAMPLE_ORIGIN }
         val splitSources = BatchSplits.sources(loaded.changes)
+        val recent = AddAgain.recent(loaded.changes, loaded.inventory, loaded.origin, splitSources)
         val previous = _state.value as? FridgeUiState.Ready
         val stock = when {
             loaded.loadingFoods -> null
@@ -533,8 +533,8 @@ class FridgeViewModel(
             inventory = loaded.inventory,
             foods = loaded.foods,
             stock = stock,
-            lastAreaId = AddAgain.lastAreaId(loaded.changes, loaded.inventory, loaded.origin, splitSources),
-            recent = AddAgain.recent(loaded.changes, loaded.inventory, splitSources),
+            lastAreaId = recent.lastAreaId,
+            recent = recent.foods,
             tips = tips ?: NO_TIPS,
         )
     }
