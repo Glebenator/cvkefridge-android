@@ -149,9 +149,11 @@ fun EditBatchScreen(
     val food = product.foodId?.let(ready.foods::food)
     val tableEstimate = if (food == null || area == null) null else ready.foods.estimate(food.id, area.kind, form.dateAdded)
     EditFormScreen(
-        title, "edit_batch_screen", snackbar, submission, onClose,
-        onSave = {
-            val action = form.action(batch, product, areas, ready.foods, ready.today)
+        title, "edit_batch_screen", snackbar, submission.copy(saving = submission.saving || ready.stock == null), onClose,
+        onSave = save@{
+            val current = viewModel.state.value as? FridgeUiState.Ready ?: return@save
+            if (current.stock == null || current.stock !== ready.stock) return@save
+            val action = form.action(batch, product, areas, current.foods, current.today)
             if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
         },
     ) {
