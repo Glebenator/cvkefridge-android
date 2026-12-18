@@ -30,6 +30,14 @@ object Names {
         return text.take(cut).trimEnd()
     }
 
+    internal fun separate(name: String, label: String?, inUse: (String) -> Boolean): String {
+        val base = clean(name)
+        return generateSequence(1) { it + 1 }.map { index ->
+            val suffix = if (label != null && index == 1) " ($label)" else " (${index + 1})"
+            truncate(base, MAX_FOOD_LENGTH - suffix.length) + suffix
+        }.first { candidate -> !inUse(candidate) }
+    }
+
     fun same(first: String, second: String): Boolean = clean(first).equals(clean(second), ignoreCase = true)
 }
 

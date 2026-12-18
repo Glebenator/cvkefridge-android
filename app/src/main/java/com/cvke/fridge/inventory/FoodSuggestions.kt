@@ -178,6 +178,8 @@ object FoodSuggestions {
 
         fun named(name: String): Product? = names[Names.clean(name)]
 
+        internal fun ambiguous(name: String): Boolean = Names.clean(name) in duplicateNames
+
         internal fun nameInUse(cleaned: String, except: String): Boolean =
             names[cleaned]?.let { it.id != except || cleaned in duplicateNames } == true
 

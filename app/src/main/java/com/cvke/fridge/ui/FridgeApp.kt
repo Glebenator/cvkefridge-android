@@ -226,7 +226,7 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
 }
 
 private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
-    is NoticeMessage.Added, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, is NoticeMessage.Moved,
+    is NoticeMessage.Added, is NoticeMessage.ReceiptAdded, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, is NoticeMessage.Moved,
     is NoticeMessage.Split, NoticeMessage.RemindersOn -> NoticeTone.DONE
     is NoticeMessage.Deleted, is NoticeMessage.BatchDeleted, NoticeMessage.PhotoRemoved ->
         NoticeTone.REMOVED
@@ -243,6 +243,7 @@ private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
 @Composable
 internal fun noticeText(message: NoticeMessage): String = when (message) {
     is NoticeMessage.Added -> stringResource(R.string.notice_added, message.name)
+    is NoticeMessage.ReceiptAdded -> pluralStringResource(R.plurals.receipt_added, message.count, message.count)
     is NoticeMessage.Taken -> stringResource(
         if (message.outcome == Outcome.USED) R.string.notice_used else R.string.notice_thrown_away,
         quantityText(message.quantity, message.unit),

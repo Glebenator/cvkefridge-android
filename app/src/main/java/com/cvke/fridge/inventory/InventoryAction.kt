@@ -34,7 +34,13 @@ sealed interface InventoryAction {
         val barcode: String? = null,
         val note: String? = null,
         val storageText: String? = null,
-    ) : InventoryAction
+    ) : InventoryAction {
+        internal fun newProduct(id: String, name: String = this.name, barcode: String? = this.barcode) =
+            Product(id, name, category, unit, barcode, foodId, note, storageText)
+
+        internal fun newBatch(id: String, product: String, today: CalendarDate) =
+            ChangeBody.BatchAdded(Batch(id, product, quantity, storageAreaId, today, expiry))
+    }
 
     data class SaveProduct(val product: Product) : InventoryAction
 
@@ -73,6 +79,8 @@ sealed interface InventoryAction {
 
 sealed interface NoticeMessage {
     data class Added(val name: String) : NoticeMessage
+
+    data class ReceiptAdded(val count: Int) : NoticeMessage
 
     data class Taken(val name: String, val quantity: Long, val unit: MeasureUnit?, val outcome: Outcome) : NoticeMessage
 
@@ -124,6 +132,7 @@ sealed interface Planned {
 object InventoryActions {
     fun plan(action: InventoryAction, inventory: Inventory, today: CalendarDate, foods: FoodTable, newId: () -> String): Planned = when (action) {
         is InventoryAction.AddFood -> addFood(action, inventory, today, newId)
+        is AddReceipt -> action.plan(inventory, foods, today, newId)
         is InventoryAction.SaveProduct -> saveProduct(action.product, inventory, foods)
         is InventoryAction.EditBatch -> Planned.Changes(listOf(action.edit))
         is InventoryAction.Take -> take(action, inventory, today, foods)
@@ -202,14 +211,13 @@ object InventoryActions {
             storageText = action.storageText ?: existing.storageText,
         )
         val saved = when {
-            action.productId == null ->
-                Product(productId, action.name, action.category, action.unit, barcode, action.foodId, action.note, action.storageText)
+            action.productId == null -> action.newProduct(productId, barcode = barcode)
             changed != existing -> changed
             else -> null
         }
-        val batch = Batch(newId(), productId, action.quantity, action.storageAreaId, today, action.expiry)
+        val batch = action.newBatch(newId(), productId, today)
         return Planned.Changes(
-            bodies = listOfNotNull(saved?.let(ChangeBody::ProductSaved), ChangeBody.BatchAdded(batch)),
+            bodies = listOfNotNull(saved?.let(ChangeBody::ProductSaved), batch),
             message = NoticeMessage.Added(action.name),
             undoable = true,
         )

@@ -1,0 +1,7 @@
+<!-- Explain receipt capture, review and the result of a save. -->
+<resources>
+    <plurals name="receipt_added">
+        <item quantity="one">Added %1$d item from the receipt.</item>
+        <item quantity="other">Added %1$d items from the receipt.</item>
+    </plurals>
+</resources>
