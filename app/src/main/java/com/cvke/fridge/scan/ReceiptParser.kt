@@ -1,0 +1,169 @@
+// Extract grocery names and supported purchase amounts from the lines of one receipt.
+package com.cvke.fridge.scan
+
+import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.inventory.Names
+import com.cvke.fridge.inventory.QuantityText
+import com.cvke.fridge.inventory.TypedQuantity
+
+internal data class ReceiptItem(
+    val name: String,
+    val quantity: Long = 1000,
+    val unit: MeasureUnit = MeasureUnit.PCS,
+    val checkQuantity: Boolean = false,
+)
+
+internal object ReceiptParser {
+    private const val MONEY = """\d{0,4}[.,]\d{2}"""
+    private const val PRICE = """\$?\s*$MONEY"""
+    private const val MASS = """(?:kg|g|lbs?|oz)"""
+    private const val RATE = """(?:@|x|×)\s*$PRICE(?:\s*(?:/|per\s+)\s*$MASS)?"""
+    private val cost = Regex("""(?:^|\s|(?=\$))($PRICE)\s*(?:[ftnhabgx]{1,2}|cad|usd)?$""", RegexOption.IGNORE_CASE)
+    private val weight = Regex(
+        """(?:^|\s)(\d{1,4}(?:[.,]\d{1,3})?|[.,]\d{1,3})\s*($MASS)\b\s*($RATE)?(?:\s+($PRICE))?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val rate = Regex("""$RATE(?:\s+$PRICE)?""", RegexOption.IGNORE_CASE)
+    private val countFirst = Regex("""^(?:qty\s*:?\s*(\d{1,2})\s+|(\d{1,2})\s*[x×]\s*(?=\p{L}))""", RegexOption.IGNORE_CASE)
+    private val countLast = Regex("""\s+(?:qty\s*:?\s*(\d{1,2})|(\d{1,2})\s*[@x×]\s*($PRICE))$""", RegexOption.IGNORE_CASE)
+    private val costBreakdown = Regex("""\d{1,2}\s*[@x×]\s*$PRICE\s+$PRICE""", RegexOption.IGNORE_CASE)
+    private val offer = Regex("""\s+\d{1,2}\s*(?:for|/)\s*$PRICE$""", RegexOption.IGNORE_CASE)
+    private val taxFlag = Regex("""\s+[FTNH]$""")
+    private val code = Regex("""^(?:(?:plu|sku|upc)\s*#?\s*)?\d{4,14}\s+""", RegexOption.IGNORE_CASE)
+    private val pack = Regex(
+        """\b(?:\d{1,2}\s*[x×]\s*)?\d{1,4}(?:[.,]\d{1,2})?\s*(?:fl\s*oz|$MASS|ml|l|gal|qt|pt|ct|pk|pcs?|packs?)\b|\b\d{1,3}(?:[.,]\d)?%""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val word = Regex("""\p{L}{2,}""")
+    private val nameCharacters = Regex("""[\p{L}\p{M} '&’+.-]+""")
+    private val end = Regex(
+        """^(?:(?:(?:sub|grand|net)\s*)?t\s*o\s*t\s*a\s*l|balance\s+due|amount\s+due|tender(?:ed)?|thank\s+you)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val reversal = Regex("""^(?:void(?:ed)?|refund|return)\s+""", RegexOption.IGNORE_CASE)
+    private val adjustment = Regex("""\s+[-−]?\s*$PRICE[-−]?\s*[a-z]?$""", RegexOption.IGNORE_CASE)
+    private val excluded = setOf(
+        "subtotal", "balance", "due", "tax", "taxes", "gst", "hst", "pst", "qst", "vat", "tip", "gratuity", "service",
+        "revenue", "report", "gross", "collected", "cashout", "sales", "tendered", "charge", "charges", "transaction",
+        "cash", "cashback", "tender", "change", "credit", "debit", "card", "visa", "mastercard", "master", "amex", "discover",
+        "ebt", "snap", "wic", "foodstamps", "stamps", "eft", "eftpos", "prepaid", "paypal", "pay", "cheque", "mc",
+        "interac", "payment", "paid", "approved", "declined", "auth", "authorization", "account", "acct", "ending", "pin", "aid",
+        "trace", "terminal", "trans", "reference", "ref", "loyalty", "points", "member", "membership", "rewards", "reward", "redeemed",
+        "coupon", "coupons", "discount", "discounts", "promo", "promotion", "savings", "saved", "save", "off", "offer", "for", "buy",
+        "refund", "void", "return", "sale", "deposit", "deposits", "fee", "fees", "levy", "recycling", "bag", "bags",
+        "store", "market", "grocer", "grocery", "groceries", "supermarket", "receipt", "invoice", "register", "till", "cashier", "clerk",
+        "customer", "restaurant", "cafe", "server", "table", "order", "guest", "guests", "check", "tel", "phone", "www", "com",
+        "date", "time", "purchase", "items", "number", "price", "amount", "qty", "weight", "each", "per", "code", "barcode",
+    )
+
+    fun read(input: List<String>, checkActive: () -> Unit = {}): List<ReceiptItem> {
+        val lines = input.mapNotNull {
+            checkActive()
+            if (it.length > 192) "" else Names.clean(it).takeIf(String::isNotEmpty)
+        }
+        val items = ArrayList<ReceiptItem>()
+        val unpriced = ArrayList<String>()
+        var index = 0
+        while (index < lines.size) {
+            checkActive()
+            val line = lines[index++]
+            if (end.containsMatchIn(line)) break
+            if (reversal.containsMatchIn(line)) {
+                unpriced.clear()
+                val name = line.replaceFirst(reversal, "").replace(adjustment, "").replaceFirst(code, "")
+                val last = items.indexOfLast { Names.same(it.name, name) }
+                if (last >= 0) items.removeAt(last)
+                continue
+            }
+            val price = cost.find(line)
+            val inline = weight.find(line)?.takeIf { it.groupValues[3].isNotEmpty() }
+            val label = when {
+                inline != null -> line.take(inline.range.first)
+                price != null -> line.take(price.range.first)
+                else -> line
+            }.trim().replaceFirst(code, "")
+            if (label.isBlank() || !word.containsMatchIn(label)) {
+                unpriced.clear()
+                continue
+            }
+            val next = lines.getOrNull(index)
+            val below = next?.let(weight::matchEntire)
+            val measure = inline ?: below
+            if (below != null) index++
+            val following = lines.getOrNull(index)
+            val priceBelow = following?.let(cost::matchEntire) != null
+            val rateBelow = measure != null && following?.let(rate::matches) == true
+            if (price == null && measure == null && priceBelow) {
+                unpriced.add(label)
+                val start = index
+                while (index < lines.size && cost.matches(lines[index])) index++
+                val prices = index - start
+                val labels = if (prices == unpriced.size) unpriced else unpriced.takeLast(1)
+                for (name in labels) item(name, null, null)?.let(items::add)
+                unpriced.clear()
+                continue
+            }
+            if (rateBelow || (measure != null && priceBelow)) index++
+            val priced = measure?.groupValues?.get(4)?.isNotEmpty() == true ||
+                measure?.groupValues?.get(3)?.isNotEmpty() == true || rateBelow
+            if (price == null && !priceBelow && !priced) {
+                if (lines.getOrNull(index - 2)?.let(costBreakdown::matches) == true) {
+                    item(label, null, null)?.copy(checkQuantity = true)?.let(items::add)
+                } else if (isItemName(label)) unpriced.add(label) else unpriced.clear()
+                continue
+            }
+            unpriced.clear()
+            val item = item(if (below == null) label else label.replace(taxFlag, ""), price?.groupValues?.get(1), measure) ?: continue
+            items.add(item)
+        }
+        return items
+    }
+
+    private fun item(label: String, total: String?, measure: MatchResult?): ReceiptItem? {
+        val prefix = countFirst.find(label)
+        val afterCount = label.removeRangeIfPresent(prefix)
+        val suffix = countLast.find(afterCount)
+        val multiBuy = offer.find(afterCount)
+        val text = afterCount.removeRangeIfPresent(suffix ?: multiBuy).trim()
+        if (!isItemName(text)) return null
+        val name = if (text.any(Char::isLowerCase)) text else text.split(' ').mapIndexed { index, part ->
+            when {
+                part.any(Char::isDigit) -> part
+                index == 0 -> part.lowercase().replaceFirstChar(Char::titlecase)
+                else -> part.lowercase()
+            }
+        }.joinToString(" ")
+        if (measure != null) {
+            val unit = when (measure.groupValues[2].lowercase()) {
+                "kg" -> MeasureUnit.KG
+                "g" -> MeasureUnit.G
+                else -> return ReceiptItem(name, checkQuantity = true)
+            }
+            val amount = QuantityText.parse(measure.groupValues[1]) as? TypedQuantity.Value
+                ?: return ReceiptItem(name, checkQuantity = true)
+            return ReceiptItem(name, amount.thousandths, unit)
+        }
+        if (multiBuy != null) return ReceiptItem(name, checkQuantity = true)
+        val count = prefix ?: suffix ?: return ReceiptItem(name)
+        val number = count.groupValues.drop(1).firstNotNullOfOrNull { it.toIntOrNull() }
+        val each = suffix?.groupValues?.get(3).orEmpty()
+        if (number == null || number < 1 || (prefix != null && suffix != null) ||
+            (each.isNotEmpty() && (total == null || cents(each) * number != cents(total)))
+        ) return ReceiptItem(name, checkQuantity = true)
+        return ReceiptItem(name, number * 1000L)
+    }
+
+    private fun String.removeRangeIfPresent(match: MatchResult?) = if (match == null) this else removeRange(match.range)
+
+    private fun cents(text: String) = text.filter(Char::isDigit).toInt()
+
+    fun isItemName(name: String): Boolean {
+        if (name.length !in 2..Names.MAX_FOOD_LENGTH) return false
+        val words = name.replace(pack, " ").trim()
+        if (!nameCharacters.matches(words) || !word.containsMatchIn(words)) return false
+        if (words.first() == '-' || words.last() == '-' || words.contains("..")) return false
+        val terms = Names.words(words)
+        if (terms.firstOrNull() == "total" || terms.lastOrNull() == "total") return false
+        return terms.none(excluded::contains)
+    }
+}

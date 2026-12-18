@@ -1,0 +1,114 @@
+// Check receipt lines, amounts, reversals and text that must stay out of the inventory.
+package com.cvke.fridge.scan
+
+import com.cvke.fridge.core.MeasureUnit
+import java.util.concurrent.CancellationException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReceiptParserTest {
+    private fun read(vararg lines: String) = ReceiptParser.read(lines.toList())
+
+    @Test
+    fun separatePricesAndTaxFlagsDoNotBecomeFoodOrQuantities() {
+        val found = read(
+            "CENTRAL GROCERY", "125 FIRST AVE", "TILL 4", "2026-11-27 16:53", "000620385747 BUTTER   $ 4.20 F",
+            "BROWN EGGS 12CT", "$5.39", "GREEN   BEANS", "2,79", "TOMATO SOUP 3.99T", "ONIONS     .79",
+            "GST 5%  0.41", "HST  0.00", "TIP  1.00", "SUB TOTAL    17.57", "ADVERTISED SPECIAL 1.99",
+        )
+        assertEquals(listOf("Butter", "Brown eggs 12CT", "Green beans", "Tomato soup", "Onions").map(::ReceiptItem), found)
+    }
+
+    @Test
+    fun metricWeightsNeedAnExplicitWeightLineOrRateAndPoundsNeedReview() {
+        val found = read(
+            "4011 BANANAS F", "0.858 kg @ $1.39/kg   1.19",
+            "4140 APPLES", "1,25 kg", "$3.61",
+            "KALE   300 g x 0.01/g 3.00",
+            "RED PEPPERS   5.12", "1.240 LB @ 4.13/LB",
+            "PEACHES", ".935 kg", "@ $3.50/kg", "3.27",
+            "RICE 2 KG   6.79", "POTATOES 5 LB   4.50", "ONIO", "0.65 kg @",
+        )
+        assertEquals(
+            listOf(
+                ReceiptItem("Bananas", 858, MeasureUnit.KG),
+                ReceiptItem("Apples", 1250, MeasureUnit.KG),
+                ReceiptItem("Kale", 300000, MeasureUnit.G),
+                ReceiptItem("Red peppers", checkQuantity = true),
+                ReceiptItem("Peaches", 935, MeasureUnit.KG),
+                ReceiptItem("Rice 2 kg"),
+                ReceiptItem("Potatoes 5 lb"),
+            ),
+            found,
+        )
+    }
+
+    @Test
+    fun onlyAnExplicitPurchaseCountChangesTheQuantity() {
+        val found = read(
+            "2 X LEMONS   1.50", "QTY: 3 BAGUETTE  7.50", "PLUMS 4 @ $1.20 4.80", "BREAD 3 x 1.75 4.99",
+            "MILK 2% 4L  5.00", "SODA 6 X 355ML  6.99", "12 PACK SODA 355ML 8.99 T",
+            "BEEF 2 FOR $9.00  9.00", "2 FOR 5.00", "SAVE 1.00-", "YOGURT COUPON -1.00", "BUY ONE GET ONE 0.99",
+            "CHEESE  2/$5.00", "2 @ 3.25", "OATS 6.50", "2 x 1.50 3.00", "GARLIC",
+        )
+        assertEquals(
+            listOf(
+                ReceiptItem("Lemons", 2000), ReceiptItem("Baguette", 3000), ReceiptItem("Plums", 4000),
+                ReceiptItem("Bread", checkQuantity = true), ReceiptItem("Milk 2% 4L"), ReceiptItem("Soda 6 x 355ML"),
+                ReceiptItem("12 pack soda 355ML"), ReceiptItem("Beef", checkQuantity = true), ReceiptItem("Oats"),
+                ReceiptItem("Garlic", checkQuantity = true),
+            ),
+            found,
+        )
+    }
+
+    @Test
+    fun voidAndRefundCancelOneMatchingPurchaseAndDiscountsDoNot() {
+        val found = read(
+            "CORN  4.99", "CORN  4.99", "VOID CORN -4.99", "BASIL  $3.00", "VOIDED BASIL $3.00-",
+            "SPINACH   2.75", "SPINACH DISCOUNT  -0.50", "COUPON  0.25-", "BEANS  2.50", "REFUND BEANS -2.50",
+            "REFUND -1.25", "BOTTLE DEPOSIT 0.20", "ENV FEE 0.12", "SHOPPING BAG 0.15",
+        )
+        assertEquals(listOf(ReceiptItem("Corn"), ReceiptItem("Spinach")), found)
+    }
+
+    @Test
+    fun paymentDetailsWithoutATotalLineNeverBecomeItems() {
+        val found = read(
+            "FARM SHOP #848", "CASHIER ANN  4.99", "11/27/26 8:03 pm", "BUTTER $7.00", "EBT FOOD STAMPS  1.25",
+            "EBT FS BALANCE  175.50", "SNAP $5.75", "LOYALTY MEMBER 1234567", "REDEEMED 3.50", "MC  7.00", "INTERAC 7.00",
+            "VISA ******1234 7.00", "CARD SALE", "7.00", "CREDIT    7.00", "REF 00134328", "AMEX 7.00", "TIP 15% 2.00",
+            "ACCOUNT 1234 5678 9123 4567", "PHONE 555-0101", "shop@example.org 4.99", "1234 5678 9012 3456", "$100.00",
+        )
+        assertEquals(listOf(ReceiptItem("Butter")), found)
+    }
+
+    @Test
+    fun noPricedFoodGivesNoReview() {
+        assertTrue(read().isEmpty())
+        assertTrue(read(" ", "0.00", "99.00", "-1.29", "???", "1,254.75", "QTY 2 5 X 2.99 14.95", "ABC".repeat(150)).isEmpty())
+        assertTrue(read("RESTAURANT", "Table 4", "Server Jane", "Check 32.15", "Tip $5.00", "T O T A L 37.15").isEmpty())
+        assertTrue(read("TILL REPORT", "Cash received $325.00", "Revenue 1100.00", "Card 775.00", "TAX 53.31").isEmpty())
+        assertTrue(read("SHOP", "STORE 49", "2026-12-25", "09:00", "123 HIGH STREET", "TEL 123-555-0100", "GST $1.00").isEmpty())
+    }
+
+    @Test
+    fun textColumnsKeepNamesInOrderWithoutGuessingAPriceOrExpandingALabel() {
+        val found = read("TILL 24", "ATL SALMON", "RED KALE", "TOTAL 3.00")
+        assertTrue(found.isEmpty())
+        val columns = read("STORE 24", "ATL SALMON", "RED KALE", "PLAIN TOTAL 2% YOGURT", "4.59", "3.50", "5.00", "TOTAL 13.09")
+        assertEquals(listOf("Atl salmon", "Red kale", "Plain total 2% yogurt").map(::ReceiptItem), columns)
+    }
+
+    @Test
+    fun longReadsPreserveEveryPurchaseAndCanBeCancelled() {
+        val input = List(400) { "BREAD   4.99" } + "TOTAL 1996.00"
+        assertEquals(List(400) { ReceiptItem("Bread") }, ReceiptParser.read(input))
+        var remaining = 10
+        assertThrows(CancellationException::class.java) {
+            ReceiptParser.read(input) { if (--remaining == 0) throw CancellationException() }
+        }
+    }
+}
