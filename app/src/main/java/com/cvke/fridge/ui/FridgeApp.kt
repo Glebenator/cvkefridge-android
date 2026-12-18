@@ -228,7 +228,7 @@ private fun NoticeSnackbar(notice: Notice?, snackbar: SnackbarHostState, onActio
 
 private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
     is NoticeMessage.Added, is NoticeMessage.Taken, is NoticeMessage.ExpiryMoved, is NoticeMessage.Opened, is NoticeMessage.Moved,
-    NoticeMessage.RemindersOn -> NoticeTone.DONE
+    is NoticeMessage.Split, NoticeMessage.RemindersOn -> NoticeTone.DONE
     is NoticeMessage.Deleted, is NoticeMessage.BatchDeleted, NoticeMessage.PhotoRemoved ->
         NoticeTone.REMOVED
     NoticeMessage.RemindersInSettings -> NoticeTone.INFO
@@ -254,6 +254,11 @@ private fun noticeText(message: NoticeMessage): String = when (message) {
     is NoticeMessage.ExpiryMoved -> stringResource(R.string.notice_expiry_moved, message.name, dateText(message.date))
     is NoticeMessage.Opened -> stringResource(R.string.notice_opened, message.name)
     is NoticeMessage.Moved -> stringResource(R.string.notice_moved, message.name, message.areaName)
+    is NoticeMessage.Split -> {
+        val amount = quantityText(message.quantity, message.unit)
+        if (message.movedTo == null) stringResource(R.string.notice_part_opened, amount, message.name)
+        else stringResource(R.string.notice_part_moved, amount, message.name, message.movedTo)
+    }
     NoticeMessage.FreezeNotPermitted -> stringResource(R.string.notice_freeze_not_permitted)
     NoticeMessage.SaveFailed -> stringResource(R.string.save_failed)
     is NoticeMessage.Refused -> stringResource(message.reason.message())

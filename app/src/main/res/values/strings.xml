@@ -454,6 +454,8 @@
     <string name="notice_expiry_moved">%1$s now expires on %2$s</string>
     <string name="notice_opened">%1$s recorded as opened</string>
     <string name="notice_moved">%1$s moved to %2$s</string>
+    <string name="notice_part_opened">%1$s of %2$s recorded as opened</string>
+    <string name="notice_part_moved">%1$s of %2$s moved to %3$s</string>
     <string name="notice_freeze_not_permitted">This batch can\'t go into a freezer now.</string>
     <string name="photo_choose">Choose a photo</string>
     <string name="field_photo">Photo</string>
