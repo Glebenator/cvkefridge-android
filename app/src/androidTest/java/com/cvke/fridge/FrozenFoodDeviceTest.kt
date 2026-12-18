@@ -9,10 +9,12 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -25,9 +27,11 @@ import org.junit.Test
 class FrozenFoodDeviceTest : DeviceTest() {
     private fun openFood(key: String, search: String) {
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("search_field"))
         rule.onNodeWithTag("area_${key.substringAfter('/')}").performClick()
         rule.onNodeWithTag("search_field").performTextInput(search)
-        waitFor(hasTestTag("food_$key"))
+        rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasTestTag("food_$key") and isEnabled())
         rule.onNodeWithTag("food_$key").performClick()
         waitFor(hasTestTag("food_screen"))
     }

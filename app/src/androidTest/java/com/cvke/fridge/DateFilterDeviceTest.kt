@@ -132,6 +132,7 @@ class DateFilterDeviceTest : DeviceTest() {
         node("tab_my_fridge").performClick()
         waitFor(hasTestTag("filter_estimated"))
         select("filter_estimated")
+        row(120, "Expires today, estimated after opening")
         select("filter_category")
         node("category_dairy").performClick()
         waitFor(hasTestTag("filter_category") and hasText("Dairy & eggs"))

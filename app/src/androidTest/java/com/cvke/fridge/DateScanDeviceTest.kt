@@ -80,6 +80,7 @@ class DateScanDeviceTest : DeviceTest() {
     fun theEditFormGetsTheScannedDateAndADateLongAgoHasAWarning() {
         start(SampleInventory.changes(today()))
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("my_fridge_screen"))
         val yoghurt = hasTestTag("food_sample-yoghurt/fridge")
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(yoghurt)
         rule.onNode(yoghurt).performClick()

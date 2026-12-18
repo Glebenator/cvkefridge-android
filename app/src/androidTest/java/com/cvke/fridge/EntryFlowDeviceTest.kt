@@ -77,6 +77,7 @@ class EntryFlowDeviceTest : DeviceTest() {
     fun activeTabTakesPrecedenceOverTheLastLocalAdd() {
         stock("Butter", MeasureUnit.PCS, "fk-1")
         tap("tab_my_fridge")
+        waitTag("area_freezer")
         tap("area_freezer")
         tap("add_food")
         waitTag("field_name")

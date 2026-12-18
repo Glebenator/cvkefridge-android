@@ -28,6 +28,7 @@ class StockScopeDeviceTest : DeviceTest() {
         tap("tab_my_fridge")
         waitTag("filter_$filter")
         tap("filter_$filter")
+        waitFor(hasTestTag("food_p/fridge") and isEnabled())
     }
 
     private fun reopen() {
@@ -45,9 +46,10 @@ class StockScopeDeviceTest : DeviceTest() {
         tap("food_menu_p/fridge")
         tap("menu_delete")
         waitFor(hasText("Undo"))
+        waitTag("list_no_match")
         assertEquals(initial - "old", remaining())
         rule.onNodeWithText("Undo").performClick()
-        waitTag("food_p/fridge")
+        waitFor(hasTestTag("food_p/fridge") and isEnabled())
         reopen()
         assertEquals(initial, remaining())
         assertTrue(inventory().history.isEmpty())
@@ -100,6 +102,7 @@ class StockScopeDeviceTest : DeviceTest() {
         tap("tab_my_fridge")
         waitTag("area_freezer")
         tap("area_freezer")
+        waitFor(hasTestTag("food_p/freezer") and isEnabled())
         tap("food_p/freezer")
         waitTag("food_list")
         node("food_list").performScrollToNode(hasTestTag("add_batch"))
@@ -117,6 +120,7 @@ class StockScopeDeviceTest : DeviceTest() {
         tap("tab_my_fridge")
         waitTag("area_freezer")
         tap("area_freezer")
+        waitFor(hasTestTag("food_p/freezer") and isEnabled())
         tap("food_p/freezer")
         waitTag("food_used")
         tap("food_used")
@@ -142,10 +146,11 @@ class StockScopeDeviceTest : DeviceTest() {
         tap("menu_delete")
         tap("delete_confirm")
         waitFor(hasText("Undo"))
+        waitTag("no_items")
         assertTrue(inventory().history.isEmpty())
         assertTrue(remaining().isEmpty())
         rule.onNodeWithText("Undo").performClick()
-        waitTag("food_p/fridge")
+        waitFor(hasTestTag("food_p/fridge") and isEnabled())
         reopen()
         assertEquals(before, inventory())
     }

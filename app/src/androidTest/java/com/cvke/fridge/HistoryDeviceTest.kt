@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -67,9 +68,12 @@ class HistoryDeviceTest : DeviceTest() {
         rule.onNodeWithText("Nothing used or thrown away yet").assertIsDisplayed()
 
         rule.onNodeWithTag("tab_my_fridge").performClick()
-        rule.onNodeWithTag("food_t-milk/fridge").performTouchInput { swipeRight() }
+        waitFor(hasTestTag("my_fridge_screen"))
+        rule.onNodeWithTag("my_fridge_screen").performScrollToNode(hasTestTag("food_t-milk/fridge"))
+        rule.onNodeWithTag("food_t-milk/fridge").performScrollTo().performTouchInput { swipeRight() }
         waitFor(hasText("2 l of Milk used"))
         waitUntilGone(hasTestTag("food_t-milk/fridge"))
+        waitFor(hasTestTag("food_t-cheese/fridge") and isEnabled())
         rule.onNodeWithTag("food_t-cheese/fridge").performTouchInput {
             swipe(start = Offset(centerX, top + EDGE_PIXELS), end = Offset(left, top + EDGE_PIXELS))
         }
@@ -145,6 +149,7 @@ class HistoryDeviceTest : DeviceTest() {
         start(log(product("t-milk", "Milk", MeasureUnit.L), batch("t-milk-1", "t-milk", 1_000, "fridge", added = 1)))
         fun openMilk() {
             rule.onNodeWithTag("tab_my_fridge").performClick()
+            waitFor(hasTestTag("food_t-milk/fridge") and isEnabled())
             rule.onNodeWithTag("food_t-milk/fridge").performClick()
             waitFor(hasTestTag("food_screen"))
         }
@@ -179,6 +184,7 @@ class HistoryDeviceTest : DeviceTest() {
     fun aPhotoFromTheCameraGoesToTheFoodAndThePictureOfTheCameraGoes() {
         start(log(product("t-milk", "Milk", MeasureUnit.L), batch("t-milk-1", "t-milk", 1_000, "fridge", added = 1)))
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("food_t-milk/fridge") and isEnabled())
         rule.onNodeWithTag("food_t-milk/fridge").performClick()
         waitFor(hasTestTag("food_screen"))
 
@@ -223,6 +229,7 @@ class HistoryDeviceTest : DeviceTest() {
         assertTrue(File(app.cacheDir, "prepared-photos").list().isNullOrEmpty())
 
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("food_${butter.id}/fridge") and isEnabled())
         rule.onNodeWithTag("food_${butter.id}/fridge").performClick()
         waitFor(hasTestTag("food_photo"))
     }

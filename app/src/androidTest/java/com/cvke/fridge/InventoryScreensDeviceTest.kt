@@ -90,6 +90,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onNodeWithTag("area_all").performClick()
         val list = rule.onNodeWithTag("my_fridge_screen")
 
+        waitFor(hasTestTag("food_sample-chicken/fridge") and isEnabled())
         list.performScrollToNode(hasTestTag("food_sample-milk/fridge"))
         rule.onNode(hasTestTag("food_sample-milk/fridge") and hasText("2 expiry dates")).assertIsDisplayed()
 
@@ -149,6 +150,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
 
         rule.onNodeWithTag("sort_key").performClick()
         rule.onNodeWithTag("sort_option_name").performClick()
+        waitFor(hasTestTag("food_sample-spinach/fridge") and isEnabled())
         list.performScrollToNode(hasTestTag("food_sample-spinach/fridge"))
         rule.onNodeWithText("Baby spinach").assertIsDisplayed()
 
