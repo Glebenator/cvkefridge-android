@@ -63,6 +63,7 @@ class FormStateTest {
         val value = snapshot(batch)
         checkRestore<SplitSource?>(value)
         checkRestore<SplitSource?>(null)
+        checkRestore(SplitDraft("portion", "move_freezer", text = "0,625", checked = true))
         assertNotEquals(value, snapshot(batch.copy(quantity = 1249)))
         assertNotEquals(value, snapshot(batch.copy(expiry = expiry.copy(date = day.plusDays(1)!!))))
         assertNotEquals(value, snapshot(batch.copy(expiry = expiry.copy(source = ExpirySource.CHOSEN))))
