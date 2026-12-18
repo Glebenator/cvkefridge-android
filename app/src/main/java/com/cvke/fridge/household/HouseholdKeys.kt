@@ -107,9 +107,11 @@ internal class HouseholdKeys(
     }
 
     @Synchronized
-    fun revoke() {
-        active?.stop()
+    private fun revoke(): Boolean {
+        val previous = active
+        previous?.stop()
         active = null
+        return previous != null
     }
 
     private suspend fun <T> serialized(block: () -> T): T = withContext(Dispatchers.IO) { operations.withLock { block() } }
@@ -133,17 +135,25 @@ internal class HouseholdKeys(
         signing.generate()
     }
 
+    suspend fun checkPairing(phone: PairedPhone) {
+        val saved = load() ?: throw PairingLost()
+        if (saved.paused || saved.peer != phone.peer || saved.identity.certificate != phone.identity.certificate ||
+            saved.wifi != phone.wifi || saved.address != phone.address
+        ) throw PairingLost()
+    }
+
     suspend fun save(phone: PairedPhone, session: ShareSession) = serialized {
         session.check()
         if (signing.identity().certificate != phone.identity.certificate) throw PairingLost()
+        if (phone.paused) revoke()
         settings.save(phone, session)
     }
 
     suspend fun erase() = serialized {
-        revoke()
+        val hadSession = revoke()
         val paired = settings.exists()
         settings.erase()
-        if (paired) signing.erase()
+        if (paired || hadSession) signing.erase()
     }
 }
 

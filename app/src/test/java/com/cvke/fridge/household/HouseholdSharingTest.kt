@@ -170,6 +170,7 @@ class HouseholdSharingTest {
             app.waitFor(SharingStatus.OFF)
             stopped()
             assertFalse(file.exists())
+            assertNull(signing.key)
         } finally {
             app.close()
         }
@@ -278,6 +279,31 @@ class HouseholdSharingTest {
                 stopped()
                 assertEquals(emptyList<Change>(), changes)
                 if (reason == "lost") assertNotNull(keys.load()) else assertNull(keys.load())
+            } finally {
+                app.close()
+            }
+        }
+    }
+
+    @Test
+    fun losingSavedKeysWhileOpenStopsTheListenerBeforeTheNextConnection() = runBlocking {
+        access.set(true)
+        for (loseFile in listOf(false, true)) {
+            paired()
+            val app = controller()
+            try {
+                app.open()
+                app.waitFor(SharingStatus.SYNCED)
+                val started = link.attempts.get()
+                if (loseFile) assertTrue(file.delete()) else signing.key = PhoneFixtures.stranger
+                app.changed()
+                app.waitFor(SharingStatus.PAIR_AGAIN)
+                stopped()
+                assertEquals(started, link.attempts.get())
+                assertEquals(listOf(entry), changes)
+                app.unpair()
+                app.waitFor(SharingStatus.OFF)
+                assertNull(signing.key)
             } finally {
                 app.close()
             }

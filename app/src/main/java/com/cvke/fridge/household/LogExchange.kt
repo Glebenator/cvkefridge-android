@@ -14,6 +14,8 @@ import kotlinx.coroutines.sync.withLock
 
 internal class StockSnapshot(val source: List<Change>, val log: HouseholdLog)
 
+internal class InstallFailed : IOException()
+
 private const val PREFIX_STEP = 128
 
 internal class SharedInventory(
@@ -56,7 +58,12 @@ internal class SharedInventory(
     suspend fun apply(snapshot: StockSnapshot, result: HouseholdLog, session: ShareSession) {
         session.check()
         if (snapshot.log === result) return
-        install(snapshot.source, result, session)
+        try {
+            install(snapshot.source, result, session)
+        } catch (failure: IOException) {
+            if (failure is InventoryChanged || failure is SessionEnded) throw failure
+            throw InstallFailed()
+        }
         validation.withLock { cached = StockSnapshot(result.changes, result) }
     }
 }

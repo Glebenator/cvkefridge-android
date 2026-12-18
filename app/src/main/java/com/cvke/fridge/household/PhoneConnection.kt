@@ -14,6 +14,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -22,6 +24,8 @@ internal class VerificationCancelled : IOException()
 internal class SessionEnded : IOException()
 
 internal class ShareSession(private val allowed: () -> Boolean = { true }) {
+    private val transfers = Mutex()
+
     @Volatile
     private var stopped = false
 
@@ -37,6 +41,11 @@ internal class ShareSession(private val allowed: () -> Boolean = { true }) {
 
     fun checkRunning() {
         if (stopped) throw SessionEnded()
+    }
+
+    suspend fun transfer(action: suspend () -> Unit) = transfers.withLock {
+        check()
+        action()
     }
 
     fun commit(action: () -> Unit) {
@@ -98,8 +107,12 @@ internal class PhoneConnection(
         identity.connect(socket, client, peer).use { tls ->
             val input = DataInputStream(tls.inputStream.buffered())
             val output = DataOutputStream(tls.outputStream.buffered())
-            exchange(SYNC, input, output)
-            LogExchange(input, output, client, session).sync(stock)
+            val takesTurnFirst = identity.certificate.fingerprint().toHexString() < peer.fingerprint().toHexString()
+            if (!takesTurnFirst) exchange(SYNC, input, output)
+            session.transfer {
+                if (takesTurnFirst) exchange(SYNC, input, output)
+                LogExchange(input, output, client, session).sync(stock)
+            }
         }
     }
 

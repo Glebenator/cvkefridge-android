@@ -44,6 +44,7 @@ internal class HouseholdSharing(
     private val stock: SharedInventory,
 ) {
     private enum class Request { OPEN, SETUP, HOST, JOIN, APPROVE_WIFI, RESUME }
+    private enum class Trigger { OPEN, SYNC }
 
     private val control = scope.coroutineContext.minusKey(Job)
     private val screen = MutableStateFlow(SharingState())
@@ -54,7 +55,7 @@ internal class HouseholdSharing(
     private var work: Job? = null
     private var session: ShareSession? = null
     private var answer: CompletableDeferred<Boolean>? = null
-    private var requests: Channel<Unit>? = null
+    private var requests: Channel<Trigger>? = null
 
     fun open() {
         if (foreground) {
@@ -91,21 +92,22 @@ internal class HouseholdSharing(
         answer?.complete(true)
     }
 
-    fun cancel() = start(Request.OPEN)
+    fun cancel() = unpair()
 
     fun leaveSetup() {
         val current = screen.value
+        if (current.status == SharingStatus.APPROVING && !current.paired) return cancel()
         if ((!current.paired && current.status != SharingStatus.OFF) ||
             current.status == SharingStatus.REVIEW_WIFI || current.status == SharingStatus.ADDRESS
-        ) cancel()
+        ) start(Request.OPEN)
     }
 
     fun changed() {
-        requests?.trySend(Unit)
+        requests?.trySend(Trigger.SYNC)
     }
 
     fun retry() {
-        if (requests?.trySend(Unit)?.isSuccess != true) start(Request.RESUME)
+        if (requests?.trySend(Trigger.SYNC)?.isSuccess != true) start(Request.RESUME)
     }
 
     fun pause() = changeSettings(pause = true)
@@ -163,6 +165,7 @@ internal class HouseholdSharing(
     private fun start(request: Request, address: String? = null) {
         if (!foreground || busy || changing) return
         val previous = work
+        val pairedBefore = screen.value.paired
         val reviewed = screen.value.wifi
         val lastSync = screen.value.lastSync
         stop()
@@ -171,6 +174,7 @@ internal class HouseholdSharing(
             previous?.join()
             try {
                 val phone = keys.load()
+                if (phone == null && pairedBefore) throw PairingLost()
                 if (phone == null && request == Request.OPEN) {
                     screen.value = SharingState(SharingStatus.OFF)
                     return@launch
@@ -195,7 +199,7 @@ internal class HouseholdSharing(
                         val access = keys.begin { allowed() && link.active() }
                         session = access
                         screen.value = ready.copy(status = SharingStatus.CONNECTING)
-                        val signals = Channel<Unit>(Channel.CONFLATED)
+                        val signals = Channel<Trigger>(Channel.CONFLATED)
                         requests = signals
                         withContext(Dispatchers.IO) {
                             link.observe { networkChanged(access) }.use {
@@ -220,7 +224,7 @@ internal class HouseholdSharing(
                 val old = screen.value
                 val status = when (failure) {
                     is SecurityException -> SharingStatus.ACCESS
-                    is NoWifi, is SessionEnded -> SharingStatus.WIFI
+                    is NoWifi, is SessionEnded -> if (allowed()) SharingStatus.WIFI else SharingStatus.ACCESS
                     is InvalidAddress -> SharingStatus.ADDRESS
                     is IncompatiblePhone -> SharingStatus.INCOMPATIBLE
                     is PairingLost, is PeerChanged, is GeneralSecurityException -> SharingStatus.PAIR_AGAIN
@@ -294,7 +298,7 @@ internal class HouseholdSharing(
         link: PhoneLink,
         phone: PairedPhone,
         access: ShareSession,
-        signals: Channel<Unit>,
+        signals: Channel<Trigger>,
         initiate: Boolean,
     ) = coroutineScope {
         val peer = link.peer(phone.address)
@@ -302,6 +306,9 @@ internal class HouseholdSharing(
             screen.value = screen.value.copy(status = SharingStatus.WAITING, paired = true, peer = phone.address, code = null)
         }
         suspend fun attempt(action: suspend () -> Unit) {
+            access.check()
+            keys.checkPairing(phone)
+            access.check()
             val last = withContext(control) {
                 val before = screen.value
                 screen.value = before.copy(status = SharingStatus.SYNCING, conflict = null)
@@ -324,7 +331,7 @@ internal class HouseholdSharing(
                     is IncompatiblePhone -> SharingStatus.INCOMPATIBLE
                     is PeerChanged, is GeneralSecurityException -> SharingStatus.PAIR_AGAIN
                     is SecurityException -> SharingStatus.ACCESS
-                    is InventoryChanged -> SharingStatus.FAILED
+                    is InventoryChanged, is InstallFailed -> SharingStatus.FAILED
                     is IOException -> SharingStatus.WAITING
                     else -> SharingStatus.FAILED
                 }
@@ -337,8 +344,10 @@ internal class HouseholdSharing(
         }
         launch {
             for (request in signals) {
-                delay(400)
-                signals.tryReceive()
+                val opening = request == Trigger.OPEN
+                delay(if (opening && link.approval.local > phone.address) 900 else 400)
+                val next = signals.tryReceive().getOrNull()
+                if (opening && next == null && screen.value.status != SharingStatus.WAITING) continue
                 attempt {
                     link.connect(peer, access) { socket ->
                         PhoneConnection(phone.identity, true, access).sync(socket, phone.peer, stock)
@@ -346,8 +355,9 @@ internal class HouseholdSharing(
                 }
             }
         }
-        link.listen(peer, access, ready = { if (initiate) signals.trySend(Unit) }) { socket ->
+        link.listen(peer, access, ready = { if (initiate) signals.trySend(Trigger.OPEN) }) { socket ->
             attempt { PhoneConnection(phone.identity, false, access).sync(socket, phone.peer, stock) }
+            delay(250)
         }
     }
 }

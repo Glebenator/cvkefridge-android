@@ -136,7 +136,7 @@ class ChangeLogStore(
                 stream.fd.sync()
             }
             commit { Files.move(temporary.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING) }
-        } catch (failure: IOException) {
+        } catch (failure: Exception) {
             temporary.delete()
             throw failure
         }

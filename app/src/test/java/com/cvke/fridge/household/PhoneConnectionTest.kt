@@ -22,8 +22,11 @@ import java.io.File
 import java.io.IOException
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
@@ -169,6 +172,44 @@ class PhoneConnectionTest {
         assertEquals(merged + used, a.store.read())
         assertEquals(2, a.writes.get())
         assertEquals(2, b.writes.get())
+    }
+
+    @Test
+    fun connectingInBothDirectionsAtOnceCannotRaceTwoFileMoves() = runBlocking {
+        val a = phone(initial + take)
+        val b = phone(initial + extra)
+        a.beforeMove = { delay(100) }
+        b.beforeMove = { delay(100) }
+        val forward = async { sync(a, b) }
+        val reverse = async {
+            loopback(
+                { PhoneConnection(second, false, b.session).sync(it, first.certificate, b.stock) },
+                { PhoneConnection(first, true, a.session).sync(it, second.certificate, a.stock) },
+            )
+        }
+        forward.await().succeeded()
+        reverse.await().succeeded()
+        assertEquals(a.changes, b.changes)
+        assertEquals(4, a.changes.size)
+        assertEquals(1, a.writes.get())
+        assertEquals(1, b.writes.get())
+    }
+
+    @Test
+    fun cancellationAndStorageFailureLeaveNoPendingFileAndCanRetry() = runBlocking {
+        val a = phone(initial)
+        val b = phone(initial + extra)
+        a.atMove = { throw CancellationException() }
+        assertTrue(sync(a, b).first is CancellationException)
+        assertFalse(File(a.file.path + ".new").exists())
+        assertEquals(initial, a.store.read())
+        a.atMove = { throw IOException() }
+        assertTrue(sync(a, b).first is InstallFailed)
+        assertFalse(File(a.file.path + ".new").exists())
+        assertEquals(initial, a.store.read())
+        a.atMove = {}
+        sync(a, b).succeeded()
+        assertEquals(b.changes, a.store.read())
     }
 
     @Test
