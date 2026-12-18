@@ -2,9 +2,9 @@
 
 [![Android CI](https://github.com/Glebenator/cvkefridge-android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Glebenator/cvkefridge-android/actions/workflows/android.yml?query=branch%3Amain)
 
-A native Android app for food inventory in the fridge. It keeps the inventory on one phone: a person scans a barcode
-or adds food by hand, edits it, records it as used or as thrown away, and sees the history. It uses Kotlin, Jetpack
-Compose, and Material 3.
+A native Android app for food inventory. Scan a barcode or add food by hand. Edit the food, record what you
+use or throw away, and check the history. The inventory stays on your phone. You can share it with one other
+Android phone on your home Wi-Fi. The app uses Kotlin, Jetpack Compose and Material 3.
 
 CVKE Fridge has three repositories:
 
@@ -48,6 +48,8 @@ CVKE Fridge has three repositories:
   [Reminders](#reminders).
 - **Backup and restore.** Save a local ZIP file from Settings. Review a file before you restore it.
   See [Local backup and restore](#local-backup-and-restore).
+- **Household sharing.** Pair two Android phones and sync when both apps are open on your home Wi-Fi.
+  See [Household sharing](#household-sharing).
 - **The screen of a food.** A tap on a card opens the product with its batches in the use-first order. The person can
   edit the product (name, category, unit, note) and each batch (quantity, storage area, date added, expiry date), and
   add a batch. Below the batches is the history of the food. The product can have a photo. See [History, add again,
@@ -311,6 +313,72 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   can have, so the app keeps the photo in its own folder by the identifier of the product (`photo/PhotoFiles`). A
   photo is not in the change log yet.
 
+## Household sharing
+
+Sharing is off at first. Each phone works on its own. Sharing uses a direct connection between two Android
+phones. It needs no account, relay or internet service. There is no automatic cloud backup.
+
+**Check both inventories first.** Both people receive all changes, including history, previous values, deletions
+and changes that you undid. This includes food names, quantities, dates, storage areas, barcodes, notes, package
+text, change times and random phone IDs. Purchases entered separately on the two phones count twice.
+Only saved food entries from a receipt go into the log. Photos, receipt images, the receipt transcript,
+reminder schedules and local preferences stay on each phone. A shared deletion can remove a product and
+its local photo. Keep a private backup of each phone before you start.
+
+1. Connect both phones to your home Wi-Fi. Open **Settings** and select **Household sharing** on each phone.
+2. Read the explanation. To continue, tap **Set up sharing**. On Android 17 or later, allow access to nearby
+   devices if Android asks. If you decline, you can continue to use the inventory on this phone. To try again,
+   use the permission button or open the app permissions in Android settings.
+3. On the first phone, tap **Wait for the other phone**. Enter its displayed IPv4 address on the second phone.
+   Tap **Connect to the first phone**.
+4. Put the phones side by side. Compare all 16 groups of the code. If any group differs, cancel on both phones.
+   If all groups match, tap **Codes match. Pair and sync** on both phones.
+5. Wait for **Sync complete**. To check again, tap **Sync now**. After a restart or network change,
+   check both addresses and approve your home Wi-Fi again if the app asks.
+
+Keep both apps open on a main tab or on the sharing screen. Return from food details, forms and backup screens
+to resume sync. A phone listens for the paired phone and tries to sync on opening or after a change.
+It does not poll in the background. Use **Pause sync** to work separately. Use **Resume sync** to check both logs.
+**Unpair** removes the local pairing. Each phone keeps the data it already received. Unpair on both phones.
+
+### If sync stops
+
+- Check the Wi-Fi and both addresses. The phones need different private IPv4 addresses on one subnet.
+  A VPN, a mobile network or Wi-Fi that isolates devices prevents sync. A new address may need approval.
+- If a phone loses its key, unpair on both phones. Compare a new code before you share again.
+- If there is a conflict, each phone keeps its log. Use **Undo** if it is still available. Then try again.
+  Otherwise, save a private backup of each phone. Compare the copies. Agree on one inventory and add missing
+  entries to it. Back it up. Restore this file on the other phone only if you agree to replace its records
+  and photos. A restore stops sharing. Pair again to share the restored history.
+- An interruption can occur after one phone saves the result. Open both apps and tap **Sync now**.
+  Each phone checks the immutable change IDs again. It saves each change only once.
+
+### Connection and inventory checks
+
+The app targets SDK 37. Direct sockets use the Android
+[local network permission](https://developer.android.com/privacy-and-security/local-network-permission)
+on Android 17 and later. The app checks access before a session and on resume. It uses `ACCESS_NETWORK_STATE`
+to check the Wi-Fi route. It uses no location permission, network scan or
+[service discovery](https://developer.android.com/reference/android/net/nsd/NsdManager.html).
+It binds to the approved Wi-Fi address and uses TCP port 47627. The peer must have a direct route on that
+Wi-Fi interface. A network change stops the session.
+
+The first connection exchanges only protocol information and public certificates. The comparison code covers
+both certificates. The private keys stay in [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
+Each [TLS](https://developer.android.com/privacy-and-security/security-ssl) 1.3 connection verifies both certificates.
+The app accepts only the verified peer. Pairing data stays outside backups.
+
+Android protocol version 2 requires the same log format and split rules on both phones. It has no iOS mode.
+The app sorts changes by time and ID. It compares SHA-256 digests and can send only the records after a common
+prefix. It checks the full result on both phones before either saves it. Each phone checks its local log again
+and replaces it in one file move. The two file moves are separate.
+
+The checks use the [backup limits](#file-checks), a limit on repeated scans of the log and a 60-second
+transfer limit. A split requires both linked changes, the same origin and consecutive times. Undo must cancel
+both parts. Independent purchases can combine. Two uses of the same batch can combine only if both exact
+quantities fit. Other changes to the same batch, conflicting parent records, different changes with one ID,
+and duplicate barcodes can stop sync. The app does not choose a winner.
+
 ## Local backup and restore
 
 Open **Settings** and select **Backup and restore**.
@@ -325,7 +393,7 @@ Open **Settings** and select **Backup and restore**.
 
 **Keep the file private.** Anyone with the file can read it. It includes the full change log and saved product
 photos. The log includes barcodes, notes, storage areas, batch dates, quantities, history and changes that you undid.
-It can contain earlier values and records that you deleted. The app does not merge two inventories.
+It can contain earlier values and records that you deleted. A restore replaces the inventory and stops sharing.
 
 Your phone keeps its identifier for new changes, settings, hidden recent foods and reminder schedule.
 The file excludes lookup results from the cache, pending camera pictures, removed photos and drafts.
@@ -517,6 +585,13 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   a test selection. The tests cover a safety copy, cancellation, damaged files, changes during review, and an
   edit on the receiving phone. Check the system file picker separately with sample data.
 
+  `HouseholdTlsDeviceTest` checks Android Keystore and TLS on the emulator loopback interface.
+  `HouseholdDeviceTest` checks the disclosure and permission flow. For the optional two-phone test, use
+  two fresh disposable emulators on one isolated Wi-Fi subnet. Set the instrumentation argument
+  `householdPhone` to `first` on one and `second` on the other. Follow the pairing steps on both screens.
+  The tests combine soup and carrots, pause sync and split the same six cups of soup on each phone.
+  Wait for both splits. Tap **Resume sync** on both phones. The tests check the conflict and unpair.
+
   Use a disposable emulator with a new installation. The tests replace the debug inventory and photos.
   The first reminder test needs an installation with no notification permission. Android stops the test if it
   removes this permission. Gradle removes the debug app and its data after the tests.
@@ -556,6 +631,7 @@ app/src/main/java/com/cvke/fridge/
   FridgeApplication.kt                        The objects that live as long as the app
   backup/                                     The local ZIP file, the file picker and the checks before a restore
   data/                                       The change log, the identifier of the phone, and the HTTPS client
+  household/                                  Local Wi-Fi pairing, TLS and inventory checks for two phones
   history/                                    The list and the summary of the history, in plain Kotlin
   inventory/                                  The actions, the forms, "Add again", and their checks, in plain Kotlin
   lookup/                                     Barcodes, GS1 data, the product lookup, its cache, and the values of a scan
