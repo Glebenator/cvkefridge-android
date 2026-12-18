@@ -4,6 +4,7 @@
 
     <string name="tab_home">Home</string>
     <string name="tab_my_fridge">My Fridge</string>
+    <string name="tab_my_fridge_short">Fridge</string>
     <string name="tab_history">History</string>
 
     <string name="greeting_morning">Good morning</string>
