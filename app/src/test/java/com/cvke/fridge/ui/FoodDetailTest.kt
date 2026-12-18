@@ -22,6 +22,9 @@ import com.cvke.fridge.core.NoOfferReason
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.TipKind
+import com.cvke.fridge.inventory.InventoryAction
+import com.cvke.fridge.inventory.InventoryActions
+import com.cvke.fridge.inventory.Planned
 import com.cvke.fridge.core.TipSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -199,6 +202,35 @@ class FoodDetailTest {
         assertTrue(batches.getValue("late").thawTargets.isEmpty())
         assertTrue(batches.getValue("cold").freezeTargets.isEmpty())
         assertEquals(listOf(MoveTarget("fridge", "Fridge")), batches.getValue("cold").thawTargets)
+    }
+
+    @Test
+    fun splitChoicesRespectTheSourceAreaItsDatesAndTheSmallestQuantity() {
+        val tiny = batch("tiny", "chicken", null)
+        val log = products + listOf(
+            ChangeBody.StorageAreaSaved("chest", "Chest freezer", StorageKind.FREEZER),
+            batch("cold", "chicken", null, area = "freezer"),
+            batch("closed", "chicken", today.text),
+            batch("late", "chicken", "2026-11-16", opened = today.text),
+            batch("thawed", "chicken", "2026-11-22", area = "freezer"),
+            ChangeBody.BatchThawed("thawed", "fridge", today),
+            tiny.copy(batch = tiny.batch.copy(quantity = 1)),
+        )
+        val inventory = Inventory.replay(log.mapIndexed { i, body -> Change("c$i", i.toLong(), "test", body) })
+        val lines = FoodDetail.of(inventory, "chicken", today, foods, tips)!!.batches
+        val options = lines.associate { line -> line.id to line.splitOptions().map { it.moveTo?.id } }
+        assertEquals(listOf(null, "freezer", "chest", "pantry"), options["closed"])
+        assertEquals(listOf(null, "fridge", "chest", "pantry"), options["cold"])
+        assertEquals(listOf("pantry"), options["late"])
+        assertEquals(listOf(null, "pantry"), options["thawed"])
+        assertTrue(options.getValue("tiny").isEmpty())
+        for (line in lines) {
+            assertEquals(line.canSplit, line.splitOptions().isNotEmpty())
+            for (option in line.splitOptions()) {
+                val action = InventoryAction.SplitBatch(line.source, 1, option.moveTo)
+                assertTrue(InventoryActions.plan(action, inventory, today, foods) { "new" } is Planned.Changes)
+            }
+        }
     }
 
     @Test

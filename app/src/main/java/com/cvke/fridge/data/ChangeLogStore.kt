@@ -65,9 +65,10 @@ class ChangeLogStore(
         install()
     }
 
-    suspend fun append(changes: List<Change>) {
-        if (changes.isEmpty()) return
-        locked { write(readLines() + changes) }
+    suspend fun appendIfUnchanged(expected: List<Change>, changes: List<Change>): Boolean = locked {
+        if (readLines() != expected) return@locked false
+        if (changes.isNotEmpty()) write(expected + changes)
+        true
     }
 
     suspend fun replace(changes: List<Change>) = locked { write(changes) }

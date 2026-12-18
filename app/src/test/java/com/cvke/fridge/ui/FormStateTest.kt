@@ -2,22 +2,32 @@
 package com.cvke.fridge.ui
 
 import androidx.compose.runtime.saveable.SaverScope
+import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.DateType
+import com.cvke.fridge.core.ExpiryDate
+import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Freshness
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
+import com.cvke.fridge.core.Product
+import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.BatchForm
 import com.cvke.fridge.inventory.DateCandidate
 import com.cvke.fridge.inventory.DateKind
 import com.cvke.fridge.inventory.ExpiryInput
+import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.ProductForm
 import com.cvke.fridge.inventory.StorageAreaForm
 import com.cvke.fridge.inventory.TakeRequest
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FormStateTest {
@@ -26,6 +36,38 @@ class FormStateTest {
     private inline fun <reified T> checkRestore(value: T) {
         val saved = with(jsonSaver<T>()) { SaverScope { it is String }.save(value) }
         assertEquals(value, jsonSaver<T>().restore(checkNotNull(saved)))
+    }
+
+    @Test
+    fun aSecondTapCannotSubmitAnActiveOrCompletedFormButAFailureCanBeRetried() {
+        val write = MutableStateFlow<FormWrite>(FormWrite.Idle)
+        assertTrue(write.beginSave("portion"))
+        assertFalse(write.beginSave("portion"))
+        assertFalse(write.beginSave("other"))
+        assertEquals(FormWrite.Saving("portion"), write.value)
+        write.value = FormWrite.Failed("portion", NoticeMessage.SaveFailed)
+        assertTrue(write.beginSave("portion"))
+        write.value = FormWrite.Saved("portion")
+        assertFalse(write.beginSave("portion"))
+        write.value = FormWrite.Idle
+        assertTrue(write.beginSave("portion"))
+    }
+
+    @Test
+    fun aRestoredSplitMatchesOnlyTheSameQuantityDatesAndUnit() {
+        val item = Product("p", "Milk", Category.DAIRY, MeasureUnit.L, null, "fk-27")
+        val expiry = ExpiryDate(day, ExpirySource.ESTIMATED)
+        val batch = Batch("b", item.id, 1250, "fridge", day, expiry)
+        fun snapshot(stock: Batch, product: Product = item) =
+            SplitSource.of(BatchLine(stock, StorageArea.fridge, null, null, Freshness.NO_EXPIRY_DATE), product)
+        val value = snapshot(batch)
+        checkRestore<SplitSource?>(value)
+        checkRestore<SplitSource?>(null)
+        assertNotEquals(value, snapshot(batch.copy(quantity = 1249)))
+        assertNotEquals(value, snapshot(batch.copy(expiry = expiry.copy(date = day.plusDays(1)!!))))
+        assertNotEquals(value, snapshot(batch.copy(expiry = expiry.copy(source = ExpirySource.CHOSEN))))
+        assertNotEquals(value, snapshot(batch.copy(openedDate = day)))
+        assertNotEquals(value, snapshot(batch, item.copy(unit = MeasureUnit.ML)))
     }
 
     @Test

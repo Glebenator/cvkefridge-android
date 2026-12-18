@@ -15,6 +15,7 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.RejectionReason
+import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
 import com.cvke.fridge.lookup.Barcodes
@@ -53,6 +54,8 @@ sealed interface InventoryAction {
 
     data class ThawBatch(val batchId: String, val storageAreaId: String) : InventoryAction
 
+    data class SplitBatch(val source: Batch, val quantity: Long, val moveTo: StorageArea?) : InventoryAction
+
     data class ChangeFrozenDate(val batchId: String, val date: CalendarDate) : InventoryAction
 
     data class DeleteBatches(val productId: String, val batchIds: List<String>) : InventoryAction
@@ -81,7 +84,11 @@ sealed interface NoticeMessage {
 
     data class Moved(val name: String, val areaName: String) : NoticeMessage
 
+    data class Split(val name: String, val quantity: Long, val unit: MeasureUnit?, val movedTo: String?) : NoticeMessage
+
     data object FreezeNotPermitted : NoticeMessage
+
+    data object StockChanged : NoticeMessage
 
     data class ExpiryMoved(val name: String, val date: CalendarDate) : NoticeMessage
 
@@ -110,6 +117,8 @@ sealed interface Planned {
     data class Refused(val reason: RejectionReason) : Planned
 
     data object FreezeRefused : Planned
+
+    data object StockChanged : Planned
 }
 
 object InventoryActions {
@@ -129,6 +138,7 @@ object InventoryActions {
             NoticeMessage.Moved(inventory.batchName(action.batchId), inventory.area(action.storageAreaId)?.name.orEmpty()),
             undoable = true,
         )
+        is InventoryAction.SplitBatch -> BatchSplits.plan(action, inventory, today, foods, newId)
         is InventoryAction.ChangeFrozenDate -> editExpiry(inventory, action.batchId, action.date, clearFrozenDate = true)
         is InventoryAction.MoveExpiry -> editExpiry(inventory, action.batchId, action.date, clearFrozenDate = false)
         is InventoryAction.DeleteBatches -> deleteBatches(action, inventory)
@@ -285,7 +295,8 @@ object NewChanges {
     fun stamp(bodies: List<ChangeBody>, log: List<Change>, now: Long, origin: String, newId: () -> String): List<Change> {
         val lastAt = log.maxOfOrNull { it.at }
         val first = if (lastAt == null || lastAt < now) now else lastAt + 1
-        return bodies.mapIndexed { index, body -> Change(newId(), first + index, origin, body) }
+        val splitIds = BatchSplits.changeIds(bodies)
+        return bodies.mapIndexed { index, body -> Change(splitIds?.get(index) ?: newId(), first + index, origin, body) }
     }
 
     fun rejection(previous: Inventory, next: Inventory): RejectionReason? {

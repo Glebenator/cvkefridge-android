@@ -95,9 +95,9 @@ import com.cvke.fridge.core.DateType
 import com.cvke.fridge.core.ExpiryDate
 import com.cvke.fridge.core.ExpirySource
 import com.cvke.fridge.core.Food
-import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.ExpiryInput
+import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.ui.theme.Size
 import java.time.LocalDate
@@ -221,7 +221,8 @@ internal fun rememberFormSubmission(viewModel: FridgeViewModel, onSaved: () -> U
             onSaved()
         }
     }
-    return FormSubmission(token, write == FormWrite.Saving(token), (write as? FormWrite.Failed)?.takeIf { it.token == token })
+    val saving = write == FormWrite.Saving(token) || write == FormWrite.Saved(token)
+    return FormSubmission(token, saving, (write as? FormWrite.Failed)?.takeIf { it.token == token })
 }
 
 @Composable
@@ -243,7 +244,7 @@ internal fun EditFormScreen(
     }) { padding ->
         FormColumn(padding) {
             fields()
-            submission.failed?.let { SaveFailedNote(it.reason) }
+            submission.failed?.let { SaveFailedNote(it.message) }
         }
     }
 }
@@ -276,11 +277,12 @@ internal fun NameField(
 @Composable
 internal fun <T> RadioOptionList(
     options: Iterable<T>,
-    selected: T,
+    selected: T?,
     optionLabel: @Composable (T) -> String,
     optionTag: (T) -> String,
     onSelect: (T) -> Unit,
     labelColor: Color = Color.Unspecified,
+    enabled: Boolean = true,
 ) {
     Column(Modifier.selectableGroup()) {
         options.forEach { option ->
@@ -288,12 +290,12 @@ internal fun <T> RadioOptionList(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }
+                    .selectable(selected = option == selected, enabled = enabled, role = Role.RadioButton) { onSelect(option) }
                     .testTag(optionTag(option)),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = option == selected, onClick = null)
+                RadioButton(selected = option == selected, onClick = null, enabled = enabled)
                 Text(optionLabel(option), color = labelColor, style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -364,10 +366,12 @@ fun QuantityField(
     errorText: String?,
     modifier: Modifier = Modifier,
     unit: String? = null,
+    enabled: Boolean = true,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
+        enabled = enabled,
         modifier = modifier.fillMaxWidth().semantics { if (errorText != null) error(errorText) }.testTag("field_quantity"),
         label = { Text(stringResource(R.string.field_quantity), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         suffix = unit?.let { { Text(it) } },
@@ -571,7 +575,7 @@ fun estimateHint(food: Food?, kind: StorageKind?, opened: Boolean = false): Stri
 }
 
 @Composable
-fun SaveFailedNote(reason: RejectionReason?, modifier: Modifier = Modifier) {
+fun SaveFailedNote(message: NoticeMessage, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Card(
         modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("save_failed"),
@@ -579,7 +583,8 @@ fun SaveFailedNote(reason: RejectionReason?, modifier: Modifier = Modifier) {
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_alert), contentDescription = null, Modifier.size(24.dp))
-            Text(stringResource(reason?.message() ?: R.string.save_failed_form), style = MaterialTheme.typography.bodyMedium)
+            val text = if (message == NoticeMessage.SaveFailed) stringResource(R.string.save_failed_form) else noticeText(message)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

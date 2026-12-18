@@ -220,6 +220,7 @@ class EntryFlowDeviceTest : DeviceTest() {
         node("field_name").performTextInput("\u200B")
         node("field_name").assertTextContains("\u200B")
         node("save").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag("field_name") and SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a name."))
         node("field_name").assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a name."))
         assertTrue(inventory().products.isEmpty())
         node("field_storage_area").performScrollTo().performClick()

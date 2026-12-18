@@ -68,6 +68,8 @@ import com.cvke.fridge.inventory.LaterExpiry
 import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.photo.ProductPhoto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun FoodDetailScreen(
@@ -84,17 +86,21 @@ fun FoodDetailScreen(
     val photos by viewModel.photos.collectAsStateWithLifecycle()
     val photoImports by viewModel.photoImports.collectAsStateWithLifecycle()
     val ready = state as? FridgeUiState.Ready
-    val detail = remember(ready?.inventory, ready?.today, ready?.foods, ready?.tips, screen.productId) {
-        ready?.let { FoodDetail.of(it.inventory, screen.productId, it.today, it.foods, it.tips) }
+    var prepared by remember(screen) { mutableStateOf<FoodPage?>(null) }
+    LaunchedEffect(ready, screen) {
+        if (ready == null) return@LaunchedEffect
+        prepared = withContext(Dispatchers.Default) {
+            FoodDetail.of(ready.inventory, screen.productId, ready.today, ready.foods, ready.tips)
+                ?.let { FoodPage(it, ready.history.lines, screen.batchIds) }
+        }
+        if (prepared == null) onBack()
     }
-    if (ready != null && detail == null) LaunchedEffect(Unit) { onBack() }
+    val page = prepared.takeIf { ready != null }
+    val detail = page?.detail
     val storageAdvice = remember(detail?.product, ready?.foods) {
         detail?.product?.let { product -> StorageAdvices.of(product.storageText, product.foodId?.let { ready?.foods?.food(it) }) }
     }
 
-    val history = remember(ready?.history, screen.productId) {
-        ready?.history?.lines?.filter { it.productId == screen.productId }.orEmpty()
-    }
     val today = ready?.today
     var allHistory by rememberSaveable { mutableStateOf(false) }
 
@@ -104,12 +110,18 @@ fun FoodDetailScreen(
 
     val take = rememberTakeHandler(ready, viewModel::perform)
     val delete = rememberDeleteHandler(ready, viewModel::perform)
+    var splitting by rememberSaveable(stateSaver = jsonSaver<SplitSource?>()) { mutableStateOf(null) }
+    val request = splitting
+    if (detail != null && request != null) {
+        val line = remember(page, request) { detail.batches.firstOrNull { it.id == request.batchId } }
+        SplitBatchDialog(viewModel, detail.product, request, line, onDismiss = { splitting = null })
+    }
 
     SubScreen(
         title = stringResource(R.string.food_title),
         onBack = onBack,
         snackbar = snackbar,
-        tag = "food_screen",
+        tag = if (detail == null) "food_loading" else "food_screen",
         actions = {
             if (detail != null) {
                 IconButton(onEditProduct, Modifier.testTag("edit_food")) {
@@ -123,9 +135,9 @@ fun FoodDetailScreen(
             NotReady(state, viewModel::load, padding)
             return@SubScreen
         }
-        val selected = detail.batches.filter { screen.batchIds == null || it.id in screen.batchIds }
-        val selectedIds = selected.map { it.id }
-        val selectedArea = selectedIds.mapNotNull { ready?.inventory?.batch(it)?.storageAreaId }.distinct().singleOrNull()
+        val history = page.history
+        val selected = page.selected
+        val selectedIds = page.selectedIds
         CenteredLazyColumn(
             modifier = Modifier.padding(padding),
             listModifier = Modifier.testTag("food_list"),
@@ -189,6 +201,7 @@ fun FoodDetailScreen(
                         detail = detail,
                         useFirst = selected.size > 1 && batch.id == selected.first().id,
                         onEdit = { onEditBatch(batch.id) },
+                        onSplit = { splitting = SplitSource.of(batch, detail.product) },
                         onTake = { take(TakeRequest(screen.productId, listOf(batch.id), it)) },
                         today = today,
                         onDelete = { delete(screen.productId, listOf(batch.id)) },
@@ -196,7 +209,7 @@ fun FoodDetailScreen(
                     )
                 }
                 item(key = "add") {
-                    OutlinedButton({ onAddBatch(selectedArea) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_batch")) {
+                    OutlinedButton({ onAddBatch(page.selectedArea) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_batch")) {
                         ButtonLabel(R.drawable.ic_add, stringResource(R.string.food_add_batch))
                     }
                 }
@@ -375,6 +388,7 @@ private fun BatchCard(
     detail: FoodDetail,
     useFirst: Boolean,
     onEdit: () -> Unit,
+    onSplit: () -> Unit,
     onTake: (Outcome) -> Unit,
     today: CalendarDate?,
     onDelete: () -> Unit,
@@ -440,7 +454,7 @@ private fun BatchCard(
             }
         }
         val below = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-        if (batch.openedDate == null || batch.freezeTargets.isNotEmpty() || batch.thawTargets.isNotEmpty() || batch.canChangeFrozenDate) {
+        if (batch.canSplit || batch.openedDate == null || batch.freezeTargets.isNotEmpty() || batch.thawTargets.isNotEmpty() || batch.canChangeFrozenDate) {
             FlowRow(
                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -467,6 +481,9 @@ private fun BatchCard(
                     onMove = { onPerform(InventoryAction.ThawBatch(batch.id, it)) },
                     tag = "batch_thaw_${batch.id}",
                 )
+                if (batch.canSplit) {
+                    ActionChip(R.string.split_batch, "batch_split_${batch.id}", R.string.split_batch_description, onClick = onSplit)
+                }
                 if (batch.canChangeFrozenDate) {
                     ActionChip(
                         R.string.action_change_frozen_date, "batch_change_date_${batch.id}",
