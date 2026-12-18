@@ -165,14 +165,13 @@ private val RAISE = 20.dp
 @Composable
 private fun TabLabel(entry: Tab) {
     val label = stringResource(entry.label)
-    val minimum = 8.sp
-    val size = TextAutoSize.StepBased(minFontSize = minimum, maxFontSize = 12.sp, stepSize = 0.5.sp)
+    val size = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 12.sp, stepSize = 0.5.sp)
     if (entry != Tab.MY_FRIDGE) {
         Text(label, maxLines = 1, autoSize = size)
         return
     }
     BoxWithConstraints {
-        val style = LocalTextStyle.current.copy(fontSize = minimum)
+        val style = LocalTextStyle.current.copy(fontSize = 8.sp)
         val width = rememberTextMeasurer().measure(label, style, softWrap = false).size.width
         val compact = width > constraints.maxWidth
         Text(
