@@ -190,10 +190,11 @@ internal fun OverflowMenu(
     tag: String,
     contentDescription: String,
     tint: Color? = null,
+    enabled: Boolean = true,
     content: @Composable MenuScope.() -> Unit,
 ) {
     OptionMenu(anchor = { open ->
-        IconButton(onClick = open, Modifier.testTag(tag)) {
+        IconButton(onClick = open, Modifier.testTag(tag), enabled = enabled) {
             Icon(painterResource(R.drawable.ic_more), contentDescription = contentDescription, tint = tint ?: LocalContentColor.current)
         }
     }, content = content)

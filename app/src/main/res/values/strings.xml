@@ -78,6 +78,9 @@
     <string name="category_all">All categories</string>
     <string name="filter_expiring">Expiring</string>
     <string name="filter_expired">Expired</string>
+    <string name="filter_estimated">Estimated</string>
+    <string name="filter_date_source">Date source</string>
+    <string name="filter_label_count">%1$s %2$s</string>
     <string name="filter_storage_area">Storage area</string>
     <string name="filter_freshness">Freshness</string>
     <string name="filter_description">%1$s: %2$s</string>

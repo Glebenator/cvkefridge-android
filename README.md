@@ -16,11 +16,16 @@ CVKE Fridge has three repositories:
 
 ## Status
 
-- **Home and My Fridge.** Home shows the totals and the first expired and expiring batches. My Fridge shows one card
-  for each food in each storage area, with tabs for the storage areas, a search field, one row of chips for the
-  category and the freshness, and a sort control. A tap on the number of expiring or expired batches on Home opens My
-  Fridge with that freshness. A tap on My Fridge in the navigation bar opens the Fridge with no filter and no search
-  text; the sort order stays. The two screens have the contents of FridgeFriend (the `basic_ff` repository), with
+- **Home and My Fridge.** Home shows the totals and the first expired and expiring batches. Tap a date count on Home
+  to see the applicable batches in My Fridge. My Fridge shows one card for each food in each storage area.
+  Use the area tabs, the search field, the category and date filters, and the sort control to find food.
+  Tap **Estimated**, then **Expiring** to see estimates due today or in the next two days. Estimates include dates
+  that the app calculates after you open, freeze or thaw food. Tap **No date set** to see batches without a date.
+  The filters count cards. Each card shows the quantity and the first date of the batches that match.
+  Use, discard and delete actions on the card apply only to those batches. Tap the card to see all the batches.
+  **Clear filters** keeps the area, search text and sort order. Tap **My Fridge** in the navigation bar to clear
+  the filters and search text and open the Fridge. The sort order stays.
+  The two screens have the contents of FridgeFriend (the `basic_ff` repository), with
   Material 3 components. On Android 12 and later, the colours come from the wallpaper of the phone, unless the person
   turns "Wallpaper colours" off in Settings. On Android 10 and 11, and with the setting off, they are a Material 3
   colour scheme from the green of FridgeFriend. Fresh is green and expiring is amber with each wallpaper. The brand

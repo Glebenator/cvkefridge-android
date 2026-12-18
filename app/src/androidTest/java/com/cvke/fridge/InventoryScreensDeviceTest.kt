@@ -8,11 +8,13 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -28,6 +30,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onAllNodesWithTag("sample_note").assertCountEquals(0)
 
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("my_fridge_screen"))
         rule.onNodeWithTag("my_fridge_screen").assertIsDisplayed()
         rule.onNodeWithText("No items yet").assertIsDisplayed()
 
@@ -55,6 +58,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onAllNodesWithTag("attention_sample-batch-6").assertCountEquals(0)
 
         rule.onNodeWithTag("metric_expiring").performScrollTo().performClick()
+        waitFor(hasTestTag("food_sample-spinach/fridge") and isEnabled())
         rule.onNodeWithTag("my_fridge_screen").assertIsDisplayed()
         rule.onNodeWithTag("area_all").assertIsSelected()
         rule.onNodeWithTag("filter_expiring").assertIsSelected()
@@ -63,6 +67,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onAllNodesWithTag("food_sample-chicken/fridge").assertCountEquals(0)
 
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("food_sample-chicken/fridge") and isEnabled())
         rule.onNodeWithTag("area_fridge").assertIsSelected()
         rule.onNodeWithTag("filter_expiring").assertIsNotSelected()
         rule.onNodeWithText("Chicken thighs").assertIsDisplayed()
@@ -70,6 +75,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onNodeWithTag("tab_home").performClick()
         rule.onNodeWithTag("attention_list").performScrollTo()
         rule.onNodeWithTag("view_all").performScrollTo().performClick()
+        waitFor(hasTestTag("food_sample-chicken/fridge") and isEnabled())
         rule.onNodeWithTag("my_fridge_screen").assertIsDisplayed()
         rule.onNodeWithTag("filter_expiring").assertIsNotSelected()
         rule.onNodeWithText("Chicken thighs").assertIsDisplayed()
@@ -79,6 +85,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
     fun myFridgeFiltersSearchesAndSorts() {
         start(SampleInventory.changes(today()))
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("my_fridge_screen"))
         rule.onNodeWithTag("area_fridge").assertIsSelected()
         rule.onNodeWithTag("area_all").performClick()
         val list = rule.onNodeWithTag("my_fridge_screen")
@@ -88,40 +95,56 @@ class InventoryScreensDeviceTest : DeviceTest() {
 
         list.performScrollToNode(hasTestTag("search_field"))
         rule.onNodeWithTag("search_field").performTextInput("ket")
+        rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasText("Tomato ketchup") and isEnabled())
         rule.onNodeWithText("Tomato ketchup").assertIsDisplayed()
         rule.onAllNodesWithTag("food_sample-milk/fridge").assertCountEquals(0)
 
         rule.onNodeWithTag("area_freezer").performClick().assertIsSelected()
+        waitFor(hasTestTag("list_no_match"))
         rule.onNodeWithText("No matching items").assertIsDisplayed()
         rule.onAllNodesWithTag("filter_clear").assertCountEquals(0)
         rule.onNodeWithTag("search_clear").performClick()
+        waitFor(hasText("Sourdough bread") and isEnabled())
+        list.performScrollToNode(hasText("Garden peas"))
         rule.onNodeWithText("Garden peas").assertIsDisplayed()
+        list.performScrollToNode(hasText("Sourdough bread"))
         rule.onNodeWithText("Sourdough bread").assertIsDisplayed()
 
-        rule.onNodeWithTag("filter_category").performClick()
+        list.performScrollToNode(hasTestTag("filter_category"))
+        rule.onNodeWithTag("filter_category").assertIsDisplayed().performClick()
         rule.onNode(hasTestTag("category_all") and hasContentDescription("All categories, 2 items")).assertIsDisplayed()
         rule.onAllNodesWithTag("category_dairy").assertCountEquals(0)
         rule.onNodeWithTag("category_bakery").performClick()
+        waitFor(hasTestTag("filter_category") and hasText("Bakery"))
         rule.onNode(hasTestTag("filter_category") and hasText("Bakery")).assertIsSelected()
         rule.onNodeWithText("Sourdough bread").assertIsDisplayed()
         rule.onAllNodesWithTag("food_sample-peas/freezer").assertCountEquals(0)
 
         rule.onNode(hasTestTag("filter_expired") and hasContentDescription("Freshness: Expired, 0 items")).performClick().assertIsSelected()
+        waitFor(hasTestTag("list_no_match"))
         rule.onNodeWithText("No matching items").assertIsDisplayed()
         rule.onNodeWithTag("filter_clear").performClick()
+        waitFor(hasText("Sourdough bread") and isEnabled())
         rule.onNodeWithTag("filter_expired").assertIsNotSelected()
         rule.onNode(hasTestTag("filter_category") and hasText("Category")).assertIsNotSelected()
+        list.performScrollToNode(hasText("Garden peas"))
         rule.onNodeWithText("Garden peas").assertIsDisplayed()
 
         rule.onNodeWithTag("area_all").performClick().assertIsSelected()
+        list.performScrollToNode(hasTestTag("filter_expired"))
         rule.onNodeWithTag("filter_expired").performClick()
+        waitFor(hasText("Chicken thighs") and isEnabled())
         rule.onNodeWithText("Chicken thighs").assertIsDisplayed()
         rule.onAllNodesWithTag("food_sample-spinach/fridge").assertCountEquals(0)
         rule.onNodeWithTag("filter_expiring").performClick()
+        waitFor(hasText("Chicken thighs") and isEnabled())
         rule.onNodeWithText("Chicken thighs").assertIsDisplayed()
+        list.performScrollToNode(hasText("Baby spinach"))
         rule.onNodeWithText("Baby spinach").assertIsDisplayed()
         rule.onAllNodesWithTag("food_sample-cheddar/fridge").assertCountEquals(0)
-        rule.onNodeWithTag("filter_expired").performClick()
+        list.performScrollToNode(hasTestTag("filter_expired"))
+        rule.onNodeWithTag("filter_expired").assertIsDisplayed().performClick()
         rule.onNodeWithTag("filter_expiring").performClick()
 
         rule.onNodeWithTag("sort_key").performClick()

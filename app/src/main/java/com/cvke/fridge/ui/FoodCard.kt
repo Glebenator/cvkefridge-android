@@ -63,6 +63,7 @@ fun FoodCard(
     onAction: (CardAction) -> Unit,
     modifier: Modifier = Modifier,
     showArea: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -72,6 +73,7 @@ fun FoodCard(
     val againLabel = stringResource(R.string.action_add_again)
     SwipeToDismissBox(
         state = swipe,
+        gesturesEnabled = enabled,
         backgroundContent = {
             when (swipe.dismissDirection) {
                 SwipeToDismissBoxValue.StartToEnd ->
@@ -98,9 +100,9 @@ fun FoodCard(
         SurfaceCard(Modifier.fillMaxWidth()) {
             ListItem(
                 modifier = Modifier
-                    .clickable(onClick = onOpen)
+                    .clickable(enabled = enabled, onClick = onOpen)
                     .semantics {
-                        customActions = listOf(
+                        customActions = if (!enabled) emptyList() else listOf(
                             CustomAccessibilityAction(usedLabel) {
                                 onAction(CardAction.USE)
                                 true
@@ -141,8 +143,8 @@ fun FoodCard(
                 leadingContent = { ProductTile(photo, row.category, row.name, size = 52.dp) },
                 trailingContent = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CardMenu(row, onAction)
-                        IconButton(onClick = onAddAgain, Modifier.size(48.dp).testTag("add_again_${row.key}")) {
+                        CardMenu(row, enabled, onAction)
+                        IconButton(onClick = onAddAgain, Modifier.size(48.dp).testTag("add_again_${row.key}"), enabled = enabled) {
                             Icon(
                                 painterResource(R.drawable.ic_add),
                                 contentDescription = stringResource(R.string.add_again_description, row.name),
@@ -171,8 +173,8 @@ private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Co
 }
 
 @Composable
-private fun CardMenu(row: FoodRow, onAction: (CardAction) -> Unit) {
-    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name)) {
+private fun CardMenu(row: FoodRow, enabled: Boolean, onAction: (CardAction) -> Unit) {
+    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name), enabled = enabled) {
         TakeMenuItems(onUsed = { onAction(CardAction.USE) }, onThrownAway = { onAction(CardAction.THROW_AWAY) })
         HorizontalDivider()
         MenuItem(stringResource(R.string.action_delete), "menu_delete") { onAction(CardAction.DELETE) }
