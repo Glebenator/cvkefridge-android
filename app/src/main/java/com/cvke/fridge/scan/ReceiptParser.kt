@@ -37,20 +37,22 @@ internal object ReceiptParser {
     private val word = Regex("""\p{L}{2,}""")
     private val nameCharacters = Regex("""[\p{L}\p{M} '&’+.-]+""")
     private val end = Regex(
-        """^(?:(?:(?:sub|grand|net)\s*)?t\s*o\s*t\s*a\s*l|balance\s+due|amount\s+due|tender(?:ed)?|thank\s+you)\b""",
+        """^(?:(?:(?:sub|grand|net)[ -]*)?t\s*o\s*t\s*a\s*l|balance\s+due|amount\s+due|tender(?:ed)?|thank\s+you)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val reversal = Regex("""^(?:void(?:ed)?|refund|return)\s+""", RegexOption.IGNORE_CASE)
-    private val adjustment = Regex("""\s+[-−]?\s*$PRICE[-−]?\s*[a-z]?$""", RegexOption.IGNORE_CASE)
+    private val adjustment = Regex("""\s+[-−]?\s*($PRICE)[-−]?\s*[a-z]?$""", RegexOption.IGNORE_CASE)
+    private val bagTypes = setOf("plastic", "shopping", "paper", "reusable", "carryout", "grocery")
     private val excluded = setOf(
         "subtotal", "balance", "due", "tax", "taxes", "gst", "hst", "pst", "qst", "vat", "tip", "gratuity", "service",
         "revenue", "report", "gross", "collected", "cashout", "sales", "tendered", "charge", "charges", "transaction",
         "cash", "cashback", "tender", "change", "credit", "debit", "card", "visa", "mastercard", "master", "amex", "discover",
-        "ebt", "snap", "wic", "foodstamps", "stamps", "eft", "eftpos", "prepaid", "paypal", "pay", "cheque", "mc",
+        "ebt", "wic", "foodstamps", "stamps", "eft", "eftpos", "prepaid", "paypal", "pay", "cheque", "mc", "checking", "chequing",
         "interac", "payment", "paid", "approved", "declined", "auth", "authorization", "account", "acct", "ending", "pin", "aid",
         "trace", "terminal", "trans", "reference", "ref", "loyalty", "points", "member", "membership", "rewards", "reward", "redeemed",
         "coupon", "coupons", "discount", "discounts", "promo", "promotion", "savings", "saved", "save", "off", "offer", "for", "buy",
-        "refund", "void", "return", "sale", "deposit", "deposits", "fee", "fees", "levy", "recycling", "bag", "bags",
+        "was", "regularly", "earned", "earn", "dues", "plan", "renewal", "redeem", "voucher", "rebate", "tendering",
+        "refund", "void", "return", "sale", "deposit", "deposits", "dep", "fee", "fees", "levy", "recycling",
         "store", "market", "grocer", "grocery", "groceries", "supermarket", "receipt", "invoice", "register", "till", "cashier", "clerk",
         "customer", "restaurant", "cafe", "server", "table", "order", "guest", "guests", "check", "tel", "phone", "www", "com",
         "date", "time", "purchase", "items", "number", "price", "amount", "qty", "weight", "each", "per", "code", "barcode",
@@ -66,15 +68,10 @@ internal object ReceiptParser {
         var index = 0
         while (index < lines.size) {
             checkActive()
-            val line = lines[index++]
-            if (end.containsMatchIn(line)) break
-            if (reversal.containsMatchIn(line)) {
-                unpriced.clear()
-                val name = line.replaceFirst(reversal, "").replace(adjustment, "").replaceFirst(code, "")
-                val last = items.indexOfLast { Names.same(it.name, name) }
-                if (last >= 0) items.removeAt(last)
-                continue
-            }
+            val raw = lines[index++]
+            if (end.containsMatchIn(raw)) break
+            val cancelled = reversal.containsMatchIn(raw)
+            val line = if (cancelled) raw.replaceFirst(reversal, "").replace(adjustment) { " " + it.groupValues[1] } else raw
             val price = cost.find(line)
             val inline = weight.find(line)?.takeIf { it.groupValues[3].isNotEmpty() }
             val label = when {
@@ -93,6 +90,15 @@ internal object ReceiptParser {
             val following = lines.getOrNull(index)
             val priceBelow = following?.let(cost::matchEntire) != null
             val rateBelow = measure != null && following?.let(rate::matches) == true
+            if (cancelled) {
+                unpriced.clear()
+                val removed = item(label, price?.groupValues?.get(1), measure) ?: continue
+                val last = items.indexOfLast {
+                    it.quantity == removed.quantity && it.unit == removed.unit && Names.same(it.name, removed.name)
+                }
+                if (last >= 0) items.removeAt(last)
+                continue
+            }
             if (price == null && measure == null && priceBelow) {
                 unpriced.add(label)
                 val start = index
@@ -164,6 +170,8 @@ internal object ReceiptParser {
         if (words.first() == '-' || words.last() == '-' || words.contains("..")) return false
         val terms = Names.words(words)
         if (terms.firstOrNull() == "total" || terms.lastOrNull() == "total") return false
+        if ("snap" in terms && "peas" !in terms && "pea" !in terms) return false
+        if (("bag" in terms || "bags" in terms) && (terms.size == 1 || terms.any(bagTypes::contains))) return false
         return terms.none(excluded::contains)
     }
 }

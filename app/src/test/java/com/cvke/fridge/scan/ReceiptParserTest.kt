@@ -75,6 +75,17 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun reversalsMatchTheQuantityAndUnitOfThePurchase() {
+        val found = read(
+            "2 X PEPPERS  5.00", "PEPPERS   2.50", "VOID 2 X PEPPERS 5.00-",
+            "APPLES 3 @ 1.25 3.75", "APPLES 4 @ 1.25 5.00", "RETURN APPLES 3 @ 1.25 -$3.75",
+            "PEARS 0.320 kg @ 3.00/kg 0.96", "PEARS  3.00", "VOID PEARS 0.320 kg @ 3.00/kg -0.96",
+            "TEA BAGS 40CT  4.00", "WAS 5.00", "YOU EARNED 0.25", "BOTTLE DEP 0.30", "CHECKING 9.50",
+        )
+        assertEquals(listOf(ReceiptItem("Peppers"), ReceiptItem("Apples", 4000), ReceiptItem("Pears"), ReceiptItem("Tea bags 40CT")), found)
+    }
+
+    @Test
     fun paymentDetailsWithoutATotalLineNeverBecomeItems() {
         val found = read(
             "FARM SHOP #848", "CASHIER ANN  4.99", "11/27/26 8:03 pm", "BUTTER $7.00", "EBT FOOD STAMPS  1.25",
