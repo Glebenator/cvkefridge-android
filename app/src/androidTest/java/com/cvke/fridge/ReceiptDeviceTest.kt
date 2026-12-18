@@ -61,6 +61,7 @@ class ReceiptDeviceTest : DeviceTest() {
         waitFor(hasTestTag("scan_receipt"))
         node("scan_receipt").performScrollTo().performClick()
         waitFor(hasTestTag("receipt_scan_screen"))
+        waitFor(hasTestTag("receipt_privacy"))
         waitUntilGone(hasTestTag("add_food_screen"))
         rule.waitForIdle()
     }

@@ -39,7 +39,9 @@ abstract class DeviceTest {
     protected fun inventory(): Inventory = runBlocking { Inventory.replay(changeLog.read()) }
 
     protected fun waitFor(matcher: SemanticsMatcher) {
-        rule.waitUntil(TIMEOUT_MILLIS) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(TIMEOUT_MILLIS) {
+            rule.onAllNodes(matcher).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
     }
 
     protected fun waitUntilGone(matcher: SemanticsMatcher) {
