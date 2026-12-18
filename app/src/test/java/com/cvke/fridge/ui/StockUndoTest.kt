@@ -18,13 +18,18 @@ import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.household.HouseholdLog
+import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.AddReceipt
+import com.cvke.fridge.inventory.AgainValues
+import com.cvke.fridge.inventory.BatchForm
+import com.cvke.fridge.inventory.ExpiryInput
 import com.cvke.fridge.inventory.FoodStock
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.InventoryActions
 import com.cvke.fridge.inventory.NewChanges
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.Planned
+import com.cvke.fridge.inventory.ProductForm
 import com.cvke.fridge.inventory.ReceiptReview
 import com.cvke.fridge.photo.RemovedPhoto
 import com.cvke.fridge.scan.ReceiptParser
@@ -154,6 +159,61 @@ class StockUndoTest {
             assertEquals(after.history, phone.stock.history)
             assertEquals("Keep", phone.stock.product(affected.id)!!.note)
         }
+    }
+
+    @Test
+    fun undoRejectsEditsToChangedOrRemovedBatchesAndAllowsEditsToUnchangedRecords() = runBlocking {
+        val actions = listOf(
+            take, take.copy(openRest = true), InventoryAction.OpenBatch(batch.id),
+            InventoryAction.FreezeBatch(batch.id, "freezer"), InventoryAction.MoveExpiry(batch.id, later),
+            split, split.copy(moveTo = null), add, receipt(),
+        )
+        for (action in actions) {
+            val phone = Phone()
+            val offer = phone.start(action)
+            val edited = phone.stock
+            val edits = edited.activeBatches.map { source ->
+                val product = edited.product(source.productId)!!
+                val form = BatchForm.of(source, '.').withExpiry(ExpiryInput.Chosen(later.plusDays(1)!!))
+                checkNotNull(form.action(source, product, edited.storageAreas, foods, day))
+            }
+            phone.save(offer.undo!!, offer)
+            assertEquals(Inventory.replay(base), phone.stock)
+            for (edit in edits) {
+                val plan = InventoryActions.plan(edit, phone.stock, day, foods) { error("Unexpected new ID") }
+                if (edited.batch(edit.edit.batchId) == batch) {
+                    assertTrue(plan is Planned.Changes)
+                } else {
+                    assertEquals(Planned.StockChanged, plan)
+                }
+            }
+            phone.save(note.copy(source = food))
+            assertEquals("For lunch", phone.stock.product(food.id)!!.note)
+            assertEquals(listOf(batch), phone.stock.batches)
+        }
+    }
+
+    @Test
+    fun undoRejectsOldProductEditsAndAnotherPurchaseDoesNotCopyTheUndoneNote() = runBlocking {
+        val phone = Phone()
+        val offer = phone.start(add.copy(note = "Extra"))
+        val purchase = phone.stock
+        val product = purchase.product(food.id)!!
+        val form = ProductForm.of(product).copy(name = "Soup pot")
+        val match = form.resolve(product, FoodStock.of(purchase).products, foods)
+        val edit = checkNotNull(form.action(product, match))
+        val again = AddFoodForm.again(product, AgainValues(null, null), "fridge", '.')
+        assertEquals("Extra", again.note)
+        phone.save(offer.undo!!, offer)
+        for (action in listOf(edit, note.copy(source = product))) {
+            assertEquals(Planned.StockChanged, InventoryActions.plan(action, phone.stock, day, foods) { error("Unexpected new ID") })
+        }
+        val products = FoodStock.of(phone.stock).products
+        phone.save(checkNotNull(again.action(products, phone.stock.storageAreas, foods, day)))
+        assertEquals(food, phone.stock.product(food.id))
+        phone.save(checkNotNull(again.withNote("New").action(products, phone.stock.storageAreas, foods, day)))
+        assertEquals("New", phone.stock.product(food.id)!!.note)
+        assertEquals(8000L, phone.stock.activeBatches.sumOf { it.quantity })
     }
 
     @Test

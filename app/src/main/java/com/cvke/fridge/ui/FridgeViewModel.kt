@@ -332,9 +332,15 @@ class FridgeViewModel internal constructor(
             val source = notice.value ?: return
             if (source.undo != action) return
             save(action, source = source)
-        } else {
-            save(action, formToken, photo)
+            return
         }
+        val shown = (_state.value as? FridgeUiState.Ready)?.inventory
+        val request = when (action) {
+            is InventoryAction.EditBatch -> action.copy(source = action.source ?: shown?.batch(action.edit.batchId))
+            is InventoryAction.SaveProduct -> action.copy(source = action.source ?: shown?.product(action.product.id))
+            else -> action
+        }
+        save(request, formToken, photo)
     }
 
     private fun save(
@@ -349,7 +355,7 @@ class FridgeViewModel internal constructor(
             fun fail(message: NoticeMessage = NoticeMessage.SaveFailed) {
                 if (formToken != null) {
                     _formWrite.value = FormWrite.Failed(formToken, message)
-                } else {
+                } else if (message != NoticeMessage.StockChanged || notice.value == null) {
                     notices.post(message, retry = action.takeIf { message == NoticeMessage.SaveFailed })
                 }
             }

@@ -157,7 +157,7 @@ fun FoodDetailScreen(
                 FoodNote(
                     productId = screen.productId,
                     note = detail.product.note,
-                    onSave = { viewModel.perform(InventoryAction.SaveProduct(detail.product.copy(note = it))) },
+                    onSave = { viewModel.perform(InventoryAction.SaveProduct(detail.product.copy(note = it), detail.product)) },
                 )
             }
             if (detail.batches.isEmpty()) {

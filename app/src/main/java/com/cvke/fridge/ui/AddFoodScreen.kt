@@ -484,7 +484,7 @@ fun AddFoodScreen(
                 awaitingName = form.name.isBlank(),
             )
             TextField(
-                value = form.note,
+                value = if (form.usesSavedNote) existing?.note.orEmpty() else form.note,
                 onValueChange = { form = form.withNote(it) },
                 modifier = Modifier.fillMaxWidth().testTag("field_note"),
                 label = { Text(stringResource(R.string.field_note)) },

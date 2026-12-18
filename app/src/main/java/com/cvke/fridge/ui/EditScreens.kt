@@ -3,6 +3,7 @@ package com.cvke.fridge.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -57,7 +58,10 @@ fun EditProductScreen(
     val stock = ready.stock
     val products = stock?.products
     val submission = rememberFormSubmission(viewModel, onClose)
-    var form by rememberSaveable(stateSaver = jsonSaver<ProductForm>()) { mutableStateOf(ProductForm.of(product)) }
+    val current = remember(product) { ProductForm.of(product) }
+    val original = rememberSaveable(saver = jsonSaver<ProductForm>()) { current }
+    val changed = current != original
+    var form by rememberSaveable(stateSaver = jsonSaver<ProductForm>()) { mutableStateOf(original) }
     var revision by remember { mutableLongStateOf(0) }
     var queuedSave by rememberSaveable { mutableStateOf(false) }
     var result by remember(product, stock) { mutableStateOf<ProductForm.Match?>(null) }
@@ -69,7 +73,7 @@ fun EditProductScreen(
 
     val edit = revision
     LaunchedEffect(edit, product, stock, queuedSave) {
-        if (products == null) return@LaunchedEffect
+        if (products == null || changed) return@LaunchedEffect
         val snapshot = form
         val match = result ?: run {
             if (!queuedSave && snapshot.name != product.name) delay(NAME_DELAY_MS)
@@ -85,7 +89,7 @@ fun EditProductScreen(
     }
     val nameError = result?.error?.takeIf { form.checked }?.let { stringResource(it.foodMessage()) }
     EditFormScreen(
-        title, "edit_food_screen", snackbar, submission.copy(saving = submission.saving || queuedSave), onClose,
+        title, "edit_food_screen", snackbar, submission.copy(saving = submission.saving || queuedSave || changed), onClose,
         onSave = {
             val match = result
             if (match == null || match.name != form.name || (viewModel.state.value as? FridgeUiState.Ready)?.stock !== stock) {
@@ -115,6 +119,7 @@ fun EditProductScreen(
         }
         NoteField(form.note, onChange = { form = form.copy(note = it) })
     }
+    if (changed && !submission.saving) EditChangedDialog(onClose)
 }
 
 @Composable
@@ -139,6 +144,10 @@ fun EditBatchScreen(
     val areas = ready.inventory.storageAreas
     val locale = LocalConfiguration.current.locales[0]
     val submission = rememberFormSubmission(viewModel, onClose)
+    val saved = remember(batch) { BatchForm.of(batch, '.') }
+    val original = rememberSaveable(saver = jsonSaver<BatchForm>()) { saved }
+    val originalExpiry = rememberSaveable { batch.expiry?.date?.text.orEmpty() }
+    val changed = saved != original || batch.expiry?.date?.text.orEmpty() != originalExpiry
     var form by rememberSaveable(stateSaver = jsonSaver<BatchForm>()) {
         mutableStateOf(BatchForm.of(batch, DecimalFormatSymbols.getInstance(locale).decimalSeparator))
     }
@@ -149,7 +158,7 @@ fun EditBatchScreen(
     val food = product.foodId?.let(ready.foods::food)
     val tableEstimate = if (food == null || area == null) null else ready.foods.estimate(food.id, area.kind, form.dateAdded)
     EditFormScreen(
-        title, "edit_batch_screen", snackbar, submission.copy(saving = submission.saving || ready.stock == null), onClose,
+        title, "edit_batch_screen", snackbar, submission.copy(saving = submission.saving || ready.stock == null || changed), onClose,
         onSave = save@{
             val current = viewModel.state.value as? FridgeUiState.Ready ?: return@save
             if (current.stock == null || current.stock !== ready.stock) return@save
@@ -205,6 +214,19 @@ fun EditBatchScreen(
             onRemove = { form = form.copy(frozenDate = null, thawedDate = null) },
         )
     }
+    if (changed && !submission.saving) EditChangedDialog(onClose)
+}
+
+@Composable
+internal fun EditChangedDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        modifier = Modifier.testTag("edit_changed"),
+        text = { Text(stringResource(R.string.edit_source_changed)) },
+        confirmButton = {
+            TextButton(onClose, Modifier.testTag("edit_close")) { Text(stringResource(R.string.action_close)) }
+        },
+    )
 }
 
 @Composable

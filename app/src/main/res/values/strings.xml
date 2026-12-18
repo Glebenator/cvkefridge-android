@@ -329,6 +329,7 @@
 
     <string name="edit_food">Edit food</string>
     <string name="edit_batch">Edit batch</string>
+    <string name="edit_source_changed">The saved values changed. Close this form and open it again to check the new values.</string>
     <string name="field_note">Note</string>
     <string name="field_note_placeholder">For example: opened on Sunday</string>
     <string name="food_note">Note</string>

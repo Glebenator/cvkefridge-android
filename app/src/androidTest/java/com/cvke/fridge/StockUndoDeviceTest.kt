@@ -1,6 +1,10 @@
 // Check Undo on the food screen and at the save lock with a real inventory file.
 package com.cvke.fridge
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -9,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
@@ -77,11 +82,20 @@ class StockUndoDeviceTest : DeviceTest() {
         return undoNotice()
     }
 
-    private fun editRemainder() {
+    private fun editPot() {
         tapOnFood("batch_menu_pot")
         node("menu_edit_batch").performClick()
         waitFor(hasTestTag("edit_batch_screen"))
-        node("date_type_bestBefore").performScrollTo().performClick()
+    }
+
+    private fun setBestBefore() {
+        node("date_type_bestBefore").performScrollTo().performSemanticsAction(SemanticsActions.OnClick).assertIsSelected()
+    }
+
+    private fun addWithNote(): Notice {
+        val add = InventoryAction.AddFood(food.id, food.name, food.category, food.unit, null, 1000, "fridge", null, note = "Extra")
+        scenario!!.onActivity { model.perform(add) }
+        return undoNotice()
     }
 
     private fun checkedLog() = runBlocking {
@@ -114,7 +128,8 @@ class StockUndoDeviceTest : DeviceTest() {
     fun savingTheRemainderDateEndsSplitUndoAndKeepsBothPortions() {
         openFood()
         splitFour()
-        editRemainder()
+        editPot()
+        setBestBefore()
         node("save").performClick()
         waitUntilGone(hasTestTag("edit_batch_screen"))
         assertNull(model.notice.value)
@@ -123,6 +138,84 @@ class StockUndoDeviceTest : DeviceTest() {
         assertEquals(5, saved.changes.size)
         assertEquals(listOf(2000L, 4000L), saved.inventory.activeBatches.map { it.quantity }.sorted())
         assertEquals(DateType.BEST_BEFORE, saved.inventory.batch(pot.id)!!.dateType)
+    }
+
+    @Test
+    fun undoWhileEditingBlocksTheOldRemainderAcrossRotationAndAllowsAFreshEdit() {
+        openFood()
+        splitFour()
+        editPot()
+        node("field_quantity").assertTextContains("2")
+        rule.onNodeWithText("Undo").performClick()
+        waitFor(hasTestTag("edit_changed"))
+        node("save").assertIsNotEnabled()
+        scenario!!.recreate()
+        waitFor(hasTestTag("edit_changed"))
+        node("save").assertIsNotEnabled()
+        node("edit_close").performClick()
+        waitFor(hasTestTag("food_list"))
+        val restored = checkedLog()
+        assertEquals(6, restored.changes.size)
+        assertEquals(listOf(pot), restored.inventory.batches)
+        editPot()
+        node("field_quantity").assertTextContains("6")
+        setBestBefore()
+        node("save").performClick()
+        waitUntilGone(hasTestTag("edit_batch_screen"))
+        val edited = checkedLog()
+        assertEquals(7, edited.changes.size)
+        assertEquals(6000L, edited.inventory.batches.single().quantity)
+        assertEquals(DateType.BEST_BEFORE, edited.inventory.batches.single().dateType)
+    }
+
+    @Test
+    fun undoBeforeQueuedBatchAndProductSavesRejectsBothOldValuesAtTheLock() {
+        openFood()
+        val split = splitFour()
+        val edit = ChangeBody.BatchEdited(pot.id, 2000, pot.storageAreaId, pot.dateAdded, pot.expiry, null, null, null)
+        scenario!!.onActivity {
+            model.noticeAction(split)
+            model.perform(InventoryAction.EditBatch(edit), "old-batch")
+        }
+        rule.waitUntil(10_000) { model.formWrite.value == FormWrite.Failed("old-batch", NoticeMessage.StockChanged) }
+        val restored = checkedLog()
+        assertEquals(6, restored.changes.size)
+        assertEquals(listOf(pot), restored.inventory.batches)
+        val addition = addWithNote()
+        scenario!!.onActivity {
+            model.noticeAction(addition)
+            model.perform(InventoryAction.SaveProduct(food.copy(name = "Soup pot", note = "Extra")), "old-food")
+        }
+        rule.waitUntil(10_000) { model.formWrite.value == FormWrite.Failed("old-food", NoticeMessage.StockChanged) }
+        val saved = checkedLog()
+        assertEquals(10, saved.changes.size)
+        assertEquals(restored.inventory, saved.inventory)
+    }
+
+    @Test
+    fun undoingAnAdditionCannotRestoreItsNoteFromEitherOpenEditor() {
+        openFood()
+        addWithNote()
+        node("edit_food").performClick()
+        waitFor(hasTestTag("edit_food_screen"))
+        rule.onNodeWithText("Undo").performClick()
+        waitFor(hasTestTag("edit_changed"))
+        node("save").assertIsNotEnabled()
+        node("edit_close").performClick()
+        waitFor(hasTestTag("food_list"))
+        assertEquals(food, checkedLog().inventory.products.single())
+        addWithNote()
+        tapOnFood("food_note")
+        waitFor(hasTestTag("food_note_field"))
+        node("food_note_field").assertTextContains("Extra")
+        rule.onNodeWithText("Undo").performClick()
+        waitFor(hasTestTag("edit_changed"))
+        node("edit_close").performClick()
+        node("food_note_save").assertDoesNotExist()
+        val saved = checkedLog()
+        assertEquals(10, saved.changes.size)
+        assertEquals(food, saved.inventory.products.single())
+        assertEquals(listOf(pot), saved.inventory.batches)
     }
 
     @Test
