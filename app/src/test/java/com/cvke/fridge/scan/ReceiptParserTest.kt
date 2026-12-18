@@ -122,4 +122,11 @@ class ReceiptParserTest {
             ReceiptParser.read(input) { if (--remaining == 0) throw CancellationException() }
         }
     }
+
+    @Test
+    fun repeatedVoidsApplyToEarlierPurchasesOnly() {
+        val rows = List(180) { "MANGO  1.29" } + List(540) { "CORN   0.45" } +
+            List(181) { "VOID MANGO  -1.29" } + "MANGO  1.29"
+        assertEquals(List(540) { ReceiptItem("Corn") } + ReceiptItem("Mango"), ReceiptParser.read(rows))
+    }
 }

@@ -64,6 +64,7 @@ internal object ReceiptParser {
             if (it.length > 192) "" else Names.clean(it).takeIf(String::isNotEmpty)
         }
         val items = ArrayList<ReceiptItem>()
+        val reversals = HashSet<Int>()
         val unpriced = ArrayList<String>()
         var index = 0
         while (index < lines.size) {
@@ -93,10 +94,8 @@ internal object ReceiptParser {
             if (cancelled) {
                 unpriced.clear()
                 val removed = item(label, price?.groupValues?.get(1), measure) ?: continue
-                val last = items.indexOfLast {
-                    it.quantity == removed.quantity && it.unit == removed.unit && Names.same(it.name, removed.name)
-                }
-                if (last >= 0) items.removeAt(last)
+                reversals.add(items.size)
+                items.add(removed)
                 continue
             }
             if (price == null && measure == null && priceBelow) {
@@ -122,7 +121,22 @@ internal object ReceiptParser {
             val item = item(if (below == null) label else label.replace(taxFlag, ""), price?.groupValues?.get(1), measure) ?: continue
             items.add(item)
         }
-        return items
+        if (reversals.isEmpty()) return items
+        val pending = HashMap<ReceiptItem, Int>()
+        val kept = ArrayList<ReceiptItem>()
+        for (at in items.indices.reversed()) {
+            checkActive()
+            val item = items[at]
+            val key = item.copy(name = item.name.lowercase(), checkQuantity = false)
+            val count = pending[key] ?: 0
+            when {
+                at in reversals -> pending[key] = count + 1
+                count > 0 -> pending[key] = count - 1
+                else -> kept.add(item)
+            }
+        }
+        kept.reverse()
+        return kept
     }
 
     private fun item(label: String, total: String?, measure: MatchResult?): ReceiptItem? {
