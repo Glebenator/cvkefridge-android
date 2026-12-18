@@ -125,10 +125,10 @@ data class AddFoodForm(
         checkActive()
         val chosen = previous?.takeIf { food ->
             input.chosen && (food in result.forms || result.food == food ||
-                (result == FoodChoice.None && FoodMatch.keeps(food, input.text, foods)))
+                (result == FoodChoice.None && FoodMatch.keeps(food, input.text, foods, checkActive)))
         }
         val automatic = result.food ?: previous?.takeIf {
-            lookup == null && !input.chosen && result == FoodChoice.None && FoodMatch.gives(it, input.text, foods)
+            lookup == null && !input.chosen && result == FoodChoice.None && FoodMatch.gives(it, input.text, foods, checkActive)
         }
         return Match(chosen ?: automatic, chosen != null, result.forms.map { it.id })
     }

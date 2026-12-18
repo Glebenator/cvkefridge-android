@@ -417,7 +417,9 @@ class FridgeViewModel(
             _lookup.value = if (known != null) {
                 LookupState.Done(++lookupCount, Scanned(barcode, ScanSource.IN_INVENTORY).withDate(code), known.id)
             } else {
-                when (val result = productLookup.find(barcode, again)) {
+                val result = productLookup.find(barcode, again)
+                ensureActive()
+                when (result) {
                     is LookupResult.Found -> {
                         val foods = (_state.value as? FridgeUiState.Ready)?.foods ?: FoodTable(emptyList())
                         val hints = storageHints ?: fileOperation({ StorageHints(emptyList(), emptyMap()) }) {

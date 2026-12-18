@@ -36,7 +36,7 @@ data class ProductForm(
         if (Names.same(product.name, text)) return product.foodId
         val identified = FoodMatch.named(text, foods, checkActive)
         if (identified != FoodChoice.None) return identified.food?.id
-        return product.foodId?.let(foods::food)?.takeIf { FoodMatch.gives(it, text, foods) }?.id
+        return product.foodId?.let(foods::food)?.takeIf { FoodMatch.gives(it, text, foods, checkActive) }?.id
     }
 
     internal fun resolve(

@@ -242,7 +242,7 @@ object FoodSuggestions {
         val label = if (joined == text) original else FoodLabel(joined)
         if (label.plain.length < 2 || label.plain in foreignNames) return saved
 
-        val stated = if (label.words.size == 1) emptySet() else FoodMatch.stated(cleaned, foods).mapTo(HashSet()) { it.id }
+        val stated = if (label.words.size == 1) emptySet() else FoodMatch.stated(cleaned, foods, checkActive).mapTo(HashSet()) { it.id }
         val coloured = if (label.words.size == 2 && label.words.first() in colours) label.stems.last() else null
         val taken = saved.mapNotNullTo(HashSet()) { it.product.foodId } + exclude
         val known = products.known

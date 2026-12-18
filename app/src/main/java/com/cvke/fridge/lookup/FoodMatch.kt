@@ -174,7 +174,10 @@ object FoodMatch {
     ): FoodEvidence? {
         val eligible = permitted.toHashSet()
         fun naming(text: FoodTerms) = all.termsIn(text.words).any(terms::contains)
-        val (known, unknown) = texts.partition { naming(it.text) }
+        val (known, unknown) = texts.partition {
+            checkActive()
+            naming(it.text)
+        }
         val (clearTexts, otherTexts) = known.partition { tag -> permitted.any { names(tag.text, it) } }
         val clear = clearTexts.map { it.text }
         val others = otherTexts.map { it.text }
@@ -210,6 +213,7 @@ object FoodMatch {
         val base = giving.fold(name, FoodTerms::plus)
         val forms = forms(base.words, terms, permitted) ?: return null
         val (about, apart) = clear.partition { tag ->
+            checkActive()
             base.words.containsAll(tag.words) || forms(base.words + tag.words, terms, permitted) != null
         }
         val agreed = named && about.isNotEmpty()
@@ -498,7 +502,8 @@ object FoodMatch {
         return identified(typed, null, all, all.candidates(typed.text.words), emptyList(), source = Source.TYPED, checkActive = checkActive)
     }
 
-    fun stated(text: String, foods: FoodTable): List<Food> {
+    fun stated(text: String, foods: FoodTable, checkActive: () -> Unit = {}): List<Food> {
+        checkActive()
         if (text.length > Names.MAX_FOOD_LENGTH || isPetProduct(text)) return emptyList()
         val all = index(foods)
         val parsed = parseFoodName(text, all)
@@ -507,11 +512,13 @@ object FoodMatch {
         val words = split.words - connectors
         if (words.isEmpty() || split.words in split.reversed) return emptyList()
         return all.candidates(split.words).filter { entry ->
+            checkActive()
             entry.vocabulary.containsAll(words) && entry.namesAlternative(words) && !entry.contradicts(split)
         }.map { it.food }
     }
 
-    fun keeps(food: Food, name: String, foods: FoodTable): Boolean {
+    fun keeps(food: Food, name: String, foods: FoodTable, checkActive: () -> Unit = {}): Boolean {
+        checkActive()
         if (name.length > Names.MAX_FOOD_LENGTH || isPetProduct(name)) return false
         val all = index(foods)
         val typed = parseFoodName(name, all)
@@ -521,16 +528,17 @@ object FoodMatch {
         if (!own.namesAlternative(words) || own.contradicts(typed.text, added = typed.added, notForms = typed.notForms)) return false
         if (typed.added.isEmpty() && own.terms.any { it == words && it !in typed.text.reversed }) return true
         if (all.termsIn(words).isNotEmpty()) {
-            val match = identified(typed, null, all, all.candidates(words), emptyList(), source = Source.SELECTED)
+            val match = identified(typed, null, all, all.candidates(words), emptyList(), source = Source.SELECTED, checkActive = checkActive)
             return match.food?.id == food.id || match.forms.any { it.id == food.id }
         }
         return typed.added.isEmpty() && own.subtitleWords.containsAll(words)
     }
 
-    fun gives(food: Food, name: String, foods: FoodTable): Boolean {
+    fun gives(food: Food, name: String, foods: FoodTable, checkActive: () -> Unit = {}): Boolean {
+        checkActive()
         if (name.length > Names.MAX_FOOD_LENGTH || isPetProduct(name)) return false
         val all = index(foods)
         val typed = parseFoodName(name, all)
-        return identified(typed, null, all, all.candidates(typed.text.words), emptyList()).food?.id == food.id
+        return identified(typed, null, all, all.candidates(typed.text.words), emptyList(), checkActive = checkActive).food?.id == food.id
     }
 }
