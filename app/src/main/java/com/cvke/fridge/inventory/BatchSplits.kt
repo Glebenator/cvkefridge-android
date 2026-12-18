@@ -12,8 +12,8 @@ import com.cvke.fridge.core.RejectionReason
 import com.cvke.fridge.core.StorageKind
 
 internal object BatchSplits {
-    private const val SOURCE = "split-source-"
-    private const val PART = "split-part-"
+    const val SOURCE = "split-source-"
+    const val PART = "split-part-"
 
     fun plan(
         action: InventoryAction.SplitBatch,

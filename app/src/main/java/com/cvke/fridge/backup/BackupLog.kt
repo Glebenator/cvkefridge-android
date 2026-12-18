@@ -31,7 +31,7 @@ internal class BackupSummary(inventory: Inventory, val photos: Int, val changes:
     }
 }
 
-internal class InvalidBackup : IOException()
+internal class InvalidBackup(val duplicateBarcode: Boolean = false) : IOException()
 internal class UnsupportedBackup : IOException()
 internal class BackupTooLarge : IOException()
 
@@ -64,7 +64,7 @@ internal class BackupLog private constructor(val changes: List<Change>, val inve
             currentCoroutineContext().ensureActive()
             checkBackup(inventory.rejected.isEmpty())
             val barcodes = inventory.products.mapNotNull { it.barcode?.let(Barcodes::normalize) }
-            checkBackup(barcodes.size == barcodes.toSet().size)
+            if (barcodes.size != barcodes.toSet().size) throw InvalidBackup(duplicateBarcode = true)
             return BackupLog(changes, inventory)
         }
 
@@ -111,6 +111,14 @@ internal class BackupLog private constructor(val changes: List<Change>, val inve
             checkBackup(id.length in 1..64 && id.all { it in 'a'..'z' || it in '0'..'9' || it == '-' })
         }
 
+        fun decodeLine(bytes: ByteArray, start: Int, end: Int): Change {
+            checkSize(end - start <= MAX_LINE_BYTES)
+            val text = bytes.decodeToString(start, end, throwOnInvalidSequence = true)
+            val change = ChangeCodec.decode(text)
+            checkBackup(ChangeCodec.encode(change) == text)
+            return change
+        }
+
         suspend fun read(file: File): BackupLog {
             checkSize(file.length() <= MAX_BYTES)
             val changes = ArrayList<Change>()
@@ -128,10 +136,7 @@ internal class BackupLog private constructor(val changes: List<Change>, val inve
                         if (bytes[i] != '\n'.code.toByte()) continue
                         currentCoroutineContext().ensureActive()
                         checkSize(changes.size < MAX_CHANGES)
-                        val text = bytes.decodeToString(start, i, throwOnInvalidSequence = true)
-                        val change = ChangeCodec.decode(text)
-                        checkBackup(ChangeCodec.encode(change) == text)
-                        changes.add(change)
+                        changes.add(decodeLine(bytes, start, i))
                         start = i + 1
                     }
                     if (start > 0) bytes.copyInto(bytes, startIndex = start, endIndex = end)
