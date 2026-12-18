@@ -10,12 +10,14 @@ import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ChangeCodec
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.data.ChangeLogStore
 import com.cvke.fridge.data.InventoryChanged
 import com.cvke.fridge.household.PhoneFixtures.first
 import com.cvke.fridge.household.PhoneFixtures.loopback
 import com.cvke.fridge.household.PhoneFixtures.second
+import com.cvke.fridge.inventory.InventoryAction
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -82,6 +84,11 @@ class PhoneConnectionTest {
 
     private suspend fun phone(log: List<Change>) =
         Phone(File(folder.newFolder(), "changes.jsonl"), log).also { it.store.replace(log) }
+
+    private suspend fun Phone.edit(action: InventoryAction, origin: String, at: Long) {
+        changes = changes.after(action, origin, at)
+        store.replace(changes)
+    }
 
     private suspend fun sync(a: Phone, b: Phone, client: PhoneIdentity = second) = loopback(
         { socket -> PhoneConnection(first, false, a.session).sync(socket, second.certificate, a.stock) },
@@ -172,6 +179,62 @@ class PhoneConnectionTest {
         assertEquals(merged + used, a.store.read())
         assertEquals(2, a.writes.get())
         assertEquals(2, b.writes.get())
+    }
+
+    @Test
+    fun undoOfAnOfflineSplitResolvesTheConflictOnEitherPhoneAndSurvivesRestart() = runBlocking {
+        for (firstCancels in listOf(true, false)) {
+            val a = phone(initial)
+            val b = phone(initial)
+            sync(a, b).succeeded()
+            val later = if (firstCancels) a else b
+            val earlier = if (firstCancels) b else a
+            later.edit(InventoryAction.SplitBatch(batch, 4000, null), "later", 100)
+            earlier.edit(InventoryAction.SplitBatch(batch, 3000, null), "earlier", 50)
+            val expected = Inventory.replay(earlier.changes)
+            val failed = sync(a, b)
+            assertEquals(Conflict.STOCK, (failed.first as LogConflict).reason)
+            assertEquals(Conflict.STOCK, (failed.second as LogConflict).reason)
+            assertEquals(a.changes, a.store.read())
+            assertEquals(b.changes, b.store.read())
+            assertEquals(0, a.writes.get() + b.writes.get())
+            later.edit(InventoryAction.Undo(later.changes.takeLast(2).map { it.id }), "later", 110)
+            sync(a, b).succeeded()
+            assertEquals(8, a.changes.size)
+            assertEquals(a.store.read(), b.store.read())
+            for (phone in listOf(a, b)) {
+                val saved = BackupLog.read(phone.file)
+                assertEquals(expected, saved.inventory)
+                phone.stock.forget()
+                phone.changes = saved.changes
+            }
+            repeat(2) { sync(a, b).succeeded() }
+            assertEquals(1, a.writes.get())
+            assertEquals(1, b.writes.get())
+            val use = InventoryAction.Take(food.id, listOf(batch.id), 1000, Outcome.USED)
+            later.edit(use, "later", 150)
+            earlier.edit(use, "earlier", 150)
+            sync(a, b).succeeded()
+            assertEquals(a.store.read(), b.store.read())
+            val after = BackupLog.read(a.file).inventory
+            assertEquals(4000L, after.activeBatches.sumOf { it.quantity })
+            assertEquals(listOf(1000L, 1000L), after.history.map { it.quantity })
+        }
+    }
+
+    @Test
+    fun aPrefixTransferCannotCancelASharedSplitAfterAnEditToTheRemainder() = runBlocking {
+        val split = initial.after(InventoryAction.SplitBatch(batch, 4000, null), "first", 100)
+        val changed = split.after(InventoryAction.OpenBatch(batch.id), "second", 105)
+        val undo = InventoryAction.Undo(split.takeLast(2).map { it.id })
+        val a = phone(changed)
+        val b = phone(changed.after(undo, "first", 110))
+        val failed = sync(a, b)
+        assertEquals(Conflict.STOCK, (failed.first as LogConflict).reason)
+        assertEquals(Conflict.STOCK, (failed.second as LogConflict).reason)
+        assertEquals(a.changes, a.store.read())
+        assertEquals(b.changes, b.store.read())
+        assertEquals(0, a.writes.get() + b.writes.get())
     }
 
     @Test
