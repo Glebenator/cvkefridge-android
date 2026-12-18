@@ -105,7 +105,10 @@ fun FridgeApp(
     NavDisplay(
         backStack = backStack,
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-        onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        onBack = {
+            if (backStack.lastOrNull() == Screen.Household) viewModel.sharing.leaveSetup()
+            if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        },
         transitionSpec = { forward },
         popTransitionSpec = { back },
         predictivePopTransitionSpec = { back },

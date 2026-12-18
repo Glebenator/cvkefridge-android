@@ -8,7 +8,7 @@
     <string name="sharing_scope">What both phones receive</string>
     <string name="sharing_log">Both phones get a copy of the full change log. It includes food names, quantities, dates, barcodes, notes, package text, storage areas, history, deletions, previous values, change times and random phone IDs.</string>
     <string name="sharing_local">Photos, receipt images, scanned receipt text, reminders and settings stay on each phone. Only the food entries you save from a receipt go into the log.</string>
-    <string name="sharing_combine">The app combines the two logs. Purchases entered separately on both phones count twice. Check your stock first. Each phone keeps its copy if you unpair.</string>
+    <string name="sharing_combine">Purchases entered separately on both phones count twice. A shared deletion can remove a food and its local photo. Check your stock and save a backup first. Each phone keeps its copy if you unpair.</string>
     <string name="sharing_agreement">The phones exchange public certificates first. They share inventory only after you compare the code and approve on both phones.</string>
     <string name="sharing_setup">Set up sharing</string>
     <string name="sharing_permission">Allow local network access</string>

@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
                     app.backup,
                     app.householdKeys,
                     app::hasLocalAccess,
-                    app.homeWifi::current,
+                    { app.homeWifi.current() },
                 )
             }
         }

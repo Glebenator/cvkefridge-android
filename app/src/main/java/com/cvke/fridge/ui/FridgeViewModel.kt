@@ -470,7 +470,7 @@ class FridgeViewModel internal constructor(
     private fun cleanPhotos() = launchIo {
         mutex.withLock {
             val inventory = loaded?.inventory ?: return@withLock
-            photoStore.clean(inventory.products.mapTo(HashSet()) { it.id })
+            withContext(work) { photoStore.clean(inventory.products.mapTo(HashSet()) { it.id }) }
         }
     }
 
