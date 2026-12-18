@@ -189,7 +189,9 @@ class InventoryChangesDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         val before = inventory().history
         rule.onNodeWithTag("tab_my_fridge").performClick()
+        rule.onNodeWithTag("search_field").performTextInput("Whole milk")
         val milk = hasTestTag("food_sample-milk/fridge")
+        waitFor(milk)
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)
         rule.onNode(milk and hasText("3 l", substring = true)).assertIsDisplayed()
 
