@@ -42,7 +42,7 @@ internal fun ReceiptItemEditor(
     onManageAreas: () -> Unit,
     onScanDate: (String) -> Unit,
     onClose: () -> Unit,
-    onApply: (AddFoodForm) -> Unit,
+    onApply: (AddFoodForm, String?) -> Unit,
 ) {
     val stock = checkNotNull(ready.stock)
     val products = stock.products
@@ -90,7 +90,7 @@ internal fun ReceiptItemEditor(
             form.nameError() != null || products.ambiguous(form.name) || !ReceiptParser.isItemName(Names.clean(form.name)) ->
                 nameFocus.requestFocus()
             form.quantityError() != null -> amountFocus.requestFocus()
-            form.action(products, areas, foods, ready.today) != null -> return onApply(form.copy(checked = false))
+            form.action(products, areas, foods, ready.today) != null -> return onApply(form.copy(checked = false), separate)
         }
         form = form.copy(checked = true)
     }

@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -77,6 +78,39 @@ class ReceiptDeviceTest : DeviceTest() {
     }
 
     private fun checkedLog() = runBlocking { BackupLog.read(File(app.filesDir, "changes.jsonl")) }
+
+    @Test
+    fun aWeightForFoodCountedInPiecesNeedsApprovalUnderItsNewName() {
+        val counted = Product("counted", "Apples", Category.PRODUCE, MeasureUnit.PCS, null, null)
+        val other = counted.copy(id = "other", name = "Apples (2)")
+        start(listOf(
+            Change("first", 1, "test", ChangeBody.ProductSaved(counted)),
+            Change("second", 2, "test", ChangeBody.ProductSaved(other)),
+        ))
+        openScanner()
+        read(listOf("APPLES", "0.835 kg @ 3.50/kg 2.92"))
+        val name = "Apples (3)"
+        row("receipt_edit_0").assertTextContains(name).assertTextContains(app.getString(R.string.receipt_separate))
+        node("receipt_save").assertIsNotEnabled()
+        row("receipt_select_0").assertIsOff().performClick()
+        checkNotNull(scenario).recreate()
+        waitFor(hasTestTag("receipt_review"))
+        row("receipt_select_0").assertIsOn()
+        row("receipt_edit_0").assertTextContains(name).performClick()
+        waitFor(hasTestTag("receipt_apply") and isEnabled())
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("receipt_review"))
+        row("receipt_edit_0").assertTextContains(name)
+        doubleSave()
+        waitUntilGone(hasTestTag("receipt_review"))
+        val saved = checkedLog().inventory
+        assertEquals(counted, saved.product(counted.id))
+        assertEquals(other, saved.product(other.id))
+        val batch = saved.batches.single()
+        assertEquals(835L, batch.quantity)
+        assertEquals(name, saved.product(batch.productId)?.name)
+        assertEquals(MeasureUnit.KG, saved.product(batch.productId)?.unit)
+    }
 
     @Test
     fun editingOneDuplicateAndRetryingAfterRotationSavesTheSelectionOnce() {

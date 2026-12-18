@@ -19,7 +19,12 @@ import java.util.TreeSet
 
 internal enum class ReceiptCheck { NAME, AMOUNT, DUPLICATE }
 
-internal data class ReceiptLine(val form: AddFoodForm, val selected: Boolean, val check: ReceiptCheck? = null) {
+internal data class ReceiptLine(
+    val form: AddFoodForm,
+    val selected: Boolean,
+    val check: ReceiptCheck? = null,
+    val separateName: String? = null,
+) {
     val needsEdit get() = check == ReceiptCheck.DUPLICATE || form.quantity.isBlank()
 }
 
@@ -32,7 +37,8 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
         return replace(index, line.copy(selected = selected))
     }
 
-    fun edit(index: Int, form: AddFoodForm) = replace(index, ReceiptLine(form, selected = true))
+    fun edit(index: Int, form: AddFoodForm, separateName: String? = null) =
+        replace(index, ReceiptLine(form, selected = true, separateName = separateName))
 
     private fun replace(index: Int, line: ReceiptLine): ReceiptReview {
         val changed = lines.toMutableList()
@@ -76,7 +82,9 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
                 val unit = if (item.unit == MeasureUnit.PCS && saved != null) saved.unit else item.unit
                 val quantity = if (missingAmount) "" else QuantityText.format(item.quantity, separator)
                 val amount = initial.copy(quantity = quantity, unit = unit, unitSpecified = true)
-                val form = if (saved != null && amount.product(products) == null) amount.copy(selectedProductId = null) else amount
+                val incompatible = saved != null && amount.product(products) == null
+                val form = if (incompatible) amount.copy(selectedProductId = null) else amount
+                val separate = if (incompatible && !missingAmount) form.separateName(products, foods, existing = null) else null
                 val check = when {
                     duplicate -> ReceiptCheck.DUPLICATE
                     missingAmount -> ReceiptCheck.AMOUNT
@@ -84,7 +92,7 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
                         index?.termsIn(FoodLabel(item.name).stems.toSet()).isNullOrEmpty() -> ReceiptCheck.NAME
                     else -> null
                 }
-                ReceiptLine(form, selected = check == null, check = check)
+                ReceiptLine(form, selected = check == null && separate == null, check = check, separateName = separate)
             }
             return ReceiptReview(lines)
         }
@@ -126,6 +134,7 @@ internal class AddReceipt(
                 (form.selectedProductId == null && products.ambiguous(form.name))
             ) return Planned.StockChanged
             val purchase = form.action(products, areas, foods, today) ?: return Planned.StockChanged
+            if (line.separateName != null && (purchase.productId != null || purchase.name != line.separateName)) return Planned.StockChanged
             val productId = productFor(purchase)
             changes.add(purchase.newBatch(newId(), productId, today))
         }

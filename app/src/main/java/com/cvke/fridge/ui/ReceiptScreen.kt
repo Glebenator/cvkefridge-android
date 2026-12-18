@@ -108,9 +108,9 @@ internal fun ReceiptScreen(
             ReceiptItemEditor(
                 viewModel, ready, review.lines.getOrNull(index)?.form, session.openAreaId,
                 snackbar, onManageAreas, onScanDate, onClose = ::back,
-                onApply = { form ->
+                onApply = { form, separate ->
                     if (active() && editing == index) {
-                        session.update(review, review.edit(index, form))
+                        session.update(review, review.edit(index, form, separate))
                         editing = null
                         list.requestScrollToItem(index + 1)
                     }
@@ -203,11 +203,12 @@ private fun ReceiptRow(
     val estimated = form.estimate(ready.inventory.storageAreas, ready.foods, ready.today)
     val expiry = ExpiryChoice.expiry(form.expiry, estimated, form.dateType)
     val scheme = MaterialTheme.colorScheme
-    val edit = stringResource(R.string.receipt_edit_label, index + 1, form.name)
+    val name = line.separateName ?: form.name
+    val edit = stringResource(R.string.receipt_edit_label, index + 1, name)
     Surface(shape = MaterialTheme.shapes.large, color = if (line.selected) scheme.surfaceContainer else scheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (!line.needsEdit) {
-                val include = stringResource(R.string.receipt_include, index + 1, form.name)
+                val include = stringResource(R.string.receipt_include, index + 1, name)
                 Checkbox(
                     checked = line.selected, onCheckedChange = onSelect, enabled = enabled,
                     modifier = Modifier.testTag("receipt_select_$index").semantics { contentDescription = include },
@@ -221,7 +222,7 @@ private fun ReceiptRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(form.name, style = MaterialTheme.typography.titleMedium)
+                    Text(name, style = MaterialTheme.typography.titleMedium)
                     if (area != null) {
                         Text(
                             if (amount == null) area.name else stringResource(R.string.receipt_quantity_area, quantityText(amount, form.unit), area.name),
@@ -232,15 +233,16 @@ private fun ReceiptRow(
                         expiry?.let { expiryDateLine(it) } ?: stringResource(R.string.no_expiry_date),
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                     )
-                    val problem = when {
+                    val note = when {
                         area == null -> R.string.error_storage_area
                         line.check == ReceiptCheck.DUPLICATE -> R.string.receipt_duplicate
                         amount == null -> R.string.receipt_set_amount
+                        line.separateName != null -> R.string.receipt_separate
                         line.selected -> null
                         line.check == ReceiptCheck.NAME -> R.string.receipt_check_name
                         else -> null
                     }
-                    if (problem != null) Text(stringResource(problem), style = MaterialTheme.typography.bodyMedium, color = scheme.primary)
+                    if (note != null) Text(stringResource(note), style = MaterialTheme.typography.bodyMedium, color = scheme.primary)
                 }
                 Icon(painterResource(R.drawable.ic_edit), null, tint = scheme.primary)
             }
