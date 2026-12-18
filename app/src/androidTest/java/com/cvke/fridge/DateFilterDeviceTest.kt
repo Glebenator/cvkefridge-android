@@ -1,6 +1,7 @@
 // Check date filters and stock actions on cards that contain different batches.
 package com.cvke.fridge
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.Category
@@ -30,6 +32,8 @@ import com.cvke.fridge.reminder.ReminderSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DateFilterDeviceTest : DeviceTest() {
@@ -93,6 +97,7 @@ class DateFilterDeviceTest : DeviceTest() {
         node("category_dairy").performClick()
         node("search_field").performScrollTo().performTextReplacement("Che")
         node("search_field").performImeAction()
+        waitFor(hasTestTag("search_applied"))
         row(56, "Expires today, estimated after opening")
         checkNotNull(scenario).recreate()
         row(56, "Expires today, estimated after opening")
@@ -122,8 +127,67 @@ class DateFilterDeviceTest : DeviceTest() {
         node("area_fridge").assertIsSelected()
         node("search_field").assertTextContains("Che")
         node("search_clear").performClick()
+        waitFor(hasTestTag("search_applied"))
         waitFor(hasTestTag("search_field") and hasText(""))
         node("filter_clear").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRetainedCardRejectsActionsUntilTheSearchMatchesItsStock() {
+        estimatesDueSoon()
+        fun actions() = node(card).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        val old = actions()
+        assertEquals(3, old.size)
+        val clicks = listOf(card, "food_menu_c/fridge", "add_again_c/fridge").map {
+            checkNotNull(node(it).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        }
+        val before = inventory()
+        node("my_fridge_screen").performScrollToIndex(0)
+        rule.mainClock.autoAdvance = false
+        try {
+            node("search_field").performTextReplacement("Che")
+            rule.mainClock.advanceTimeByFrame()
+            node("search_pending").assertExists()
+            rule.onNode(hasTestTag(card) and isEnabled()).assertExists()
+            val pending = actions()
+            assertEquals(old.map { it.label }, pending.map { it.label })
+            rule.runOnIdle { pending.forEach { assertFalse(it.action()) } }
+            node("food_menu_c/fridge").performSemanticsAction(SemanticsActions.OnClick)
+            node("add_again_c/fridge").performSemanticsAction(SemanticsActions.OnClick)
+            node(card).performSemanticsAction(SemanticsActions.OnClick)
+            rule.mainClock.advanceTimeByFrame()
+            node("menu_used").assertDoesNotExist()
+            node("take_dialog").assertDoesNotExist()
+            node("field_quantity").assertDoesNotExist()
+            node("food_header").assertDoesNotExist()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        node("search_field").performImeAction()
+        waitFor(hasTestTag("search_applied"))
+        node("search_field").assertTextContains("Che")
+        node("search_clear").performClick()
+        waitFor(hasTestTag("search_applied"))
+        row(56, "Expires today, estimated after opening")
+        rule.runOnIdle {
+            old.forEach { assertFalse(it.action()) }
+            clicks.forEach { assertFalse(it()) }
+        }
+        node("menu_used").assertDoesNotExist()
+        node("food_header").assertDoesNotExist()
+        node("take_dialog").assertDoesNotExist()
+        node("field_quantity").assertDoesNotExist()
+        assertEquals(before, inventory())
+        val current = actions()
+        rule.runOnIdle { assertTrue(current.first().action()) }
+        waitFor(hasTestTag("field_quantity") and hasText("8"))
+        node("field_quantity").performTextReplacement("1")
+        node("take_confirm").performClick()
+        row(55, "Expires today, estimated after opening")
+        rule.runOnIdle { current.forEach { assertFalse(it.action()) } }
+        node("take_dialog").assertDoesNotExist()
+        node("field_quantity").assertDoesNotExist()
+        assertEquals(7_000L, inventory().batch("opened")?.quantity)
     }
 
     @Test

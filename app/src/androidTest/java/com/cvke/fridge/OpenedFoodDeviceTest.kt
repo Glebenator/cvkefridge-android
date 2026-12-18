@@ -39,6 +39,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(hasTestTag("search_field"))
         rule.onNodeWithTag("search_field").performTextInput(search)
         rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasTestTag("search_applied"))
         waitFor(hasTestTag("food_$key") and isEnabled())
         rule.onNodeWithTag("food_$key").performClick()
         waitFor(hasTestTag("food_screen"))
@@ -134,6 +135,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(hasTestTag("my_fridge_screen"))
 
         rule.onNodeWithTag("search_clear").performClick()
+        waitFor(hasTestTag("search_applied"))
         openFood("sample-milk/fridge", "milk")
         showOnFood(hasTestTag("no_later_date_sample-batch-3"))
         rule.onNode(inBatch("sample-batch-3", "Printed date, use by:")).assertExists()
@@ -162,6 +164,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(hasTestTag("my_fridge_screen"))
 
         rule.onNodeWithTag("search_clear").performClick()
+        waitFor(hasTestTag("search_applied"))
         openFood("sample-juice/fridge", "juice")
         showOnFood(hasTestTag("batch_menu_sample-batch-7"))
         rule.onNode(inBatch("sample-batch-7", "Expires in 3d, estimated after opening")).assertIsDisplayed()
@@ -214,6 +217,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(hasTestTag("my_fridge_screen"))
 
         rule.onNodeWithTag("search_clear").performClick()
+        waitFor(hasTestTag("search_applied"))
         openFood("test-breast/fridge", "breast")
         showOnFood(hasTestTag("add_batch"))
         showOnFood(hasTestTag("storage_advice"))

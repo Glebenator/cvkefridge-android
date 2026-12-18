@@ -63,6 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -191,18 +192,30 @@ internal fun OverflowMenu(
     contentDescription: String,
     tint: Color? = null,
     enabled: Boolean = true,
+    canOpen: (() -> Boolean)? = null,
     content: @Composable MenuScope.() -> Unit,
 ) {
-    OptionMenu(anchor = { open ->
-        IconButton(onClick = open, Modifier.testTag(tag), enabled = enabled) {
+    OptionMenu(owner = canOpen, anchor = { open ->
+        val show = {
+            val allowed = enabled && canOpen?.invoke() != false
+            if (allowed) open()
+            allowed
+        }
+        val button = Modifier.testTag(tag)
+        val modifier = if (canOpen == null) button else button.semantics { onClick(action = show) }
+        IconButton(onClick = { show() }, modifier, enabled = enabled) {
             Icon(painterResource(R.drawable.ic_more), contentDescription = contentDescription, tint = tint ?: LocalContentColor.current)
         }
     }, content = content)
 }
 
 @Composable
-internal fun OptionMenu(anchor: @Composable (open: () -> Unit) -> Unit, content: @Composable MenuScope.() -> Unit) {
-    var open by remember { mutableStateOf(false) }
+internal fun OptionMenu(
+    anchor: @Composable (open: () -> Unit) -> Unit,
+    owner: Any? = null,
+    content: @Composable MenuScope.() -> Unit,
+) {
+    var open by remember(owner) { mutableStateOf(false) }
     val dismiss = { open = false }
     Box {
         anchor { open = true }

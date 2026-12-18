@@ -31,6 +31,7 @@ class FrozenFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("area_${key.substringAfter('/')}").performClick()
         rule.onNodeWithTag("search_field").performTextInput(search)
         rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasTestTag("search_applied"))
         waitFor(hasTestTag("food_$key") and isEnabled())
         rule.onNodeWithTag("food_$key").performClick()
         waitFor(hasTestTag("food_screen"))

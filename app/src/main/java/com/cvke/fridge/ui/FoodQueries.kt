@@ -16,14 +16,18 @@ internal class FoodQuery(
     val sortKey: SortKey,
     val ascending: Boolean,
     val labels: Map<Category, String>,
+    val revision: Int = 0,
 ) {
     private val selectionFilter = filter.copy(query = "", category = null)
 
     fun sameSelection(other: FoodQuery) = content === other.content && selectionFilter == other.selectionFilter &&
         sortKey == other.sortKey && ascending == other.ascending
 
-    fun typingAfter(other: FoodQuery?) = other != null && filter.query.isNotEmpty() && filter.query != other.filter.query &&
+    fun sameControls(other: FoodQuery) =
         filter.category == other.filter.category && labels == other.labels && sameSelection(other)
+
+    fun typingAfter(other: FoodQuery?) =
+        other != null && filter.query.isNotEmpty() && filter.query != other.filter.query && sameControls(other)
 }
 
 internal class FoodResults(val query: FoodQuery, val view: FilteredFoods)
