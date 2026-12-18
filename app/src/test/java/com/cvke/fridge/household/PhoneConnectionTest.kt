@@ -213,6 +213,29 @@ class PhoneConnectionTest {
     }
 
     @Test
+    fun aRetryFinishesAnInterruptedTwoPhoneSaveWithoutAnotherWriteOnTheFirstPhone() = runBlocking {
+        val a = phone(initial + take)
+        val b = phone(initial + extra)
+        val firstCommit = CompletableDeferred<Unit>()
+        a.atMove = { firstCommit.complete(Unit) }
+        b.beforeMove = {
+            withTimeout(5000) { firstCommit.await() }
+            throw IOException()
+        }
+        val interrupted = sync(a, b)
+        assertNotNull(interrupted.first)
+        assertTrue(interrupted.second is InstallFailed)
+        assertEquals(4, a.store.read().size)
+        assertEquals(initial + extra, b.store.read())
+        b.beforeMove = {}
+        sync(a, b).succeeded()
+        sync(a, b).succeeded()
+        assertEquals(a.store.read(), b.store.read())
+        assertEquals(1, a.writes.get())
+        assertEquals(1, b.writes.get())
+    }
+
+    @Test
     fun changingAnAgreedRecordOrRestartingCannotHideAConflictBehindTheLastDigest() = runBlocking {
         val a = phone(initial)
         val b = phone(initial)

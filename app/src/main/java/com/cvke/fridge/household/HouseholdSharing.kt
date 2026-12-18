@@ -163,7 +163,7 @@ internal class HouseholdSharing(
     }
 
     private fun start(request: Request, address: String? = null) {
-        if (!foreground || busy || changing) return
+        if (!foreground || busy || changing || screen.value.status == SharingStatus.OFF_FAILED) return
         val previous = work
         val pairedBefore = screen.value.paired
         val reviewed = screen.value.wifi

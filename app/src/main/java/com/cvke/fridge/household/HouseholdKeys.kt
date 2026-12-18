@@ -152,8 +152,11 @@ internal class HouseholdKeys(
     suspend fun erase() = serialized {
         val hadSession = revoke()
         val paired = settings.exists()
-        settings.erase()
-        if (paired || hadSession) signing.erase()
+        try {
+            settings.erase()
+        } finally {
+            if (paired || hadSession) signing.erase()
+        }
     }
 }
 

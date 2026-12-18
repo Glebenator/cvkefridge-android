@@ -286,6 +286,42 @@ class HouseholdSharingTest {
     }
 
     @Test
+    fun ifThePhoneCannotSaveAPauseItStaysOfflineUntilThePersonUnpairs() = runBlocking {
+        paired()
+        access.set(true)
+        val app = controller()
+        try {
+            app.open()
+            app.waitFor(SharingStatus.SYNCED)
+            val pending = File(file.path + ".new")
+            assertTrue(pending.mkdir())
+            val block = File(pending, "block")
+            assertTrue(block.createNewFile())
+            app.pause()
+            app.waitFor(SharingStatus.OFF_FAILED)
+            stopped()
+            app.close()
+            app.open()
+            app.protectEdits(true)
+            app.protectEdits(false)
+            app.retry()
+            delay(600)
+            assertEquals(SharingStatus.OFF_FAILED, app.state.value.status)
+            assertEquals(1, link.attempts.get())
+            assertEquals(0, link.listening.get())
+            app.unpair()
+            app.waitFor(SharingStatus.OFF_FAILED)
+            assertNull(signing.key)
+            assertTrue(block.delete())
+            app.unpair()
+            app.waitFor(SharingStatus.OFF)
+            assertNull(keys.load())
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
     fun losingSavedKeysWhileOpenStopsTheListenerBeforeTheNextConnection() = runBlocking {
         access.set(true)
         for (loseFile in listOf(false, true)) {
