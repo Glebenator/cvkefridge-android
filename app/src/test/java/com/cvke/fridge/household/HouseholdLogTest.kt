@@ -88,6 +88,24 @@ class HouseholdLogTest {
     }
 
     @Test
+    fun exactUsesAndDisposalsCanShareABatchOnlyWhenEveryQuantityFits() = runBlocking {
+        val used = use("one", 2000)
+        val thrown = Change("discard", 6, "two", ChangeBody.BatchThrownAway(batch.id, 3000, today))
+        val left = HouseholdLog.check(initial + used)
+        val right = HouseholdLog.check(initial + thrown)
+        val both = left.merge(right)
+        assertEquals(both.changes, right.merge(left).changes)
+        assertEquals(1000L, both.inventory.batch(batch.id)!!.quantity)
+        assertEquals(listOf(2000L, 3000L), both.inventory.history.map { it.quantity }.sorted())
+        val emptied = left.merge(HouseholdLog.check(initial + use("two", 4000)))
+        assertEquals(0L, emptied.inventory.batch(batch.id)!!.quantity)
+        assertEquals(6000L, emptied.inventory.history.sumOf { it.quantity })
+        refuse(Conflict.STOCK, left.changes, initial + use("two", 4001))
+        refuse(Conflict.STOCK, left.changes + undo(listOf(used)), left.changes + thrown)
+        refuse(Conflict.STOCK, left.changes, initial + Change("open", 6, "two", ChangeBody.BatchOpened(batch.id, today)))
+    }
+
+    @Test
     fun everySplitHasOneSourceAndOnePartEvenWhenUndone() {
         val pair = split("one")
         val first = pair.first()
@@ -103,7 +121,23 @@ class HouseholdLogTest {
         )) refuse(Conflict.INVALID, initial + first + bad)
         refuse(Conflict.INVALID, initial + pair + cancel.first() + cancel.last().copy(at = 32))
         refuse(Conflict.STOCK, initial + first + last.copy(body = ChangeBody.BatchAdded(part.copy(quantity = 1000))))
+        refuse(Conflict.STOCK, initial + first + last.copy(body = ChangeBody.BatchAdded(part.copy(quantity = 1000))) + cancel)
+        refuse(Conflict.INVALID, initial + pair + cancel.first() + cancel.last().copy(origin = "three"))
         refuse(Conflict.INVALID, initial + first.copy(body = ChangeBody.BatchUsed(batch.id, 1, today)) + last)
+    }
+
+    @Test
+    fun aNestedSplitAndBothUndoActionsRemainValidAfterSync() = runBlocking {
+        val frozen = initial + split("one")
+        val part = (frozen.last().body as ChangeBody.BatchAdded).batch
+        val thaw = plan(frozen, InventoryAction.SplitBatch(part, 1000, StorageArea.fridge), "thaw")
+        val both = frozen + thaw
+        val undoThaw = plan(both, InventoryAction.Undo(thaw.map { it.id }), "refreeze")
+        val undoFreeze = plan(both + undoThaw, InventoryAction.Undo(frozen.takeLast(2).map { it.id }), "cancel")
+        val start = HouseholdLog.check(both)
+        val end = HouseholdLog.check(both + undoThaw + undoFreeze)
+        assertEquals(Inventory.replay(initial), start.merge(end).inventory)
+        assertEquals(Inventory.replay(initial), end.merge(start).inventory)
     }
 
     @Test
@@ -114,6 +148,23 @@ class HouseholdLogTest {
         refuse(Conflict.ID, initial + taken, initial + taken.copy(origin = "second"))
         refuse(Conflict.ID, initial + taken + taken)
         refuse(Conflict.STOCK, initial + purchase("extra"), initial + purchase("extra").copy(id = "other"))
+    }
+
+    @Test
+    fun aPeerCannotChangeUnitsOrChangeTheKindOfAnOccupiedArea() = runBlocking {
+        val unitChange = Change("unit", 4, "two", ChangeBody.ProductSaved(food.copy(unit = MeasureUnit.PCS)))
+        refuse(Conflict.STOCK, initial + unitChange)
+        refuse(Conflict.STOCK, initial + use("one", 6000) + unitChange.copy(at = 12))
+        val area = ChangeBody.StorageAreaSaved("shelf", "Shelf", StorageKind.FRIDGE)
+        val shelf = Change("area", 1, "one", area)
+        val move = initial.last().copy(body = ChangeBody.BatchAdded(batch.copy(storageAreaId = area.id)))
+        val stored = listOf(initial.first(), shelf, move)
+        val changeKind = Change("kind", 9, "two", area.copy(kind = StorageKind.FREEZER))
+        refuse(Conflict.STOCK, stored + changeKind)
+        val empty = HouseholdLog.check(stored + use("one", 6000) + changeKind)
+        assertEquals(StorageKind.FREEZER, empty.inventory.storageAreas.single { it.id == area.id }.kind)
+        val removed = Change("delete", 3, "one", ChangeBody.ProductDeleted(food.id))
+        assertEquals(0, HouseholdLog.check(stored + removed + changeKind).inventory.batches.size)
     }
 
     @Test
@@ -131,6 +182,7 @@ class HouseholdLogTest {
         refuse(Conflict.STOCK, initial + delete, initial + used)
         val renamed = Change("rename", 21, "one", ChangeBody.ProductSaved(food.copy(name = "Pea soup")))
         refuse(Conflict.STOCK, initial + renamed, initial + split("two"))
+        refuse(Conflict.STOCK, shared + renamed + undo(listOf(used)))
         val shelf = ChangeBody.StorageAreaSaved("shelf", "Shelf", StorageKind.PANTRY)
         val withArea = initial + Change("area", 5, "one", shelf)
         val moved = withArea + split("one", withArea, StorageArea(shelf.id, shelf.name, shelf.kind, false))

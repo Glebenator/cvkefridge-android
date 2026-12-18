@@ -91,6 +91,7 @@ private class ChangesSinceSync(log: List<Change>, common: Set<String>, byId: Map
     private val products = HashSet<String>()
     private val batchProducts = HashSet<String>()
     private val batches = HashSet<String>()
+    private val exclusiveBatches = HashSet<String>()
     private val areas = HashSet<String>()
     private val batchAreas = HashSet<String>()
 
@@ -108,7 +109,12 @@ private class ChangesSinceSync(log: List<Change>, common: Set<String>, byId: Map
                 is ChangeBody.ProductDeleted -> products += body.productId
                 is ChangeBody.StorageAreaSaved -> areas += body.id
                 is ChangeBody.StorageAreaDeleted -> areas += body.storageAreaId
-                else -> body.batchIdOrNull()?.let(batches::add)
+                else -> body.batchIdOrNull()?.let { batch ->
+                    batches += batch
+                    if (undo != null || body !is ChangeBody.BatchUsed && body !is ChangeBody.BatchThrownAway) {
+                        exclusiveBatches += batch
+                    }
+                }
             }
         }
         for (change in log) {
@@ -128,7 +134,7 @@ private class ChangesSinceSync(log: List<Change>, common: Set<String>, byId: Map
     }
 
     fun overlaps(other: ChangesSinceSync): Boolean =
-        batches.any { it in other.batches } ||
+        exclusiveBatches.any { it in other.batches } ||
             products.any { it in other.products || it in other.batchProducts } ||
             areas.any { it in other.areas || it in other.batchAreas }
 }

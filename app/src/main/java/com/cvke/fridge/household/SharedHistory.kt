@@ -6,6 +6,7 @@ import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ExpirySource
+import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.BatchSplits
@@ -18,7 +19,6 @@ internal suspend fun checkHistory(log: List<Change>) {
     val changes = HashMap<String, Change>()
     val undo = HashMap<String, Change>()
     val purchases = HashMap<String, Batch>()
-    var replayVisits = 0L
     for (change in log) {
         requireLog(changes.put(change.id, change) == null, Conflict.ID)
         when (val body = change.body) {
@@ -28,17 +28,15 @@ internal suspend fun checkHistory(log: List<Change>) {
                 requireLog(undo.put(target.id, change) == null)
             }
             is ChangeBody.BatchAdded -> requireLog(purchases.put(body.batch.id, body.batch) == null, Conflict.ID)
-            is ChangeBody.ProductDeleted, is ChangeBody.StorageAreaDeleted, is ChangeBody.BatchDeleted -> {
-                replayVisits += changes.size
-                checkSize(replayVisits <= MAX_REPLAY_VISITS)
-            }
             else -> Unit
         }
     }
     val sources = BatchSplits.sources(log)
     val quantities = BatchChecks()
+    val cancelledPurchases = HashMap<String, Batch>()
     val lastBatchChange = HashMap<String, Long>()
     val lastProductChange = HashMap<String, Long>()
+    val productWrites = HashMap<String, Long>()
     for (change in log) {
         currentCoroutineContext().ensureActive()
         when {
@@ -51,28 +49,37 @@ internal suspend fun checkHistory(log: List<Change>) {
                 val second = undo[BatchSplits.PART + id]
                 requireLog(first == null && second == null || first != null && second != null &&
                     first.origin == second.origin && second.at == first.at + 1)
-                if (first == null) quantities.checkSplit(change.body as ChangeBody.BatchEdited, part)
+                val cancelledSource = if (first != null) cancelledPurchases[source] else null
+                quantities.checkSplit(change.body as ChangeBody.BatchEdited, part, cancelledSource)
             }
             change.id.startsWith(BatchSplits.PART) -> {
                 val id = change.id.removePrefix(BatchSplits.PART)
                 requireLog(id in sources && (change.body as? ChangeBody.BatchAdded)?.batch?.id == id)
             }
         }
-        if (change.id in undo) continue
         val body = change.body
+        if (change.id in undo) {
+            if (body is ChangeBody.BatchAdded) cancelledPurchases[body.batch.id] = body.batch
+            continue
+        }
         when (body) {
             is ChangeBody.ChangeUndone -> {
                 val target = changes.getValue(body.changeId)
-                val batch = target.body.batchIdOrNull()
-                val product = batch?.let { purchases[it]?.productId } ?: target.body.productIdOrNull()
+                val targetBody = target.body
+                if (targetBody is ChangeBody.BatchAdded) cancelledPurchases.remove(targetBody.batch.id)
+                val batch = targetBody.batchIdOrNull()
+                val product = batch?.let { purchases[it]?.productId } ?: targetBody.productIdOrNull()
                 val latest = if (batch == null) lastProductChange[product] else lastBatchChange[batch]
                 requireLog(latest == null || latest < target.at, Conflict.STOCK)
+                val parent = productWrites[product]
+                requireLog(parent == null || parent < target.at, Conflict.STOCK)
             }
             else -> {
                 val batch = body.batchIdOrNull()
                 if (batch != null) lastBatchChange[batch] = change.at
                 val product = batch?.let { purchases[it]?.productId } ?: body.productIdOrNull()
                 if (product != null) lastProductChange[product] = change.at
+                if (product != null && batch == null) productWrites[product] = change.at
             }
         }
         quantities.apply(body)
@@ -87,14 +94,47 @@ private fun ChangeBody.productIdOrNull() = when (this) {
 
 private class BatchChecks {
     private val batches = HashMap<String, Batch>()
+    private val units = HashMap<String, MeasureUnit?>()
     private val kinds = hashMapOf(StorageArea.fridge.id to StorageKind.FRIDGE, StorageArea.freezer.id to StorageKind.FREEZER)
+    private var applied = 0
+    private var replayVisits = 0L
+
+    private fun countScan() {
+        replayVisits += applied
+        checkSize(replayVisits <= MAX_REPLAY_VISITS)
+    }
 
     fun apply(body: ChangeBody) {
+        applied++
         when (body) {
-            is ChangeBody.StorageAreaSaved -> kinds[body.id] = body.kind
-            is ChangeBody.StorageAreaDeleted -> kinds.remove(body.storageAreaId)
+            is ChangeBody.ProductSaved -> with(body.product) {
+                if (id in units && units[id] != unit) {
+                    countScan()
+                    requireLog(batches.values.none { it.productId == id }, Conflict.STOCK)
+                }
+                units[id] = unit
+            }
+            is ChangeBody.ProductDeleted -> {
+                countScan()
+                units.remove(body.productId)
+                batches.values.removeAll { it.productId == body.productId }
+            }
+            is ChangeBody.StorageAreaSaved -> {
+                if (body.id in kinds && kinds[body.id] != body.kind) {
+                    countScan()
+                    requireLog(batches.values.none { it.isActive && it.storageAreaId == body.id }, Conflict.STOCK)
+                }
+                kinds[body.id] = body.kind
+            }
+            is ChangeBody.StorageAreaDeleted -> {
+                countScan()
+                kinds.remove(body.storageAreaId)
+            }
             is ChangeBody.BatchAdded -> batches[body.batch.id] = body.batch
-            is ChangeBody.BatchDeleted -> batches.remove(body.batchId)
+            is ChangeBody.BatchDeleted -> {
+                countScan()
+                batches.remove(body.batchId)
+            }
             is ChangeBody.BatchEdited -> update(body.batchId) { edited(body) }
             is ChangeBody.BatchOpened -> update(body.batchId) { copy(openedDate = body.date) }
             is ChangeBody.BatchFrozen -> update(body.batchId) {
@@ -103,7 +143,7 @@ private class BatchChecks {
             is ChangeBody.BatchThawed -> update(body.batchId) { copy(thawedDate = body.date, storageAreaId = body.storageAreaId) }
             is ChangeBody.BatchUsed -> take(body.batchId, body.quantity)
             is ChangeBody.BatchThrownAway -> take(body.batchId, body.quantity)
-            else -> Unit
+            is ChangeBody.ChangeUndone -> Unit
         }
     }
 
@@ -122,8 +162,8 @@ private class BatchChecks {
         openedDate = edit.openedDate, frozenDate = edit.frozenDate, thawedDate = edit.thawedDate,
     )
 
-    fun checkSplit(edit: ChangeBody.BatchEdited, part: Batch) {
-        val before = batches[edit.batchId] ?: throw LogConflict(Conflict.INVALID)
+    fun checkSplit(edit: ChangeBody.BatchEdited, part: Batch, cancelledSource: Batch?) {
+        val before = batches[edit.batchId] ?: cancelledSource ?: throw LogConflict(Conflict.INVALID)
         requireLog(part.quantity in 1 until before.quantity &&
             before.edited(edit) == before.copy(quantity = before.quantity - part.quantity), Conflict.STOCK)
         val from = kinds[before.storageAreaId] ?: throw LogConflict(Conflict.INVALID)
