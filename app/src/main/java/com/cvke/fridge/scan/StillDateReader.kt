@@ -255,7 +255,9 @@ internal class StillSource private constructor(
             } else {
                 val bitmap = still.bitmap ?: return null
                 val cut = Bitmap.createBitmap(bitmap, rect.left, rect.top, rect.width, rect.height)
-                if (sample == 1) cut else cut.scale(rect.width / sample, rect.height / sample).also { cut.recycle() }
+                if (sample == 1) cut else cut.scale(rect.width / sample, rect.height / sample).also {
+                    if (cut !== bitmap) cut.recycle()
+                }
             }
         } catch (_: IllegalArgumentException) {
             null

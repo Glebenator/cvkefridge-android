@@ -251,10 +251,14 @@ class ScanCamera<T>(
         capture?.targetRotation = rotation
     }
 
-    suspend fun captureStill(): CapturedStill? = withContext(Dispatchers.Main.immediate) {
-        val capture = capture
-        if (capture == null || !state.value.canCapture || !allowed()) return@withContext null
-        suspendCancellableCoroutine { continuation ->
+    suspend fun captureStill(): CapturedStill? = suspendCancellableCoroutine { continuation ->
+        Dispatchers.Main.immediate.asExecutor().execute {
+            if (!continuation.isActive) return@execute
+            val capture = capture
+            if (capture == null || !state.value.canCapture || !allowed()) {
+                continuation.resume(null)
+                return@execute
+            }
             val callback = object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     val still = try {
@@ -273,9 +277,9 @@ class ScanCamera<T>(
             }
             try {
                 capture.takePicture(Dispatchers.Default.asExecutor(), callback)
-            } catch (_: SecurityException) {
+            } catch (_: RuntimeException) {
                 _state.value = CameraUiState(status = CameraStatus.FAILED)
-                continuation.resume(null)
+                if (continuation.isActive) continuation.resume(null)
             }
         }
     }

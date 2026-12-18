@@ -29,6 +29,30 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun smallPriceColumnOffsetsKeepTheWeightWithItsFood() {
+        val rows = listOf(
+            "LEMON" to "0.99", "BEETS" to "", "0.625 kg @ 2.00/kg" to "1.25",
+            "PARSLEY" to "1.80", "RICE" to "4.29", "VOID RICE" to "4.29-", "TOTAL" to "4.04",
+        )
+        val expected = listOf(ReceiptItem("Lemon"), ReceiptItem("Beets", 625, MeasureUnit.KG), ReceiptItem("Parsley"))
+        for (offset in -12..12) {
+            val boxes = rows.flatMapIndexed { index, (name, price) ->
+                val top = 80 + index * 32
+                listOf(
+                    RecognizedBox(name, 0, top, 200, top + 20),
+                    RecognizedBox(price, 470, top + offset, 530, top + offset + 20),
+                )
+            }.reversed()
+            assertEquals(expected, ReceiptParser.read(receiptRows(boxes)))
+            val tilted = boxes.map { box ->
+                val shift = (box.centerX * 0.06f).toInt()
+                box.copy(top = box.top + shift, bottom = box.bottom + shift)
+            }
+            assertEquals(expected, ReceiptParser.read(receiptRows(tilted, slope = 0.06f)))
+        }
+    }
+
+    @Test
     fun separatePricesAndTaxFlagsDoNotBecomeFoodOrQuantities() {
         val found = read(
             "CENTRAL GROCERY", "125 FIRST AVE", "TILL 4", "2026-11-27 16:53", "000620385747 BUTTER   $ 4.20 F",

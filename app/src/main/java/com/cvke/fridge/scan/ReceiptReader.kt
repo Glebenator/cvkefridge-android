@@ -6,12 +6,15 @@ import android.util.Size
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.tan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 private const val MAX_SIDE = 2560
@@ -20,44 +23,80 @@ internal fun receiptCamera() = ScanCamera<Unit>(reader = null, resolution = Size
 
 internal suspend fun ScanCamera<*>.readReceipt(): List<ReceiptItem> = withContext(Dispatchers.Default) {
     val still = captureStill() ?: return@withContext emptyList()
-    val text = try {
+    var image: Bitmap? = null
+    try {
         ensureActive()
         val source = StillSource.open(still) ?: return@withContext emptyList()
-        val image = try {
+        image = try {
             source.decode(NormalizedRect.FULL, MAX_SIDE, rotate = false)
         } finally {
             source.close()
-        } ?: return@withContext emptyList()
-        try {
-            ensureActive()
-            recognize(image, still.rotationDegrees)
-        } finally {
-            if (image !== still.bitmap) image.recycle()
         }
     } finally {
-        still.bitmap?.recycle()
-    } ?: return@withContext emptyList()
+        if (image !== still.bitmap) still.bitmap?.recycle()
+    }
+    val text = recognize(image ?: return@withContext emptyList(), still.rotationDegrees) ?: return@withContext emptyList()
     ensureActive()
-    val rows = receiptRows(text.toRecognizedBoxes()) { ensureActive() }
+    val rows = receiptRows(text.toRecognizedBoxes(), text.receiptSlope()) { ensureActive() }
     ReceiptParser.read(rows) { ensureActive() }
 }
 
 private suspend fun recognize(image: Bitmap, rotation: Int): Text? {
-    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    try {
-        val input = InputImage.fromBitmap(image, rotation)
-        return suspendCoroutine { result ->
-            recognizer.process(input).addOnCompleteListener(Dispatchers.Default.asExecutor()) { task ->
-                result.resume(if (task.isSuccessful) task.result else null)
-            }
+    var reader: TextRecognizer? = null
+    return awaitReceiptRead(release = {
+        try {
+            reader?.close()
+        } finally {
+            image.recycle()
         }
-    } finally {
-        recognizer.close()
+    }) { complete ->
+        val input = InputImage.fromBitmap(image, rotation)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        reader = recognizer
+        recognizer.process(input).addOnCompleteListener(Dispatchers.Default.asExecutor()) { task ->
+            complete(if (task.isSuccessful) task.result else null)
+        }
     }
 }
 
-internal fun receiptRows(boxes: List<RecognizedBox>, checkActive: () -> Unit = {}): List<String> {
-    val parts = boxes.filter { it.hasBounds && it.text.isNotBlank() }.sortedBy { it.centerY }
+internal suspend fun <T> awaitReceiptRead(
+    release: () -> Unit,
+    start: ((T?) -> Unit) -> Unit,
+): T? = suspendCancellableCoroutine { continuation ->
+    val waiting = AtomicReference(continuation)
+    val finished = AtomicBoolean()
+    continuation.invokeOnCancellation { waiting.set(null) }
+    fun finish(result: Result<T?>) {
+        if (!finished.compareAndSet(false, true)) return
+        val outcome = try {
+            release()
+            result
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+        waiting.getAndSet(null)?.resumeWith(outcome)
+    }
+    try {
+        if (continuation.isActive) start { finish(Result.success(it)) } else finish(Result.success(null))
+    } catch (failure: Exception) {
+        finish(Result.failure(failure))
+    }
+}
+
+private fun Text.receiptSlope(): Float {
+    val angles = textBlocks.flatMap { block ->
+        block.lines.mapNotNull { line ->
+            val box = line.boundingBox ?: return@mapNotNull null
+            line.angle.takeIf { box.width() >= 3 * box.height() && it in -10f..10f }
+        }
+    }.sorted()
+    if (angles.size < 3) return 0f
+    return tan(Math.toRadians(angles[angles.size / 2].toDouble())).toFloat()
+}
+
+internal fun receiptRows(boxes: List<RecognizedBox>, slope: Float = 0f, checkActive: () -> Unit = {}): List<String> {
+    fun RecognizedBox.level() = centerY - slope * centerX
+    val parts = boxes.filter { it.hasBounds && it.text.isNotBlank() }.sortedBy { it.level() }
     if (parts.isEmpty()) return boxes.map { it.text }
     val rows = ArrayList<String>()
     val row = ArrayList<RecognizedBox>()
@@ -69,7 +108,7 @@ internal fun receiptRows(boxes: List<RecognizedBox>, checkActive: () -> Unit = {
     for (part in parts) {
         checkActive()
         val first = row.firstOrNull()
-        if (first != null && part.centerY - first.centerY > minOf(first.height, part.height) * 0.5f) finishRow()
+        if (first != null && part.level() - first.level() > minOf(first.height, part.height) * 2f / 3f) finishRow()
         row.add(part)
     }
     finishRow()
