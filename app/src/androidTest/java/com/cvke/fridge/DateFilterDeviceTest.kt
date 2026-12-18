@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Change
@@ -160,11 +161,14 @@ class DateFilterDeviceTest : DeviceTest() {
             node("take_dialog").assertDoesNotExist()
             node("field_quantity").assertDoesNotExist()
             node("food_header").assertDoesNotExist()
+            node(card).performTouchInput { down(center) }
         } finally {
             rule.mainClock.autoAdvance = true
         }
-        node("search_field").performImeAction()
         waitFor(hasTestTag("search_applied"))
+        node(card).performTouchInput { up() }
+        node("food_header").assertDoesNotExist()
+        node("search_field").performImeAction()
         node("search_field").assertTextContains("Che")
         node("search_clear").performClick()
         waitFor(hasTestTag("search_applied"))
@@ -228,6 +232,7 @@ class DateFilterDeviceTest : DeviceTest() {
         row(56, "Expires today, estimated after opening")
 
         node("food_menu_c/fridge").performClick()
+        val savedUse = checkNotNull(node("menu_used").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         node("menu_used").performClick()
         waitFor(hasTestTag("field_quantity") and hasText("8"))
         rule.onNodeWithText("you have 56 g", substring = true).assertExists()
@@ -235,6 +240,8 @@ class DateFilterDeviceTest : DeviceTest() {
         node("take_confirm").performClick()
         waitFor(hasText("12 g of Cheddar used"))
         row(44, "Expires tomorrow, estimated after thawing")
+        rule.runOnIdle { assertFalse(savedUse()) }
+        node("take_dialog").assertDoesNotExist()
         val after = inventory()
         assertEquals(listOf("opened" to 8_000L, "thawed" to 4_000L), after.history.map { it.batchId to it.quantity })
         assertEquals(before.batches.map {

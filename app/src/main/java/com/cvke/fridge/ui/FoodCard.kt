@@ -4,6 +4,9 @@ package com.cvke.fridge.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +27,16 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -72,6 +79,7 @@ fun FoodCard(
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val swipe = key(isCurrent) { rememberSwipeToDismissBoxState() }
+    val latestCheck by rememberUpdatedState(isCurrent)
     fun runIfCurrent(action: () -> Unit): Boolean {
         if (!enabled || !isCurrent()) return false
         action()
@@ -94,7 +102,15 @@ fun FoodCard(
                 SwipeToDismissBoxValue.Settled -> {}
             }
         },
-        modifier = modifier,
+        modifier = modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val validAtPress = latestCheck
+                if (!validAtPress()) down.consume()
+                val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                if (up != null && !validAtPress()) up.consume()
+            }
+        },
         onDismiss = { direction ->
             runIfCurrent {
                 when (direction) {
@@ -183,7 +199,7 @@ private fun SwipeBackground(@DrawableRes icon: Int, label: String, container: Co
 
 @Composable
 private fun CardMenu(row: FoodRow, enabled: Boolean, isCurrent: () -> Boolean, onAction: (CardAction) -> Unit) {
-    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name), enabled = enabled, canOpen = isCurrent) {
+    OverflowMenu("food_menu_${row.key}", stringResource(R.string.food_more_actions, row.name), enabled = enabled, isCurrent = isCurrent) {
         TakeMenuItems(onUsed = { onAction(CardAction.USE) }, onThrownAway = { onAction(CardAction.THROW_AWAY) })
         HorizontalDivider()
         MenuItem(stringResource(R.string.action_delete), "menu_delete") { onAction(CardAction.DELETE) }

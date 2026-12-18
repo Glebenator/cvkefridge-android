@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -192,18 +193,11 @@ internal fun OverflowMenu(
     contentDescription: String,
     tint: Color? = null,
     enabled: Boolean = true,
-    canOpen: (() -> Boolean)? = null,
+    isCurrent: (() -> Boolean)? = null,
     content: @Composable MenuScope.() -> Unit,
 ) {
-    OptionMenu(owner = canOpen, anchor = { open ->
-        val show = {
-            val allowed = enabled && canOpen?.invoke() != false
-            if (allowed) open()
-            allowed
-        }
-        val button = Modifier.testTag(tag)
-        val modifier = if (canOpen == null) button else button.semantics { onClick(action = show) }
-        IconButton(onClick = { show() }, modifier, enabled = enabled) {
+    OptionMenu(isCurrent = isCurrent, anchor = { open ->
+        IconButton(onClick = open, Modifier.testTag(tag).menuClick(isCurrent, open), enabled = enabled) {
             Icon(painterResource(R.drawable.ic_more), contentDescription = contentDescription, tint = tint ?: LocalContentColor.current)
         }
     }, content = content)
@@ -212,27 +206,39 @@ internal fun OverflowMenu(
 @Composable
 internal fun OptionMenu(
     anchor: @Composable (open: () -> Unit) -> Unit,
-    owner: Any? = null,
+    isCurrent: (() -> Boolean)? = null,
     content: @Composable MenuScope.() -> Unit,
 ) {
-    var open by remember(owner) { mutableStateOf(false) }
+    var open by remember(isCurrent) { mutableStateOf(false) }
     val dismiss = { open = false }
     Box {
-        anchor { open = true }
-        DropdownMenu(expanded = open, onDismissRequest = dismiss) { MenuScope(dismiss).content() }
+        anchor { if (isCurrent?.invoke() != false) open = true }
+        key(isCurrent) {
+            DropdownMenu(expanded = open, onDismissRequest = dismiss) { MenuScope(dismiss, isCurrent).content() }
+        }
     }
 }
 
-internal class MenuScope(private val dismiss: () -> Unit) {
+private fun Modifier.menuClick(isCurrent: (() -> Boolean)?, select: () -> Unit): Modifier =
+    if (isCurrent == null) this else semantics {
+        onClick {
+            val allowed = isCurrent()
+            if (allowed) select()
+            allowed
+        }
+    }
+
+internal class MenuScope(private val dismiss: () -> Unit, private val isCurrent: (() -> Boolean)?) {
     @Composable
     fun MenuItem(label: String, tag: String, @DrawableRes icon: Int? = null, checked: Boolean = false, onClick: () -> Unit) {
+        val select = {
+            dismiss()
+            onClick()
+        }
         DropdownMenuItem(
             text = { Text(label) },
-            onClick = {
-                dismiss()
-                onClick()
-            },
-            modifier = Modifier.testTag(tag),
+            onClick = select,
+            modifier = Modifier.testTag(tag).menuClick(isCurrent, select),
             leadingIcon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
             trailingIcon = if (checked) ({ Icon(painterResource(R.drawable.ic_check), contentDescription = null) }) else null,
         )
