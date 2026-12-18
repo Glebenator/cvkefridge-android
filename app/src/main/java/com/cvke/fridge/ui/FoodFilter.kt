@@ -66,14 +66,17 @@ internal class FoodSelection(
 ) {
     private class Item(
         val food: FoodRow,
-        val selected: FoodRow?,
-        val estimated: Boolean,
-        val expiring: Boolean,
-        val expired: Boolean,
-    )
+        val selected: FoodRow? = food,
+        val estimated: Boolean = food.hasEstimate,
+        val expiring: Boolean = Freshness.EXPIRING in food.batchFreshness,
+        val expired: Boolean = Freshness.EXPIRED in food.batchFreshness,
+    ) {
+        val undated = Freshness.NO_EXPIRY_DATE in food.batchFreshness
+    }
 
     private val area = content.areas.firstOrNull { it.id == filter.areaId }
     private val items: List<Item>
+    private val selectedCount: Int
     private val categories = BooleanArray(Category.entries.size)
     private val initialCategory = filter.category
 
@@ -81,11 +84,14 @@ internal class FoodSelection(
         checkActive()
         val estimates = filter.copy(estimatedOnly = true, freshness = filter.freshness - Freshness.NO_EXPIRY_DATE)
         val inArea = ArrayList<Item>(area?.foodCount ?: content.foods.size)
+        var matches = 0
         for (food in content.foods) {
             checkActive()
             if (area != null && food.areaId != area.id) continue
             categories[food.category.ordinal] = true
-            inArea.add(select(food, filter, estimates, checkActive))
+            val item = if (filter.hasDateFilter) select(food, filter, estimates, checkActive) else Item(food)
+            if (item.selected != null) matches++
+            inArea.add(item)
         }
         if (sortKey != null) {
             val order = nullsLast(InventoryContent.order(sortKey, ascending))
@@ -97,6 +103,7 @@ internal class FoodSelection(
         }
         checkActive()
         items = inArea
+        selectedCount = matches
     }
 
     private fun select(food: FoodRow, filter: FoodFilter, estimates: FoodFilter, checkActive: () -> Unit): Item {
@@ -138,7 +145,7 @@ internal class FoodSelection(
         checkActive()
         val category = requestedCategory?.takeIf { categories[it.ordinal] }
         val text = query.trim()
-        val rows = ArrayList<FoodRow>()
+        val rows = if (text.isEmpty() && category == null) ArrayList<FoodRow>(selectedCount) else ArrayList()
         val counts = IntArray(Category.entries.size)
         var expiring = 0
         var expired = 0
@@ -152,7 +159,7 @@ internal class FoodSelection(
             if (category != null && food.category != category) continue
             if (item.expiring) expiring++
             if (item.expired) expired++
-            if (Freshness.NO_EXPIRY_DATE in food.batchFreshness) undated++
+            if (item.undated) undated++
             if (item.estimated) estimated++
             if (item.selected != null) rows.add(item.selected)
         }
