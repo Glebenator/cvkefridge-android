@@ -225,7 +225,7 @@ data class AddFoodForm(
         action(Products(products), areas, foods, today)
 
     fun action(products: Products, areas: List<StorageArea>, foods: FoodTable, today: CalendarDate): InventoryAction.AddFood? {
-        if (pendingName != null && foods.foods.isNotEmpty()) return null
+        if (pendingName != null) return null
         if (nameError() != null || barcodeConflict(products) != null || areas.none { it.id == storageAreaId }) return null
         val existing = product(products)
         val targetUnit = if (existing == null) unit else existing.unit

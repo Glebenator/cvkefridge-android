@@ -45,9 +45,11 @@ data class ScannedCode(val barcode: String, val date: CalendarDate? = null, val 
 }
 
 object ScannedFoods {
-    fun found(barcode: String, product: LookedUpProduct, foods: FoodTable, hints: StorageHints): Scanned {
+    fun found(
+        barcode: String, product: LookedUpProduct, foods: FoodTable, hints: StorageHints, checkActive: () -> Unit = {},
+    ): Scanned {
         val tagCategory = ProductCategories.of(product.categories)
-        val choice = FoodMatch.find(product.name, product.categories, foods)
+        val choice = if (foods.foods.isEmpty()) FoodChoice.None else FoodMatch.find(product.name, product.categories, foods, checkActive)
         val food = choice.food
         val pack = product.quantity?.let(PackQuantity::parse)
         return Scanned(

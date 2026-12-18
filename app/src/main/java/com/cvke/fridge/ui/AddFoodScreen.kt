@@ -84,8 +84,6 @@ import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class AddStock(val products: FoodSuggestions.Products, val inStock: Set<String>)
-
 @Composable
 fun AddFoodScreen(
     viewModel: FridgeViewModel,
@@ -103,24 +101,13 @@ fun AddFoodScreen(
     val formPhotos by viewModel.formPhotos.collectAsStateWithLifecycle()
     val recentHidden by viewModel.recentHidden.collectAsStateWithLifecycle()
     val ready = state as? FridgeUiState.Ready
-    if (ready == null) {
+    if (ready == null || (ready.stock == null && screen.productId != null)) {
         SubScreen(stringResource(R.string.add_food), onClose, snackbar, "add_food_screen", close = true) { NotReady(state, viewModel::load, it) }
         return
     }
-    LaunchedEffect(ready.foods) {
-        withContext(Dispatchers.Default) { FoodSuggestions.prepare(ready.foods) }
-    }
-    var stock by remember(ready.inventory) { mutableStateOf<AddStock?>(null) }
-    LaunchedEffect(ready.inventory) {
-        stock = withContext(Dispatchers.Default) {
-            AddStock(
-                FoodSuggestions.Products(ready.inventory.products),
-                ready.inventory.activeBatches.mapTo(HashSet()) { it.productId },
-            )
-        }
-    }
+    val stock = ready.stock
     val products = stock?.products ?: remember { FoodSuggestions.Products(emptyList()) }
-    val inStock = stock?.inStock.orEmpty()
+    val inStock = stock?.batches?.active.orEmpty()
     val areas = ready.inventory.storageAreas
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
@@ -130,7 +117,7 @@ fun AddFoodScreen(
         val existing = screen.productId?.let(ready.inventory::product)
         val initial = when {
             existing != null -> {
-                val values = AddAgain.values(ready.inventory, existing.id, forScan = scan != null)
+                val values = checkNotNull(stock).batches.values(existing.id, forScan = scan != null)
                 val repeat = AddFoodForm.again(existing, values, area, separator)
                 if (scan == null) repeat else repeat.copy(
                     barcode = scan.barcode,
@@ -145,9 +132,9 @@ fun AddFoodScreen(
         mutableStateOf(if (screen.openAreaId == area) initial.withArea(area) else initial)
     }
     val pending = form.pendingName
-    val matching = pending != null && ready.foods.foods.isNotEmpty()
-    LaunchedEffect(pending, ready.foods) {
-        if (pending != null && matching) {
+    val matching = pending != null
+    LaunchedEffect(pending, ready.foods, stock) {
+        if (pending != null && stock != null) {
             val snapshot = form
             val match = withContext(Dispatchers.Default) { snapshot.resolve(pending, ready.foods) }
             if (form.pendingName == pending) form = form.withMatch(match, ready.foods, areas)
@@ -380,7 +367,7 @@ fun AddFoodScreen(
                         form = if (product == null || scan != null || selected.product(products) != product) {
                             selected
                         } else {
-                            selected.again(AddAgain.values(ready.inventory, product.id), separator)
+                            selected.again(checkNotNull(stock).batches.values(product.id), separator)
                         }
                     },
                 )
