@@ -1,7 +1,9 @@
-// Connect the camera preview and image analysis to the scanner.
+// Connect the scanner preview to live analysis or a single photo in memory.
 package com.cvke.fridge.scan
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.media.Image
@@ -9,6 +11,7 @@ import android.os.SystemClock
 import android.util.Rational
 import android.view.Surface
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ExperimentalGetImage
@@ -27,6 +30,7 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import com.cvke.fridge.core.CalendarDate
@@ -65,6 +69,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
+internal fun Context.cameraGranted() =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
 enum class CameraStatus {
     STARTING,
 
@@ -89,14 +96,14 @@ interface FrameReader<T> {
 }
 
 class ScanCamera<T>(
-    private val reader: FrameReader<T>,
+    private val reader: FrameReader<T>?,
     resolution: PixelSize,
     stillCapture: Boolean = false,
-    private val onRead: ScanCamera<T>.(T) -> Unit,
+    private val onRead: ScanCamera<T>.(T) -> Unit = {},
 ) {
     private val preview = Preview.Builder().build()
 
-    private val analysis = ImageAnalysis.Builder()
+    private val analysis = if (reader == null) null else ImageAnalysis.Builder()
         .setResolutionSelector(
             ResolutionSelector.Builder()
                 .setResolutionStrategy(ResolutionStrategy(resolution, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
@@ -106,12 +113,17 @@ class ScanCamera<T>(
         .build()
 
     private val capture: ImageCapture? = if (stillCapture) {
-        ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build()
+        val builder = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        if (reader == null) {
+            val strategy = ResolutionStrategy(resolution, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+            builder.setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(strategy).build())
+        }
+        builder.build()
     } else {
         null
     }
 
-    private val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
+    private val analysisThread: ExecutorService? = if (reader == null) null else Executors.newSingleThreadExecutor()
 
     private val viewport = MutableStateFlow<Pair<Int, Int>?>(null)
 
@@ -127,6 +139,7 @@ class ScanCamera<T>(
 
     private var minZoomRatio = 1f
     private var camera: Camera? = null
+    private var application: Context? = null
     private var meteringPoints: SurfaceOrientedMeteringPointFactory? = null
 
     init {
@@ -134,13 +147,22 @@ class ScanCamera<T>(
             _surfaceRequest.value = request
             meteringPoints = SurfaceOrientedMeteringPointFactory(request.resolution.width.toFloat(), request.resolution.height.toFloat())
         }
-        analysis.setAnalyzer(analysisThread, ::analyze)
+        if (analysisThread != null) analysis?.setAnalyzer(analysisThread, ::analyze)
     }
 
     @Volatile
     var isPaused = false
 
+    private fun allowed(): Boolean {
+        if (application?.cameraGranted() == true) return true
+        _state.value = CameraUiState(status = CameraStatus.FAILED)
+        return false
+    }
+
     suspend fun run(context: Context, owner: LifecycleOwner): Unit = withContext(Dispatchers.Main.immediate) {
+        application = context.applicationContext
+        _state.value = CameraUiState()
+        if (!allowed()) return@withContext
         val provider = try {
             ProcessCameraProvider.awaitInstance(context)
         } catch (cancelled: CancellationException) {
@@ -157,6 +179,7 @@ class ScanCamera<T>(
     }
 
     private suspend fun bindAndWait(provider: ProcessCameraProvider, owner: LifecycleOwner, viewportSize: Pair<Int, Int>?) {
+        if (!allowed()) return
         val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA).firstOrNull { camera ->
             runCatching { provider.hasCamera(camera) }.getOrDefault(false)
         }
@@ -179,9 +202,9 @@ class ScanCamera<T>(
             minZoomRatio = state.minZoomRatio
             _state.update { it.copy(zoomRatio = state.zoomRatio, maxZoomRatio = state.maxZoomRatio) }
         }
-        bound.cameraInfo.cameraState.observe(owner, observer)
-        bound.cameraInfo.zoomState.observe(owner, zoomObserver)
         try {
+            bound.cameraInfo.cameraState.observe(owner, observer)
+            bound.cameraInfo.zoomState.observe(owner, zoomObserver)
             awaitCancellation()
         } finally {
             bound.cameraInfo.cameraState.removeObserver(observer)
@@ -197,19 +220,22 @@ class ScanCamera<T>(
     private fun bind(provider: ProcessCameraProvider, owner: LifecycleOwner, selector: CameraSelector, viewportSize: Pair<Int, Int>?): Camera? {
         val capture = capture
         if (capture == null || viewportSize == null) {
-            return runCatching { provider.bindToLifecycle(owner, selector, preview, analysis) }.getOrNull()
+            return runCatching { provider.bindToLifecycle(owner, selector, preview, checkNotNull(analysis)) }.getOrNull()
         }
         val port = ViewPort.Builder(Rational(viewportSize.first, viewportSize.second), displayRotation)
             .setScaleType(ViewPort.FILL_CENTER)
             .build()
-        for (useCases in listOf(listOf(preview, analysis, capture), listOf(preview, capture), listOf(preview, analysis))) {
+        val options = if (analysis == null) listOf(listOf(preview, capture))
+        else listOf(listOf(preview, analysis, capture), listOf(preview, capture), listOf(preview, analysis))
+        for (useCases in options) {
+            if (!allowed()) return null
             val group = UseCaseGroup.Builder().setViewPort(port).apply { useCases.forEach(::addUseCase) }.build()
             runCatching { provider.bindToLifecycle(owner, selector, group) }
                 .onSuccess { bound ->
                     _state.update { it.copy(canCapture = capture in useCases) }
                     return bound
                 }
-                .onFailure { provider.unbind(preview, analysis, capture) }
+                .onFailure { provider.unbind(*useCases.toTypedArray()) }
         }
         return null
     }
@@ -221,45 +247,56 @@ class ScanCamera<T>(
     fun setTargetRotation(rotation: Int) {
         displayRotation = rotation
         preview.targetRotation = rotation
-        analysis.targetRotation = rotation
+        analysis?.targetRotation = rotation
         capture?.targetRotation = rotation
     }
 
     suspend fun captureStill(): CapturedStill? = withContext(Dispatchers.Main.immediate) {
         val capture = capture
-        if (capture == null || !state.value.canCapture) return@withContext null
+        if (capture == null || !state.value.canCapture || !allowed()) return@withContext null
         suspendCancellableCoroutine { continuation ->
-            capture.takePicture(
-                Dispatchers.Default.asExecutor(),
-                object : ImageCapture.OnImageCapturedCallback() {
-                    override fun onCaptureSuccess(image: ImageProxy) {
-                        val still = try {
-                            image.toCapturedStill()
-                        } catch (_: Exception) {
-                            null
-                        } finally {
-                            image.close()
-                        }
-                        if (continuation.isActive) continuation.resume(still)
+            val callback = object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val still = try {
+                        if (continuation.isActive && allowed()) image.toCapturedStill() else null
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        image.close()
                     }
+                    continuation.resume(still) { _, unused, _ -> unused?.bitmap?.recycle() }
+                }
 
-                    override fun onError(exception: ImageCaptureException) {
-                        if (continuation.isActive) continuation.resume(null)
-                    }
-                },
-            )
+                override fun onError(exception: ImageCaptureException) {
+                    if (continuation.isActive) continuation.resume(null)
+                }
+            }
+            try {
+                capture.takePicture(Dispatchers.Default.asExecutor(), callback)
+            } catch (_: SecurityException) {
+                _state.value = CameraUiState(status = CameraStatus.FAILED)
+                continuation.resume(null)
+            }
         }
     }
 
-    fun setTorch(on: Boolean) {
+    private inline fun controlCamera(operation: (CameraControl) -> Unit) {
         val control = camera?.cameraControl ?: return
-        if (!state.value.hasTorch) return
+        if (!allowed()) return
+        try {
+            operation(control)
+        } catch (_: SecurityException) {
+            _state.value = CameraUiState(status = CameraStatus.FAILED)
+        }
+    }
+
+    fun setTorch(on: Boolean) = controlCamera { control ->
+        if (!state.value.hasTorch) return@controlCamera
         control.enableTorch(on)
         _state.update { it.copy(torchOn = on) }
     }
 
-    fun setZoom(ratio: Float) {
-        val control = camera?.cameraControl ?: return
+    fun setZoom(ratio: Float) = controlCamera { control ->
         val target = ratio.coerceIn(minZoomRatio, state.value.maxZoomRatio)
         control.setZoomRatio(target)
     }
@@ -268,29 +305,35 @@ class ScanCamera<T>(
         setZoom(state.value.zoomRatio * scaleFactor)
     }
 
-    fun focus(x: Float, y: Float) {
-        val control = camera?.cameraControl ?: return
-        val point = meteringPoints?.createPoint(x, y) ?: return
+    fun focus(x: Float, y: Float) = controlCamera { control ->
+        val point = meteringPoints?.createPoint(x, y) ?: return@controlCamera
         control.startFocusAndMetering(FocusMeteringAction.Builder(point).setAutoCancelDuration(3, TimeUnit.SECONDS).build())
     }
 
     fun close() {
-        analysis.clearAnalyzer()
-        reader.close()
-        analysisThread.shutdown()
+        isPaused = true
+        analysis?.clearAnalyzer()
+        reader?.close()
+        analysisThread?.shutdown()
     }
 
     @androidx.annotation.OptIn(ExperimentalGetImage::class)
     private fun analyze(proxy: ImageProxy) {
-        val image = proxy.image
-        if (isPaused || image == null) {
+        val result = try {
+            val image = proxy.image
+            if (isPaused || image == null || reader == null) null
+            else reader.read(image, proxy.imageInfo.rotationDegrees, proxy.cropRect.toPixelRect())
+        } catch (_: Exception) {
+            null
+        }
+        if (result == null) {
             proxy.close()
             return
         }
-        val crop = proxy.cropRect.toPixelRect()
-        reader.read(image, proxy.imageInfo.rotationDegrees, crop)
-            .addOnSuccessListener { result -> if (!isPaused) onRead(result) }
-            .addOnCompleteListener { proxy.close() }
+        result.addOnCompleteListener { task ->
+            proxy.close()
+            if (!isPaused && task.isSuccessful) onRead(task.result)
+        }
     }
 
     private companion object {

@@ -12,6 +12,23 @@ class ReceiptParserTest {
     private fun read(vararg lines: String) = ReceiptParser.read(lines.toList())
 
     @Test
+    fun separateOcrColumnsJoinOnThePrintedRowAndKeepAdjustmentSigns() {
+        val boxes = listOf(
+            RecognizedBox("$3.29", 190, 13, 230, 29),
+            RecognizedBox("$1.25", 190, 43, 230, 59),
+            RecognizedBox("1.25", 190, 70, 230, 86),
+            RecognizedBox("VOID", 6, 69, 46, 85),
+            RecognizedBox("-", 180, 75, 186, 81),
+            RecognizedBox("CORN", 52, 69, 93, 85),
+            RecognizedBox("RICE", 8, 10, 55, 26),
+            RecognizedBox("CORN", 8, 40, 55, 56),
+        )
+        val rows = receiptRows(boxes)
+        assertEquals(listOf("RICE $3.29", "CORN $1.25", "VOID CORN - 1.25"), rows)
+        assertEquals(listOf(ReceiptItem("Rice")), ReceiptParser.read(rows))
+    }
+
+    @Test
     fun separatePricesAndTaxFlagsDoNotBecomeFoodOrQuantities() {
         val found = read(
             "CENTRAL GROCERY", "125 FIRST AVE", "TILL 4", "2026-11-27 16:53", "000620385747 BUTTER   $ 4.20 F",
