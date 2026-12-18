@@ -1,9 +1,11 @@
 // Check consent on one emulator and verify offline split conflicts on two disposable emulators.
 package com.cvke.fridge
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -79,7 +81,12 @@ class HouseholdDeviceTest : DeviceTest() {
             assertEquals(allowed, app.hasLocalAccess())
             assertNull(runBlocking { app.householdKeys.load() })
             if (role == null) {
-                if (Build.VERSION.SDK_INT >= 37 && !allowed) dismissPermission()
+                if (Build.VERSION.SDK_INT >= 37 && !allowed) {
+                    dismissPermission()
+                    checkRecovery()
+                    scenario!!.recreate()
+                    checkRecovery()
+                }
                 tap("back")
                 waitFor(hasTestTag("settings_screen"))
                 assertEquals(before, runBlocking { changeLog.read() })
@@ -91,6 +98,18 @@ class HouseholdDeviceTest : DeviceTest() {
             scenario = null
             if (role != null) runBlocking { app.householdKeys.erase() }
         }
+    }
+
+    @RequiresApi(37)
+    private fun checkRecovery() {
+        waitFor(hasTestTag("sharing_denied"))
+        var canAsk = false
+        scenario!!.onActivity { canAsk = it.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) }
+        val tag = if (canAsk) "sharing_setup" else "sharing_settings"
+        waitFor(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        if (!canAsk) waitFor(hasText(app.getString(R.string.sharing_settings_help)))
+        assertFalse(app.hasLocalAccess())
     }
 
     private fun dismissPermission() {

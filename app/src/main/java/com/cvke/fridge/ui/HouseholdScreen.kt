@@ -50,6 +50,7 @@ import java.time.ZoneId
 @Composable
 internal fun HouseholdScreen(sharing: HouseholdSharing, onBack: () -> Unit) {
     val state by sharing.state.collectAsStateWithLifecycle()
+    val permission = rememberSharingPermission(state, sharing)
     fun back() {
         sharing.leaveSetup()
         onBack()
@@ -71,7 +72,7 @@ internal fun HouseholdScreen(sharing: HouseholdSharing, onBack: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge,
                 )
                 when (state.status) {
-                    SharingStatus.OFF, SharingStatus.ACCESS -> SharingConsent(state, sharing)
+                    SharingStatus.OFF, SharingStatus.ACCESS -> SharingConsent(state, permission)
                     SharingStatus.SETUP, SharingStatus.ADDRESS, SharingStatus.REVIEW_WIFI -> AddressForm(state, sharing)
                     SharingStatus.LISTENING -> {
                         LocalAddress(state)

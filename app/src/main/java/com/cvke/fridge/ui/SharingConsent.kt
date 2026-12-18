@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,22 +38,71 @@ import com.cvke.fridge.household.SharingState
 import com.cvke.fridge.household.SharingStatus
 import com.cvke.fridge.household.hasLocalAccess
 
+private enum class LocalAccess { GRANTED, CAN_ASK_AGAIN, NO_RATIONALE }
+
+internal class SharingPermission(
+    val required: Boolean,
+    val openSettings: Boolean,
+    val missingSettings: Boolean,
+    val onClick: () -> Unit,
+)
+
 @Composable
-internal fun SharingConsent(state: SharingState, sharing: HouseholdSharing) {
+internal fun rememberSharingPermission(state: SharingState, sharing: HouseholdSharing): SharingPermission {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    fun read() = when {
+        context.hasLocalAccess() -> LocalAccess.GRANTED
+        activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) == true ->
+            LocalAccess.CAN_ASK_AGAIN
+        else -> LocalAccess.NO_RATIONALE
+    }
     val denied = state.status == SharingStatus.ACCESS
-    var returning by rememberSaveable { mutableStateOf(false) }
+    var access by remember(context, activity, denied) { mutableStateOf(read()) }
+    var resumePair by rememberSaveable { mutableStateOf(false) }
+    var returned by rememberSaveable { mutableStateOf(false) }
     var missing by rememberSaveable { mutableStateOf(false) }
     fun proceed() {
-        if (state.paired) sharing.retry() else sharing.setup()
+        if (resumePair) sharing.retry() else sharing.setup()
     }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { proceed() }
-    LifecycleResumeEffect(Unit) {
-        if (returning && context.hasLocalAccess()) proceed()
-        returning = false
+    fun result() {
+        access = read()
+        returned = true
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { result() }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result() }
+    LifecycleResumeEffect(returned) {
+        access = read()
+        if (returned) {
+            returned = false
+            if (access == LocalAccess.GRANTED || sharing.state.value.status != SharingStatus.ACCESS) proceed()
+        }
         onPauseOrDispose {}
     }
+    fun useSettings() = denied && access == LocalAccess.NO_RATIONALE
+    return SharingPermission(access != LocalAccess.GRANTED, useSettings(), missing) {
+        resumePair = state.paired
+        access = read()
+        when {
+            access == LocalAccess.GRANTED -> proceed()
+            useSettings() -> {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
+                try {
+                    missing = false
+                    settings.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    missing = true
+                } catch (_: SecurityException) {
+                    missing = true
+                }
+            }
+            Build.VERSION.SDK_INT >= 37 -> request.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+}
+
+@Composable
+internal fun SharingConsent(state: SharingState, permission: SharingPermission) {
     if (!state.paired) {
         Text(stringResource(R.string.sharing_wifi_body))
         SurfaceCard(Modifier.fillMaxWidth().testTag("sharing_disclosure")) {
@@ -65,35 +115,21 @@ internal fun SharingConsent(state: SharingState, sharing: HouseholdSharing) {
         Text(stringResource(R.string.sharing_combine))
         Text(stringResource(R.string.sharing_agreement))
     }
-    val ask = Build.VERSION.SDK_INT >= 37 && !context.hasLocalAccess()
-    val settings = ask && denied &&
-        activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) != true
-    if (ask) Text(stringResource(R.string.sharing_explain))
+    val denied = state.status == SharingStatus.ACCESS && permission.required
+    val settings = permission.openSettings
+    if (permission.required) Text(stringResource(R.string.sharing_explain))
     if (denied) Text(stringResource(R.string.sharing_denied), Modifier.testTag("sharing_denied"))
-    if (settings) Text(stringResource(if (missing) R.string.sharing_settings_missing else R.string.sharing_settings_help))
+    if (settings) {
+        val help = if (permission.missingSettings) R.string.sharing_settings_missing else R.string.sharing_settings_help
+        Text(stringResource(help))
+    }
     val label = when {
         settings -> R.string.camera_open_settings
         denied -> R.string.sharing_permission
         else -> R.string.sharing_setup
     }
     Button(
-        onClick = {
-            when {
-                context.hasLocalAccess() -> proceed()
-                settings -> {
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + context.packageName).toUri())
-                    try {
-                        returning = true
-                        context.startActivity(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        missing = true
-                    } catch (_: SecurityException) {
-                        missing = true
-                    }
-                }
-                Build.VERSION.SDK_INT >= 37 -> request.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-            }
-        },
+        onClick = permission.onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(if (settings) "sharing_settings" else "sharing_setup"),
     ) { Text(stringResource(label)) }
 }
