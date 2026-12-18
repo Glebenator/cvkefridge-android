@@ -383,7 +383,7 @@ object FoodMatch {
         fun isAgainst(form: FoodEntry): Boolean {
             if (isOtherPreparation(product, tags, form) || namesOtherProduct(name, heads, tags, form, all)) return true
 
-            if (form.alternativeNames && (form.name - connectors).none(words::contains)) return true
+            if (!form.namesAlternative(words)) return true
             return namesSecondFood(name.text, product, form, forms, heads, all)
         }
 
@@ -481,12 +481,15 @@ object FoodMatch {
 
     fun stated(text: String, foods: FoodTable): List<Food> {
         if (text.length > Names.MAX_FOOD_LENGTH || isPetProduct(text)) return emptyList()
-        val split = parseTerms(text)
+        val all = index(foods)
+        val parsed = parseFoodName(text, all)
+        if (parsed.added.isNotEmpty()) return emptyList()
+        val split = parsed.text
         val words = split.words - connectors
-        if (words.isEmpty()) return emptyList()
-        return index(foods).candidates(split.words)
-            .filter { it.terms.any(split.words::containsAll) && it.vocabulary.containsAll(words) && !it.contradicts(split) }
-            .map { it.food }
+        if (words.isEmpty() || split.words in split.reversed) return emptyList()
+        return all.candidates(split.words).filter { entry ->
+            entry.vocabulary.containsAll(words) && entry.namesAlternative(words) && !entry.contradicts(split)
+        }.map { it.food }
     }
 
     fun keeps(food: Food, name: String, foods: FoodTable): Boolean {
@@ -496,7 +499,7 @@ object FoodMatch {
         val words = typed.text.words
         if (words.isEmpty() || words in typed.text.reversed) return false
         val own = all.byId[food.id] ?: FoodEntry(food)
-        if (own.contradicts(typed.text, added = typed.added, notForms = typed.notForms)) return false
+        if (!own.namesAlternative(words) || own.contradicts(typed.text, added = typed.added, notForms = typed.notForms)) return false
         if (typed.added.isEmpty() && own.terms.any { it == words && it !in typed.text.reversed }) return true
         if (all.termsIn(words).isNotEmpty()) {
             val match = identified(typed, null, all, all.candidates(words), emptyList(), source = Source.SELECTED)

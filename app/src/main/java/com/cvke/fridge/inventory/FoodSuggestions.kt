@@ -1,86 +1,214 @@
-// Find inventory products and table foods for a name.
+// Suggest saved products and food labels without assigning an expiry date.
 package com.cvke.fridge.inventory
 
+import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
-import com.cvke.fridge.inventory.Names.words
+import com.cvke.fridge.core.StorageKind
+import com.cvke.fridge.lookup.FoodEntry
+import com.cvke.fridge.lookup.FoodMatch
+import com.cvke.fridge.lookup.foodWord
+import com.cvke.fridge.lookup.isPetProduct
+import com.cvke.fridge.lookup.singular
+import com.cvke.fridge.lookup.withoutAccents
 
 sealed interface Suggestion {
     data class OfProduct(val product: Product) : Suggestion
-
     data class OfFood(val food: Food, val alias: String? = null) : Suggestion
 }
 
 object FoodSuggestions {
     private const val MAX_PRODUCTS = 2
-
     private const val MAX_SAME_NAME = 2
-
     private const val MIN_TYPO_LENGTH = 4
+    private const val MIN_CHANGED_LENGTH = 6
+    private val amount = Regex("""^(?:\d+(?:[.,]\d+)?(?:\s*(?:kg|g|mg|l|ml|cl|dl|oz|lbs?|pcs?|packs?))?|half(?: an?)?)\s+""")
+    private val count = Regex("""\s+[x×]\s*\d+$""")
+    private val descriptions = Regex("""^(?:organic|natural|pure|mature)\s+""")
+    private val colours = setOf("red", "green", "yellow", "orange")
+    private val foreignNames = setOf("brot", "pollo")
+    private val prepared = setOf("smoked", "dried", "dry", "canned", "frozen", "roasted", "cooked", "boiled", "instant", "mix")
+    private val specific = setOf("bar", "jar", "shredded", "deli", "luncheon", "powder")
+    private val basic = setOf("fresh", "live", "whole", "raw", "plain", "commercial")
 
-    private data class Match(val rank: Int, val alias: String? = null)
-
-    private fun rank(text: String, name: String, aliases: List<String>, keywords: List<String>): Match? {
-        val lowName = name.lowercase()
-        if (lowName == text) return Match(0)
-        aliases.firstOrNull { it == text }?.let { return Match(0, it) }
-        if (lowName.startsWith(text)) return Match(1)
-        aliases.firstOrNull { it.startsWith(text) }?.let { return Match(2, it) }
-        val nameWords = words(lowName)
-        if (nameWords.any { it.startsWith(text) }) return Match(3)
-        aliases.firstOrNull { alias -> words(alias).any { it.startsWith(text) } }?.let { return Match(4, it) }
-        if (keywords.any { it.lowercase().startsWith(text) }) return Match(5)
-        if (text.length < MIN_TYPO_LENGTH || ' ' in text) return null
-        if ((nameWords + keywords.flatMap(::words)).any { closeTo(text, it) }) return Match(6)
-        return aliases.firstOrNull { alias -> words(alias).any { closeTo(text, it) } }?.let { Match(6, it) }
+    private enum class Rank {
+        WHOLE, EXACT, DESCRIBED, WORD, ALIAS_WORD, PREPARED, NAME_START, ALIAS_START, NAME_PART, ALIAS_PART, KEYWORD,
+        MISSPELLED, MISSPELLED_WORD, MISSPELLED_ALIAS_WORD,
     }
 
-    private fun closeTo(text: String, word: String): Boolean =
-        changes(text, word) <= 1 || (word.length > text.length && changes(text, word.take(text.length)) <= 1)
+    private class Label(val text: String) {
+        val words = Names.words(withoutAccents(text))
+        val stems = words.map(::foodWord)
+        val plain = words.joinToString(" ")
+
+        fun contains(query: Label, partial: Boolean): Boolean {
+            if (query.words.size > words.size) return false
+            for (start in 0..words.size - query.words.size) {
+                val matched = query.words.indices.all { index ->
+                    if (partial && index == query.words.lastIndex) words[start + index].startsWith(query.words[index])
+                    else stems[start + index] == query.stems[index]
+                }
+                if (matched) return true
+            }
+            return false
+        }
+
+        fun typo(query: Label): Boolean {
+            if (query.words.size == 1) return words.any { isTypo(query.words.first(), it, false) }
+            if (query.words.size != words.size) return false
+            val different = words.indices.singleOrNull { stems[it] != query.stems[it] } ?: return false
+            return isTypo(query.words[different], words[different], true)
+        }
+    }
+
+    private class Row(entry: FoodEntry) {
+        val food = entry.food
+        val name = Label(food.name)
+        val aliases = food.aliases.map(::Label).filter { alias ->
+            entry.namesAlternative(alias.stems)
+        }
+        val keywords = food.keywords.map(::Label).filter { label -> label.stems.none(entry.negated::contains) }
+        private val label = entry.name + entry.subtitleWords
+        val whole = entry.subtitleWords == setOf("whole")
+        val preparation = label.intersect(prepared)
+        val frozen = food.usualKind == StorageKind.FREEZER
+        val preference = when {
+            label.any(specific::contains) -> 2
+            food.category == Category.PRODUCE || label.any(basic::contains) -> 0
+            else -> 1
+        }
+
+        fun initials(): Set<Char> = (listOf(name) + aliases + keywords)
+            .flatMapTo(HashSet()) { label -> label.words.map { it.first() } }
+    }
+
+    private class Labels(val table: FoodTable) {
+        val byInitial = buildMap<Char, MutableList<Row>> {
+            for (entry in FoodMatch.index(table).entries) {
+                val row = Row(entry)
+                for (initial in row.initials()) getOrPut(initial) { ArrayList() }.add(row)
+            }
+        }
+    }
+
+    @Volatile
+    private var labels: Labels? = null
+
+    private fun labels(foods: FoodTable): Labels = labels?.takeIf { it.table === foods } ?: Labels(foods).also {
+        if (foods.foods.isNotEmpty()) labels = it
+    }
+
+    private data class Match(val rank: Rank, val alias: String? = null)
+
+    private fun rank(query: Label, row: Row, stated: Boolean): Match? {
+        val plain = query.stems.size == 1
+        val unrequested = plain && (row.frozen || row.preparation.any { it != query.stems.first() })
+        val exact = if (unrequested) Rank.PREPARED else Rank.EXACT
+        val word = if (unrequested) Rank.PREPARED else Rank.WORD
+        if (row.name.stems == query.stems) return Match(if (row.whole && !unrequested) Rank.WHOLE else exact)
+        row.aliases.firstOrNull { it.stems == query.stems }?.let { return Match(exact, it.text) }
+        if (stated) return Match(Rank.DESCRIBED)
+        if (row.name.contains(query, partial = false)) return Match(word)
+        row.aliases.firstOrNull { it.contains(query, partial = false) }?.let { return Match(if (unrequested) Rank.PREPARED else Rank.ALIAS_WORD, it.text) }
+        if (row.name.plain.startsWith(query.plain)) return Match(Rank.NAME_START)
+        row.aliases.firstOrNull { it.plain.startsWith(query.plain) }?.let { return Match(Rank.ALIAS_START, it.text) }
+        if (row.name.contains(query, partial = true)) return Match(Rank.NAME_PART)
+        row.aliases.firstOrNull { it.contains(query, partial = true) }?.let { return Match(Rank.ALIAS_PART, it.text) }
+        if (row.keywords.any { it.plain.startsWith(query.plain) }) return Match(Rank.KEYWORD)
+        val nameTypo = row.name.typo(query)
+        if (nameTypo && row.name.words.size == query.words.size) return Match(Rank.MISSPELLED)
+        val alias = row.aliases.firstOrNull { it.words.size == query.words.size && it.typo(query) }
+        if (alias != null) return Match(Rank.MISSPELLED, alias.text)
+        if (nameTypo) return Match(Rank.MISSPELLED_WORD)
+        return row.aliases.firstOrNull { it.typo(query) }?.let { Match(Rank.MISSPELLED_ALIAS_WORD, it.text) }
+    }
+
+    private fun isTypo(typed: String, word: String, phrase: Boolean): Boolean {
+        if (typed.length < MIN_TYPO_LENGTH || typed.first() != word.first()) return false
+        fun close(target: String): Boolean {
+            if (changes(typed, target) != 1) return false
+            if (typed.length != target.length) return true
+            val minimum = if (phrase) MIN_CHANGED_LENGTH - 1 else MIN_CHANGED_LENGTH
+            return typed.length >= minimum || typed.indices.count { typed[it] != target[it] } == 2
+        }
+        return close(word) || singular(word).let { it != word && close(it) }
+    }
 
     internal fun changes(a: String, b: String): Int {
         if (a == b) return 0
         if (kotlin.math.abs(a.length - b.length) > 1) return 2
         val i = (0 until minOf(a.length, b.length)).firstOrNull { a[it] != b[it] } ?: return 1
         val oneEdit = when {
-            a.length > b.length -> a.drop(i + 1) == b.drop(i)
-            b.length > a.length -> a.drop(i) == b.drop(i + 1)
-            a.drop(i + 1) == b.drop(i + 1) -> true
-            else -> a[i] == b[i + 1] && a[i + 1] == b[i] && a.drop(i + 2) == b.drop(i + 2)
+            a.length > b.length -> a.regionMatches(i + 1, b, i, b.length - i)
+            b.length > a.length -> a.regionMatches(i, b, i + 1, a.length - i)
+            a.regionMatches(i + 1, b, i + 1, a.length - i - 1) -> true
+            else -> a[i] == b[i + 1] && a[i + 1] == b[i] && a.regionMatches(i + 2, b, i + 2, a.length - i - 2)
         }
         return if (oneEdit) 1 else 2
     }
 
-    fun find(query: String, products: List<Product>, foods: FoodTable, limit: Int = 4, exclude: List<String> = emptyList()): List<Suggestion> {
-        val text = Names.clean(query).lowercase()
-        if (text.length < 2 || limit <= 0) return emptyList()
-
-        val foundProducts = products
-            .mapNotNull { product -> rank(text, product.name, emptyList(), emptyList())?.let { it.rank to product } }
-            .sortedWith(
-                compareBy<Pair<Int, Product>> { it.first }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }
-                    .thenBy { it.second.id },
-            )
-            .take(minOf(MAX_PRODUCTS, limit))
-            .map { Suggestion.OfProduct(it.second) }
-
-        val taken = foundProducts.mapNotNullTo(HashSet()) { it.product.foodId }
-        val known = products.mapNotNullTo(HashSet()) { it.foodId }
-        val perName = HashMap<String, Int>()
-        val foundFoods = foods.foods
-            .filter { it.id !in taken && it.id !in exclude }
-            .mapNotNull { food -> rank(text, food.name, food.aliases, food.keywords)?.let { it to food } }
-            .sortedWith(compareBy({ it.first.rank }, { it.second.id !in known }, { !it.second.common }))
-            .filter { (_, food) ->
-                val key = food.name.lowercase()
-                val count = perName.getOrDefault(key, 0)
-                perName[key] = count + 1
-                count < MAX_SAME_NAME
+    private fun products(query: Label, products: List<Product>, limit: Int): List<Suggestion.OfProduct> = products
+        .mapNotNull { product ->
+            val name = Label(product.name)
+            val rank = when {
+                name.plain == query.plain -> Rank.EXACT
+                name.plain.startsWith(query.plain) -> Rank.NAME_START
+                name.contains(query, partial = true) -> Rank.NAME_PART
+                name.typo(query) -> Rank.MISSPELLED
+                else -> return@mapNotNull null
             }
-            .take(limit - foundProducts.size)
-            .map { (match, food) -> Suggestion.OfFood(food, match.alias) }
-        return foundProducts + foundFoods
+            rank to product
+        }
+        .sortedWith(
+            compareBy<Pair<Rank, Product>> { it.first }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second.name }
+                .thenBy { it.second.id },
+        )
+        .take(minOf(MAX_PRODUCTS, limit))
+        .map { Suggestion.OfProduct(it.second) }
+
+    fun find(
+        query: String,
+        products: List<Product>,
+        foods: FoodTable,
+        limit: Int = 4,
+        exclude: List<String> = emptyList(),
+    ): List<Suggestion> {
+        if (query.length > Names.MAX_FOOD_LENGTH || limit <= 0) return emptyList()
+        val text = Names.clean(query).lowercase()
+        val original = Label(text)
+        if (original.plain.length < 2) return emptyList()
+        val saved = products(original, products, limit)
+        if (saved.size == limit || foods.foods.isEmpty() || isPetProduct(text)) return saved
+        val cleaned = text.replace(amount, "").replace(count, "").replace(descriptions, "")
+        val label = Label(FoodMatch.index(foods).joinCompound(cleaned))
+        if (label.plain.length < 2 || label.plain in foreignNames) return saved
+
+        val stated = if (label.words.size == 1) emptySet() else FoodMatch.stated(cleaned, foods).mapTo(HashSet()) { it.id }
+        val coloured = if (label.words.size == 2 && label.words.first() in colours) label.stems.last() else null
+        val taken = saved.mapNotNullTo(HashSet()) { it.product.foodId } + exclude
+        val known = products.mapNotNullTo(HashSet()) { it.foodId }
+        val index = labels(foods).byInitial
+        val candidates = if (coloured == null) index[label.plain.first()].orEmpty()
+        else (index[label.plain.first()].orEmpty() + index[coloured.first()].orEmpty()).distinct()
+        val perName = HashMap<String, Int>()
+        val matches = candidates.mapNotNull { row ->
+            if (row.food.id in taken) return@mapNotNull null
+            val colour = coloured != null && row.food.category == Category.PRODUCE && row.name.stems.singleOrNull() == coloured
+            val match = rank(label, row, colour || row.food.id in stated) ?: return@mapNotNull null
+            match to row
+        }
+        val found = matches.sortedWith(
+            compareBy<Pair<Match, Row>> { it.first.rank }
+                .thenBy { it.second.food.id !in known }
+                .thenBy { !it.second.food.common }
+                .thenBy { if (it.first.rank in Rank.NAME_START..Rank.ALIAS_PART) 0 else it.second.preference },
+        ).asSequence().filter { (_, row) ->
+            val count = perName.getOrDefault(row.name.plain, 0)
+            perName[row.name.plain] = count + 1
+            count < MAX_SAME_NAME
+        }.take(limit - saved.size).map { (match, row) -> Suggestion.OfFood(row.food, match.alias) }
+        return saved + found
     }
 }

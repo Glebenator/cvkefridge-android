@@ -64,7 +64,10 @@ internal class FoodEntry(val food: Food, val position: Int = -1) {
         required = labelForms + if (shelfStable) setOf(SHELF_STABLE) else emptySet()
     }
 
-    val alternativeNames = "or" in name
+    private val alternativeNames = "or" in name
+
+    fun namesAlternative(words: Collection<String>): Boolean = !alternativeNames || name.any { it !in connectors && it in words }
+
     val madeAtHome: Boolean = food.category == Category.LEFTOVERS || HOMEMADE in name + subtitleWords ||
         ((name + subtitleWords).any(homeWords::contains) && vocabulary.none(shopWords::contains))
 

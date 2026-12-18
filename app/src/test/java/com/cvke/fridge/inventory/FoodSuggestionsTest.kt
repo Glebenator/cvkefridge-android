@@ -13,7 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FoodSuggestionsTest {
-    private val table = FoodTable.decode(File("../spec/foods.json").readText())
+    private companion object {
+        val table = FoodTable.decode(File("../spec/foods.json").readText())
+    }
 
     private fun ids(query: String, products: List<Product> = emptyList(), foods: FoodTable = table): List<String> =
         FoodSuggestions.find(query, products, foods).map {
@@ -91,5 +93,69 @@ class FoodSuggestionsTest {
         val b = Food("b", "Beans", "dried", Category.OTHER, emptyList(), emptyMap(), common = true)
         val c = Food("c", "Beetroot", null, Category.PRODUCE, emptyList(), emptyMap())
         assertEquals(listOf("b", "a", "c"), ids("be", foods = FoodTable(listOf(a, b, c))))
+    }
+
+    @Test
+    fun aPlainNameSuggestsTheFreshFoodBeforeTheProcessedForm() {
+        val expectations = mapOf(
+            "turkey" to "fk-114", "lobster" to "fk-158", "olives" to "fk-352", "corn" to "fk-282",
+            "red pepper" to "fk-296", "cherry" to "fk-483", "blackberry" to "fk-253", "cake" to "fk-197",
+            "pizza" to "fk-175", "coconut" to "fk-258", "beans" to "fk-273", "bean" to "fk-273",
+        )
+        for (foods in listOf(table, FoodTable(table.foods.reversed()))) {
+            for ((query, expected) in expectations) assertEquals(query, expected, ids(query, foods = foods).firstOrNull())
+            assertTrue(ids("fish", foods = foods).first() in listOf("fk-144", "fk-146"))
+            assertTrue(ids("peanut", foods = foods).first() in listOf("fk-441", "fk-442"))
+        }
+        val deli = Product("p", "Lunch slices", Category.MEAT, null, null, "fk-514")
+        assertEquals("fk-114", ids("turkey", listOf(deli)).first())
+        assertEquals("fk-514", ids("deli turkey").first())
+        assertEquals("fk-571", ids("frozen pizza").first())
+    }
+
+    @Test
+    fun aSpellingCorrectionNeedsACompleteWordOrPhrase() {
+        val otherNames = listOf("beer", "custard", "bologna", "sake", "dill", "sweetener", "coke", "Pepsi", "Brot", "leche", "pollo")
+        for (query in otherNames) assertEquals(query, emptyList<String>(), ids(query))
+        val corrections = mapOf(
+            "bred" to "fk-195", "mlik" to "fk-27", "potatos" to "fk-297", "chiken breast" to "fk-117",
+            "penut butter" to "fk-387", "creem cheese" to "fk-10", "cheeze" to "fk-3", "swis chard" to "fk-550",
+        )
+        for ((query, expected) in corrections) assertEquals(query, expected, ids(query).firstOrNull())
+        val chicken = FoodSuggestions.find("chiken breast", emptyList(), table).first() as Suggestion.OfFood
+        assertEquals("chicken breast", chicken.alias)
+        assertTrue(ids("siws chard").isEmpty())
+        assertTrue(ids("creem cheeze").isEmpty())
+    }
+
+    @Test
+    fun wordsThatStateTheFormTakePriority() {
+        val cases = mapOf(
+            "UHT Milk" to "fk-644", "tea bags" to "fk-410", "beef steak" to "fk-40", "brown rice" to "fk-339",
+            "white rice" to "fk-338", "fresh basil" to "fk-509", "lamb chops" to "fk-51", "instant coffee" to "fk-402",
+            "lactose-free milk" to "fk-543", "hard boiled eggs" to "fk-23", "shredded cheddar" to "fk-5",
+            "cheddar block" to "fk-3", "dry pasta" to "fk-335", "rolled oats" to "fk-375", "maple sy" to "fk-533",
+        )
+        for ((query, expected) in cases) assertEquals(query, expected, ids(query).firstOrNull())
+        assertEquals(listOf("fk-82", "fk-87"), ids("canned ham"))
+        for (query in listOf("milk chocolate", "uht cheese", "leftover chicken curry", "opened jar of pesto", "cat food", "oat milk")) {
+            assertTrue(query, ids(query).isEmpty())
+        }
+    }
+
+    @Test
+    fun quantitiesAccentsAndPunctuationDoNotHideTheName() {
+        val cases = mapOf(
+            "2 l milk" to "fk-27", "eggs x12" to "fk-21", "500g chicken breast" to "fk-117", "6 eggs" to "fk-21",
+            "1kg rice" to "fk-338", "half an onion" to "fk-294", "organic whole milk" to "fk-27", "müsli" to "fk-555",
+            "egg plant" to "fk-284", "ice-cream" to "fk-317", "hot-dog" to "fk-98", "🥛 milk" to "fk-27", "milk 🥛" to "fk-27",
+        )
+        for ((query, expected) in cases) assertEquals(query, expected, ids(query).firstOrNull())
+        assertTrue(ids("pâté").isNotEmpty())
+        assertEquals(ids("pate"), ids("pâté"))
+        assertEquals(ids("creme fraiche"), ids("crème fraîche"))
+        for (query in listOf("café", "jamón", "Philadelphia", "Oatly", "Kerrygold", "Alpro", "Lurpak", "🥛", " ".repeat(100))) {
+            assertTrue(query, ids(query).isEmpty())
+        }
     }
 }
