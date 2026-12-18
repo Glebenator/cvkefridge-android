@@ -29,6 +29,7 @@ import com.cvke.fridge.inventory.NewChanges
 import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.Planned
 import com.cvke.fridge.inventory.RecentFood
+import com.cvke.fridge.inventory.ReceiptReview
 import com.cvke.fridge.inventory.ScannedDate
 import com.cvke.fridge.lookup.LookupFailure
 import com.cvke.fridge.lookup.LookupResult
@@ -131,6 +132,15 @@ internal fun MutableStateFlow<FormWrite>.beginSave(token: String): Boolean {
     return compareAndSet(previous, FormWrite.Saving(token))
 }
 
+internal class ReceiptSession(val openAreaId: String?) {
+    private val _review = MutableStateFlow<ReceiptReview?>(null)
+    val review = _review.asStateFlow()
+
+    fun update(previous: ReceiptReview?, next: ReceiptReview) {
+        _review.compareAndSet(previous, next)
+    }
+}
+
 class FridgeViewModel(
     private val changeLog: ChangeLogStore,
     private val phoneId: PhoneId,
@@ -164,6 +174,17 @@ class FridgeViewModel(
 
     private val _formWrite = MutableStateFlow<FormWrite>(FormWrite.Idle)
     val formWrite: StateFlow<FormWrite> = _formWrite.asStateFlow()
+
+    internal var receipt: ReceiptSession? = null
+        private set
+
+    internal fun startReceipt(openAreaId: String?) {
+        receipt = ReceiptSession(openAreaId)
+    }
+
+    internal fun closeReceipt() {
+        receipt = null
+    }
 
     private val _lookup = MutableStateFlow<LookupState>(LookupState.Idle)
     val lookup: StateFlow<LookupState> = _lookup.asStateFlow()

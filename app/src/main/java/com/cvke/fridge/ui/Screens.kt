@@ -20,6 +20,9 @@ sealed interface Screen : NavKey {
     data class Scan(val openAreaId: String? = null, val draftPhoto: String? = null) : Screen
 
     @Serializable
+    data object Receipt : Screen
+
+    @Serializable
     data class ScanDate(val formToken: String) : Screen
 
     @Serializable

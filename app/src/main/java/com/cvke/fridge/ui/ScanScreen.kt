@@ -213,6 +213,7 @@ internal fun ScannerScaffold(
     onScanWindow: ((ScanWindowSpec) -> Unit)? = null,
     actions: @Composable (CameraUiState) -> Unit = {},
     overlay: @Composable () -> Unit = {},
+    cameraControls: @Composable (CameraUiState) -> Unit = {},
     panel: @Composable (CameraUiState) -> Unit,
 ) {
     val state by camera.state.collectAsStateWithLifecycle()
@@ -276,6 +277,7 @@ internal fun ScannerScaffold(
                             .testTag(config.panelTag),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (granted) cameraControls(state)
                         panel(if (granted) state else CameraUiState())
                     }
                 }
