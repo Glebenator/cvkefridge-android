@@ -16,7 +16,10 @@ object AppearanceSettingsSerializer : Serializer<AppearanceSettings> by
     JsonSerializer(AppearanceSettings(), AppearanceSettings.serializer(), "appearance")
 
 @Serializable
-data class RecentSettings(val hidden: Map<String, Long> = emptyMap())
+data class RecentSettings(
+    val hidden: Map<String, Long> = emptyMap(),
+    val receiptNames: Map<String, String> = emptyMap(),
+)
 
 object RecentSettingsSerializer : Serializer<RecentSettings> by
     JsonSerializer(RecentSettings(), RecentSettings.serializer(), "recent")

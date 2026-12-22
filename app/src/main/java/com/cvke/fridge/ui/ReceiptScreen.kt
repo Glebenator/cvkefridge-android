@@ -86,6 +86,7 @@ internal fun ReceiptScreen(
     if (review == null) {
         ReceiptCapture(
             ready, session.openAreaId, separator, readsWithoutCamera,
+            corrections = { viewModel.receiptNames.value },
             onReview = { if (viewModel.receipt === session) session.update(null, it) },
             onClose = onClose,
         )
@@ -107,11 +108,11 @@ internal fun ReceiptScreen(
     if (index != null) {
         key(index) {
             ReceiptItemEditor(
-                viewModel, ready, review.lines.getOrNull(index)?.form, session.openAreaId,
+                viewModel, ready, review.lines.getOrNull(index), session.openAreaId,
                 snackbar, onManageAreas, onScanDate, onClose = ::back,
-                onApply = { form, separate ->
+                onApply = { form, separate, rememberName ->
                     if (active() && editing == index) {
-                        session.update(review, review.edit(index, form, separate))
+                        session.update(review, review.edit(index, form, separate, rememberName))
                         editing = null
                         list.requestScrollToItem(index + 1)
                     }
@@ -233,6 +234,9 @@ private fun ReceiptRow(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(name, style = MaterialTheme.typography.titleMedium)
+                    if (line.suggested) {
+                        Text(stringResource(R.string.receipt_suggestion, line.scannedName.orEmpty()), style = MaterialTheme.typography.bodyMedium)
+                    }
                     if (area != null) {
                         Text(
                             if (amount == null) area.name else stringResource(R.string.receipt_quantity_area, quantityText(amount, form.unit), area.name),

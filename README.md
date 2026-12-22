@@ -145,6 +145,12 @@ The reader accepts item codes before or after the name. It uses prices to find t
 payment details and removes a matching purchase for a void or a refund. A damaged name stays unchecked.
 Save writes only the selected food entries. One Undo removes the whole purchase.
 
+If you correct a name, you can ask this phone to remember the correction. On the next receipt the app shows
+the suggestion next to the original label. Check it before you include it. This also works if you saved the
+printed name before. Save the printed name again to stop that suggestion. The phone keeps up to 128 pairs
+of label hashes and purchase IDs in local settings. It does
+not share them or include them in a backup. Use "Forget receipt corrections" in Settings to remove them.
+
 ## The scanner and the product lookup
 
 - **The scanner.** A camera preview (CameraX, `CameraXViewfinder` of `camera-compose`) and the barcode reader of ML Kit

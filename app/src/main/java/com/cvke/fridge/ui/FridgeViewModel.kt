@@ -27,6 +27,7 @@ import com.cvke.fridge.household.PhoneLink
 import com.cvke.fridge.household.ShareSession
 import com.cvke.fridge.household.SharedInventory
 import com.cvke.fridge.inventory.AddAgain
+import com.cvke.fridge.inventory.AddReceipt
 import com.cvke.fridge.inventory.BatchSplits
 import com.cvke.fridge.inventory.FoodCatalog
 import com.cvke.fridge.inventory.FoodStock
@@ -217,6 +218,12 @@ class FridgeViewModel internal constructor(
 
     val recentHidden = recentStore.asState(RecentSettingsSerializer.defaultValue, emptyMap()) { it.hidden }
 
+    internal val receiptNames = recentStore.asState(RecentSettingsSerializer.defaultValue, emptyMap()) { it.receiptNames }
+
+    fun forgetReceiptNames() = settingsAction {
+        recentStore.updateData { it.copy(receiptNames = emptyMap()) }
+    }
+
     private fun <T, R> DataStore<T>.asState(default: T, initial: R, transform: (T) -> R): StateFlow<R> = data
         .catch { failure -> if (failure is IOException) emit(default) else throw failure }
         .map { transform(it) }
@@ -384,7 +391,18 @@ class FridgeViewModel internal constructor(
                     return@launch fail(NoticeMessage.StockChanged)
                 }
                 show(next)
-                notices.saved(planned, added)
+                val message = planned.message
+                val reported = if (action is AddReceipt && message is NoticeMessage.ReceiptAdded &&
+                    (action.remembersNames || receiptNames.value.isNotEmpty())
+                ) {
+                    fileOperation(onFailure = { planned.copy(message = message.copy(namesFailed = true)) }) {
+                        withContext(work) {
+                            recentStore.updateData { it.copy(receiptNames = action.corrections(it.receiptNames, planned.bodies)) }
+                        }
+                        planned
+                    }
+                } else planned
+                notices.saved(reported, added)
                 if (action is InventoryAction.Undo) cleanPhotos()
                 inventoryChanged(next.inventory)
                 sharing.changed()

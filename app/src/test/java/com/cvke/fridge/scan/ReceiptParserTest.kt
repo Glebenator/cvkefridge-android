@@ -108,6 +108,19 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun postalCodesAndOperatorsDoNotDisplaceTheFirstFood() {
+        val names = listOf(ReceiptItem("V8 juice"), ReceiptItem("Red kale"))
+        for (header in listOf("SPRINGFIELD IL 62704", "TORONTO ON M5V 2T6", "OP 1234", "UNIT 5B")) {
+            assertEquals(header, names, read(header, "V8 JUICE", "RED KALE", "4.59", "3.50"))
+        }
+        assertEquals(listOf(ReceiptItem("G hughes bbq sauce")), read("1234567 G HUGHES BBQ SAUCE 4.99"))
+        assertTrue(ReceiptParser.canSaveName("Member's Mark 24 eggs"))
+        assertTrue(ReceiptParser.canSaveName("Omega 3-6-9"))
+        assertTrue(!ReceiptParser.canSaveName("Member 1234"))
+        assertTrue(!ReceiptParser.canSaveName("Visa 042"))
+    }
+
+    @Test
     fun separatePricesAndTaxFlagsDoNotBecomeFoodOrQuantities() {
         val found = read(
             "CENTRAL GROCERY", "125 FIRST AVE", "TILL 4", "2026-11-27 16:53", "000620385747 BUTTER   $ 4.20 F",

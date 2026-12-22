@@ -280,7 +280,8 @@ private fun noticeTone(message: NoticeMessage): NoticeTone = when (message) {
 @Composable
 internal fun noticeText(message: NoticeMessage): String = when (message) {
     is NoticeMessage.Added -> stringResource(R.string.notice_added, message.name)
-    is NoticeMessage.ReceiptAdded -> pluralStringResource(R.plurals.receipt_added, message.count, message.count)
+    is NoticeMessage.ReceiptAdded -> if (message.namesFailed) stringResource(R.string.receipt_names_failed)
+        else pluralStringResource(R.plurals.receipt_added, message.count, message.count)
     is NoticeMessage.Taken -> stringResource(
         if (message.outcome == Outcome.USED) R.string.notice_used else R.string.notice_thrown_away,
         quantityText(message.quantity, message.unit),

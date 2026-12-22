@@ -204,6 +204,45 @@ class ReceiptDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun rememberAnApprovedNameOnlyWhenAsked() {
+        runBlocking { app.recent.updateData { it.copy(receiptNames = emptyMap()) } }
+        start(emptyList())
+        openScanner()
+        read(listOf("BRD SDO 1.20"))
+        row("receipt_edit_0").performClick()
+        waitFor(hasTestTag("receipt_item"))
+        node("field_name").performTextReplacement("Sourdough bread")
+        waitFor(hasTestTag("receipt_apply") and isEnabled())
+        node("receipt_remember").performScrollTo().assertIsOff().performClick()
+        checkNotNull(scenario).recreate()
+        waitFor(hasTestTag("receipt_remember"))
+        node("receipt_remember").assertIsOn()
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("receipt_review"))
+        doubleSave()
+        waitUntilGone(hasTestTag("receipt_review"))
+        waitFor(hasTestTag("add_food"))
+        openScanner()
+        read(listOf("BRD SDO 2.99"))
+        row("receipt_select_0").assertIsOff()
+        row("receipt_edit_0").assertTextContains("Sourdough bread")
+        assertEquals(1, checkedLog().inventory.batches.size)
+        val settings = File(app.filesDir, "recent.json").readText()
+        assertTrue("BRD SDO" !in settings.uppercase() && "SOURDOUGH" !in settings.uppercase())
+        node("back").performClick()
+        node("receipt_discard").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+        node("back").performClick()
+        waitFor(hasTestTag("tab_settings"))
+        node("tab_settings").performClick()
+        waitFor(hasTestTag("settings_receipt_names"))
+        node("settings_receipt_names").performScrollTo().performClick()
+        node("receipt_forget").performClick()
+        waitUntilGone(hasTestTag("settings_receipt_names"))
+        assertEquals(1, checkedLog().inventory.batches.size)
+    }
+
+    @Test
     fun failedReadKeepsManualEntryAvailable() {
         start(emptyList())
         openScanner()

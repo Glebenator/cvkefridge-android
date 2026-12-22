@@ -80,7 +80,7 @@ sealed interface InventoryAction {
 sealed interface NoticeMessage {
     data class Added(val name: String) : NoticeMessage
 
-    data class ReceiptAdded(val count: Int) : NoticeMessage
+    data class ReceiptAdded(val count: Int, val namesFailed: Boolean = false) : NoticeMessage
 
     data class Taken(val name: String, val quantity: Long, val unit: MeasureUnit?, val outcome: Outcome) : NoticeMessage
 

@@ -24,6 +24,9 @@ internal data class ReceiptLine(
     val selected: Boolean,
     val check: ReceiptCheck? = null,
     val separateName: String? = null,
+    val scannedName: String? = null,
+    val rememberName: Boolean = false,
+    val suggested: Boolean = false,
 ) {
     val needsEdit get() = check == ReceiptCheck.DUPLICATE || form.quantity.isBlank()
 }
@@ -37,8 +40,14 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
         return replace(index, line.copy(selected = selected))
     }
 
-    fun edit(index: Int, form: AddFoodForm, separateName: String? = null) =
-        replace(index, ReceiptLine(form, selected = true, separateName = separateName))
+    fun edit(index: Int, form: AddFoodForm, separateName: String? = null, rememberName: Boolean = false): ReceiptReview {
+        val previous = lines.getOrNull(index)
+        val suggested = previous?.suggested == true && Names.same(previous.form.name, form.name)
+        return replace(index, ReceiptLine(
+            form, selected = true, separateName = separateName, suggested = suggested,
+            scannedName = previous?.scannedName, rememberName = rememberName,
+        ))
+    }
 
     fun date(index: Int, date: CalendarDate): ReceiptReview {
         val line = lines[index]
@@ -62,6 +71,7 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
             lastAreaId: String?,
             openAreaId: String?,
             separator: Char,
+            corrections: ReceiptCorrections? = null,
             checkActive: () -> Unit = {},
         ): ReceiptReview {
             val start = AddFoodForm.startArea(lastAreaId, openAreaId, areas)
@@ -70,9 +80,11 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
             val index = if (foods.foods.isEmpty()) null else FoodMatch.index(foods)
             val lines = items.map { item ->
                 checkActive()
-                val duplicate = products.ambiguous(item.name)
-                val saved = if (duplicate) null else products.named(item.name)
-                val initial = matches.getOrPut(item.name) {
+                val suggestion = corrections?.suggestion(item)?.takeUnless { products.ambiguous(it) || Names.same(it, item.name) }
+                val name = suggestion ?: item.name
+                val duplicate = products.ambiguous(name)
+                val saved = if (duplicate) null else products.named(name)
+                val initial = matches.getOrPut(saved?.name ?: item.name) {
                     val entry = if (saved != null) {
                         val previous = stock.batches.values(saved.id, forScan = true).copy(quantity = null)
                         AddFoodForm.again(saved, previous, start, separator).copy(note = "")
@@ -98,7 +110,10 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
                         index?.termsIn(FoodLabel(item.name).stems.toSet()).isNullOrEmpty() -> ReceiptCheck.NAME
                     else -> null
                 }
-                ReceiptLine(form, selected = check == null && separate == null, check = check, separateName = separate)
+                ReceiptLine(
+                    form, selected = check == null && separate == null && suggestion == null, check = check,
+                    separateName = separate, scannedName = item.name, suggested = suggestion != null,
+                )
             }
             return ReceiptReview(lines)
         }
@@ -111,6 +126,11 @@ internal class AddReceipt(
     private val areas: List<StorageArea>,
     private val reviewedOn: CalendarDate,
 ) : InventoryAction {
+    val remembersNames = review.lines.any { it.selected && it.rememberName }
+
+    fun corrections(saved: Map<String, String>, bodies: List<ChangeBody>) =
+        ReceiptCorrections.update(saved, review.lines, bodies)
+
     fun plan(inventory: Inventory, foods: FoodTable, today: CalendarDate, newId: () -> String): Planned {
         if (review.selectedCount == 0) return Planned.Refused(RejectionReason.INVALID_QUANTITY)
         if (reviewedOn != today || areas != inventory.storageAreas || !products.matches(inventory.products)) return Planned.StockChanged

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
+import com.cvke.fridge.inventory.ReceiptCorrections
 import com.cvke.fridge.inventory.ReceiptReview
 import com.cvke.fridge.scan.CameraStatus
 import com.cvke.fridge.scan.ReceiptItem
@@ -63,6 +64,7 @@ internal fun ReceiptCapture(
     openAreaId: String?,
     separator: Char,
     readsWithoutCamera: Flow<ScanRead>,
+    corrections: () -> Map<String, String>,
     onReview: (ReceiptReview) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -82,7 +84,7 @@ internal fun ReceiptCapture(
                     if (items.isEmpty()) null else withContext(Dispatchers.Default) {
                         ReceiptReview.prepare(
                             items, checkNotNull(ready.stock), ready.foods, ready.inventory.storageAreas,
-                            ready.lastAreaId, openAreaId, separator,
+                            ready.lastAreaId, openAreaId, separator, ReceiptCorrections(corrections(), ready.inventory),
                         ) { ensureActive() }
                     }
                 }

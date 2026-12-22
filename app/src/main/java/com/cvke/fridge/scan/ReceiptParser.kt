@@ -31,9 +31,8 @@ internal object ReceiptParser {
     private val costBreakdown = Regex("""\d{1,2}\s*[@x×]\s*$PRICE\s+$PRICE""", RegexOption.IGNORE_CASE)
     private val offer = Regex("""\s+\d{1,2}\s*(?:for|/)\s*$PRICE$""", RegexOption.IGNORE_CASE)
     private val taxFlag = Regex("""\s+[FTNH]$""")
-    private val code = Regex("""^(?:(?:plu|sku|upc)\s*#?\s*)?\d{4,14}\s+(?!g\b)""", RegexOption.IGNORE_CASE)
+    private val code = Regex("""^(?:(?:plu|sku|upc)\s*#?\s*)?(?:\d{5,14}\s+|\d{4}\s+(?!g\b))""", RegexOption.IGNORE_CASE)
     private val trailingCode = Regex("""\s+(?:(?:plu|sku|upc)\s*#?\s*)?(?:\d{4,14}(?:\s+[ftnhabx]{1,2})?|\d{5,14}\s+g)$""", RegexOption.IGNORE_CASE)
-    private val headerNumber = Regex("""(?:^|\s)\d+\b|#""")
     private val pack = Regex(
         """\b(?:\d{1,2}\s*[x×]\s*)?\d{1,4}(?:[.,]\d{1,2})?\s*(?:fl\s*oz|$MASS|ml|l|gal|qt|pt|ct|pk|pcs?|packs?|iu)\b|\b\d{1,3}(?:[.,]\d)?%""",
         RegexOption.IGNORE_CASE,
@@ -41,11 +40,11 @@ internal object ReceiptParser {
     private val word = Regex("""\p{L}[\p{L}\d]""")
     private val wordComma = Regex("""(?<=[\p{L}\p{M}])\s*,\s*(?=\p{L})""")
     private val nameCharacters = Regex("""[\p{L}\p{M}\d '&’+./#()-]+""")
-    private val privateNumber = Regex("""\d(?:[\s./-]*\d){6}|[.,]\d{2}\b|\d[./-]\d{1,2}[./-]\d|[\p{Sc}@]|\*{2,}""")
+    private val privateNumber = Regex("""\d(?:[\s./-]*\d){6}|[.,]\d{2}\b|\d{2}[./-]\d{1,2}[./-]\d|\d[./-]\d{1,2}[./-]\d{2}|[\p{Sc}@]|\*{2,}""")
     private val itemNumber = Regex("""\d{4}""")
     private val drink = Regex("""\bkool[- ]aid\b""", RegexOption.IGNORE_CASE)
     private val damaged = Regex("""[?~|_!]+""")
-    private val letters = Regex("""\p{L}+""")
+    private val letters = Regex("""\p{L}+(?:['’]s\b)?""", RegexOption.IGNORE_CASE)
     private val end = Regex(
         """^(?:(?:(?:sub|grand|net)[ -]*)?t\s*o\s*t\s*a\s*l|balance\s+due|amount\s+due|tender(?:ed)?|thank\s+you)\b""",
         RegexOption.IGNORE_CASE,
@@ -120,10 +119,10 @@ internal object ReceiptParser {
                 val start = index
                 while (index < lines.size && cost.matches(lines[index])) index++
                 val prices = index - start
-                val header = unpriced.getOrNull(unpriced.size - prices - 1)
+                val header = if (unpriced.size > prices) lines.getOrNull(start - prices - 1) else null
                 val labels = when {
                     prices == unpriced.size -> unpriced
-                    header != null && headerNumber.containsMatchIn(header) -> unpriced.takeLast(prices)
+                    header != null && header.replace(pack, "").any { it.isDigit() || it == '#' } -> unpriced.takeLast(prices)
                     else -> unpriced.takeLast(1)
                 }
                 val possibleWeight = lines.getOrNull(index)?.let(weightStart::containsMatchIn) == true

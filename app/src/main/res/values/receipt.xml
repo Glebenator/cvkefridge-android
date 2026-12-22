@@ -42,4 +42,12 @@
         <item quantity="one">Added %1$d item from the receipt.</item>
         <item quantity="other">Added %1$d items from the receipt.</item>
     </plurals>
+    <string name="receipt_remember">Remember this name for “%1$s” on this phone</string>
+    <string name="receipt_suggestion">The receipt says “%1$s”. You used this name before.</string>
+    <string name="receipt_names_failed">Food added. The phone could not save your name corrections.</string>
+    <string name="receipt_forget">Forget receipt corrections</string>
+    <string name="receipt_forget_summary">Remove saved name suggestions from this phone.</string>
+    <string name="receipt_forget_title">Forget all receipt corrections?</string>
+    <string name="receipt_forget_body">You will need to correct these names again. Your food and history will stay the same.</string>
+    <string name="receipt_forget_action">Forget all</string>
 </resources>

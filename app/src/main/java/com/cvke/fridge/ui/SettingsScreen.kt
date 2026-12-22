@@ -75,6 +75,8 @@ fun SettingsScreen(
     onHousehold: () -> Unit,
 ) {
     val sharing by viewModel.sharing.state.collectAsStateWithLifecycle()
+    val receiptNames by viewModel.receiptNames.collectAsStateWithLifecycle()
+    var forgetting by rememberSaveable { mutableStateOf(false) }
     val settings = viewModel.reminderSettings.collectAsStateWithLifecycle().value
     val appearance = viewModel.appearance.collectAsStateWithLifecycle().value
     var timeDialog by rememberSaveable { mutableStateOf(false) }
@@ -83,6 +85,21 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("settings_screen")) {
         TopAppBar(title = { Text(stringResource(R.string.settings), Modifier.semantics { heading() }) })
         if (settings == null || appearance == null) return@Column
+        if (forgetting && receiptNames.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = { forgetting = false },
+                title = { Text(stringResource(R.string.receipt_forget_title)) },
+                text = { Text(stringResource(R.string.receipt_forget_body)) },
+                confirmButton = {
+                    TextButton({ forgetting = false; viewModel.forgetReceiptNames() }, Modifier.testTag("receipt_forget")) {
+                        Text(stringResource(R.string.receipt_forget_action))
+                    }
+                },
+                dismissButton = {
+                    TextButton({ forgetting = false }) { Text(stringResource(R.string.action_cancel)) }
+                },
+            )
+        }
         if (timeDialog) {
             TimeDialog(settings.minuteOfDay, onConfirm = { viewModel.setReminderTime(it); timeDialog = false }, onDismiss = { timeDialog = false })
         }
@@ -149,6 +166,12 @@ fun SettingsScreen(
                     modifier = Modifier.clickable(role = Role.Button, onClick = onBackup).testTag("settings_backup"),
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                if (receiptNames.isNotEmpty()) {
+                    SettingItem(
+                        stringResource(R.string.receipt_forget), stringResource(R.string.receipt_forget_summary),
+                        "settings_receipt_names",
+                    ) { forgetting = true }
+                }
             }
         }
     }

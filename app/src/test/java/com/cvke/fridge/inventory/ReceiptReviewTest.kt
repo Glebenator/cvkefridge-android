@@ -80,6 +80,72 @@ class ReceiptReviewTest {
     }
 
     @Test
+    fun anApprovedNameStaysOptionalEvenWithAnExactMatchAndEndsWhenThePrintedNameIsChosen() {
+        val original = review("BTR 1.99", "BTR 1.99")
+        val corrected = review("BUTTER 2.29").lines.single().form
+        val edited = original.edit(1, corrected, rememberName = true)
+        val changes = plan(edited).bodies
+        fun updates(value: ReceiptReview) = ReceiptCorrections.update(emptyMap(), value.lines, changes)
+        val saved = updates(edited)
+        assertEquals(1, saved.size)
+        assertTrue(updates(original.edit(1, corrected)).isEmpty())
+        assertTrue(updates(edited.select(1, false)).isEmpty())
+        val purchase = (changes.last() as ChangeBody.BatchAdded).batch
+        assertEquals(purchase.id, saved.values.single())
+        val log = Companion.changes + Change("confirmed", 3, "phone", ChangeBody.BatchAdded(purchase))
+        fun suggestion(inventory: Inventory, label: String = "BTR 2.89") = ReceiptReview.prepare(
+            ReceiptParser.read(listOf(label)), FoodStock.of(inventory), foods, inventory.storageAreas, null, null, '.',
+            ReceiptCorrections(saved, inventory),
+        ).lines.single()
+        val bought = Inventory.replay(log)
+        val offered = suggestion(bought)
+        assertTrue(offered.suggested)
+        assertFalse(offered.selected)
+        assertEquals(butter.id, offered.form.selectedProductId)
+        assertFalse(suggestion(bought, "BTR 0.888 kg @ 2.50/kg 2.22").suggested)
+        val exact = butter.copy(id = "other", name = "BTR", barcode = null)
+        val later = Inventory.replay(log + Change("new", 4, "phone", ChangeBody.ProductSaved(exact)))
+        assertEquals(butter.id, suggestion(later).form.selectedProductId)
+        assertTrue(suggestion(later).suggested)
+        assertFalse(suggestion(later).selected)
+        val regular = review("BTR 2.89", current = FoodStock.of(later)).lines.single()
+        assertEquals(exact.id, regular.form.selectedProductId)
+        assertTrue(ReceiptCorrections.update(saved, listOf(regular), listOf(
+            ChangeBody.BatchAdded(purchase.copy(id = "printed", productId = exact.id)),
+        )).isEmpty())
+        assertFalse(suggestion(inventory).suggested)
+    }
+
+    @Test
+    fun correctingASavedAbbreviationOrDamagedNameChangesTheNextTrip() {
+        for ((label, name) in listOf("GRND BEEF" to "Ground beef", "CR?X" to "Crackers", "YUM! NUTS" to "Mixed nuts")) {
+            val initial = review("$label 8.99").select(0, true)
+            val first = plan(initial).bodies.mapIndexed { i, body -> Change("new$i", i + 3L, "phone", body) }
+            val before = Inventory.replay(changes + first)
+            val index = FoodStock.of(before)
+            val scanned = review("$label 1.20", current = index)
+            val corrected = AddFoodForm(name = name, storageAreaId = "fridge")
+            val edited = scanned.edit(0, corrected, rememberName = true)
+            val purchase = AddReceipt(edited, index.products, areas, today)
+            val bodies = (purchase.plan(before, foods, today, ::id) as Planned.Changes).bodies
+            val later = Inventory.replay(changes + first + bodies.mapIndexed { i, body -> Change("confirmed$i", 8L + i, "phone", body) })
+            val saved = purchase.corrections(emptyMap(), bodies)
+            val third = ReceiptReview.prepare(
+                ReceiptParser.read(listOf("$label 3.00")), FoodStock.of(later), foods, areas, null, null, '.',
+                ReceiptCorrections(saved, later),
+            )
+            val offered = third.lines.single()
+            assertTrue(label, offered.suggested)
+            assertFalse(offered.selected)
+            assertEquals(name, offered.form.name)
+            assertEquals(later.products.single { it.name == name }.id, offered.form.selectedProductId)
+            val amount = third.edit(0, offered.form.copy(quantity = "2"))
+            assertTrue(amount.lines.single().suggested)
+            assertEquals(offered.scannedName, amount.lines.single().scannedName)
+        }
+    }
+
+    @Test
     fun repeatFormsAndReceiptRowsUseThePurchaseAreaAfterFreezingEditingAndThawing() {
         val beef = Product("meat", "Ground beef", Category.MEAT, MeasureUnit.PACK, null, "fk-43")
         val fresh = Batch("fresh", beef.id, 1000, "fridge", today, null)
