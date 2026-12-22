@@ -115,6 +115,35 @@ class RepeatPurchaseDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun scanningFreshFoodAfterFreezingThePreviousPurchaseKeepsTheShorterDate() {
+        val day = today()
+        val beef = Product("meat", "Ground beef", Category.MEAT, MeasureUnit.PACK, butter.barcode, "fk-43")
+        val fresh = Batch("fresh", beef.id, 1000, "fridge", day, null)
+        start(
+            listOf(
+                Change("p", 1, "other", ChangeBody.ProductSaved(beef)),
+                Change("b", 2, "other", ChangeBody.BatchAdded(fresh)),
+                Change("freeze", 3, "other", ChangeBody.BatchFrozen(fresh.id, "freezer", day)),
+            ),
+        )
+        node("add_food").performClick()
+        waitFor(hasTestTag("name_scan"))
+        node("name_scan").performClick()
+        waitFor(hasTestTag("scan_screen"))
+        rule.waitForIdle()
+        TestScanReads.read(ScanRead.Code(Barcode.FORMAT_EAN_13, checkNotNull(beef.barcode)))
+        waitFor(hasTestTag("save_scan_next"))
+        node("field_storage_area").performScrollTo().assertTextContains("Fridge")
+        node("save").performClick()
+        waitUntilGone(hasTestTag("add_food_screen"))
+        val saved = inventory()
+        assertEquals("freezer", saved.batch(fresh.id)?.storageAreaId)
+        val added = saved.activeBatches.single { it.id != fresh.id }
+        assertEquals("fridge", added.storageAreaId)
+        assertEquals(ExpiryDate(day.plusDays(1)!!, ExpirySource.ESTIMATED), added.expiry)
+    }
+
+    @Test
     fun duplicateOfflineReadsKeepOnlyTheNewPackageDateAndAllowTheNextScan() {
         stock(used = 6500)
         assertTrue(inventory().activeBatches.isEmpty())

@@ -611,7 +611,7 @@ class FridgeViewModel internal constructor(
         val stock = when {
             loaded.loadingFoods -> null
             previous?.inventory === loaded.inventory && previous.foods === loaded.foods && previous.stock != null -> previous.stock
-            else -> FoodStock.of(loaded.inventory, previous?.stock, splitSources)
+            else -> FoodStock.of(loaded.inventory, previous?.stock, splitSources, recent.purchaseAreas)
         }
         FridgeUiState.Ready(
             content = InventoryContent.of(loaded.inventory, date, loaded.foods, sample),

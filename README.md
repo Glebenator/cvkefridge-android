@@ -253,8 +253,10 @@ The reports are in the artifacts `android-reports` and `android-device-reports` 
   takes three taps. Tap the card, "Add a batch" and "Save". The count excludes scrolling. Screen readers offer
   "Add again" on the card and on each History entry. History also works when the last batch ends.
 - **Repeat purchases.** The form uses the same product. A selected storage area takes priority. Otherwise, the
-  form uses the area of the latest purchase if the area still exists. The usual quantity is the most frequent
-  purchase quantity. The latest purchase breaks a tie. A known barcode uses the latest purchase quantity and
+  form uses the area of the latest purchase if the area still exists. You can correct that area before you
+  freeze or thaw the food. A move into or out of a freezer counts as freezing or thawing. This move and all
+  later moves leave the area for the next purchase unchanged. The usual quantity is the most frequent purchase
+  quantity. The latest purchase breaks a tie. A known barcode uses the latest purchase quantity and
   works offline. A partial move does not count as a purchase. For example, buy six, freeze four and thaw one.
   The next purchase still starts at six. If the quantity is outside the limits of the form, the field keeps its
   editable default. The stored quantities do not change.

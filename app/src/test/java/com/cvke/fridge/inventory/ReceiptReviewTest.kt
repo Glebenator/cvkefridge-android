@@ -65,6 +65,50 @@ class ReceiptReviewTest {
     }
 
     @Test
+    fun repeatFormsAndReceiptRowsUseThePurchaseAreaAfterFreezingEditingAndThawing() {
+        val beef = Product("meat", "Ground beef", Category.MEAT, MeasureUnit.PACK, null, "fk-43")
+        val fresh = Batch("fresh", beef.id, 1000, "fridge", today, null)
+        val freezeEdit = ChangeBody.BatchEdited(fresh.id, 1000, "freezer", today, null, null, today, null)
+        fun check(purchase: Batch, vararg moves: ChangeBody) {
+            val initial = listOf(
+                ChangeBody.StorageAreaSaved("pantry", "Pantry", StorageKind.PANTRY),
+                ChangeBody.StorageAreaSaved("cooler", "Cooler", StorageKind.FRIDGE),
+                ChangeBody.ProductSaved(beef), ChangeBody.BatchAdded(purchase),
+            )
+            val log = (initial + moves)
+                .mapIndexed { i, body -> Change("c$i", i.toLong(), "remote", body) }
+            val state = Inventory.replay(log)
+            assertTrue(state.rejected.isEmpty())
+            val recent = AddAgain.recent(log, state, "local", emptyMap())
+            val current = FoodStock.of(state, purchaseAreas = recent.purchaseAreas)
+            val expected = purchase.storageAreaId
+            val days = if (expected == "fridge") 1 else 90
+            val receipt = review("GROUND BEEF 8.99", current = current).lines.single()
+            assertTrue(receipt.selected)
+            val forms = listOf(receipt.form) + listOf(true, false).map { scan ->
+                AddFoodForm.again(beef, current.batches.values(beef.id, scan), "freezer", '.')
+            }
+            for (form in forms) {
+                assertEquals(expected, form.storageAreaId)
+                assertEquals(today.plusDays(days), form.estimate(areas, foods, today)?.date)
+            }
+            val override = review("GROUND BEEF 8.99", openArea = "freezer", current = current)
+            assertEquals("freezer", override.lines.single().form.storageAreaId)
+        }
+        val freeze = ChangeBody.BatchFrozen(fresh.id, "freezer", today)
+        val thaw = ChangeBody.BatchThawed(fresh.id, "fridge", today)
+        check(fresh, freeze)
+        check(fresh, freezeEdit)
+        check(fresh, freeze, freezeEdit.copy(quantity = 2000))
+        check(fresh, freeze, thaw)
+        val move = freezeEdit.copy(storageAreaId = "pantry", thawedDate = today)
+        check(fresh, freeze, thaw, move)
+        check(fresh, freeze, thaw.copy(storageAreaId = "pantry"), move.copy(storageAreaId = "cooler"))
+        check(fresh.copy(storageAreaId = "freezer"), thaw)
+        check(fresh.copy(storageAreaId = "freezer"), freezeEdit.copy(storageAreaId = "fridge", thawedDate = today))
+    }
+
+    @Test
     fun duplicateLinesKeepTheirOwnAmountDateAndLocationAndSurviveAFailedWrite() = runBlocking {
         val initial = review(
             "PURCHASE DATE 2026/10/01", "BUTTER 4.89", "BUTTER 4.89", "KALE 2.99", "VISA DEBIT 12.77",

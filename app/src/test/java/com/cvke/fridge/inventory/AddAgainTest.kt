@@ -81,6 +81,23 @@ class AddAgainTest {
     }
 
     @Test
+    fun aCorrectedPurchaseLocationSurvivesFreezingAndUndoRestoresTheOriginalLocation() {
+        val purchase = Batch("six", "milk", 6000, "fridge", today, null)
+        val corrected = ChangeBody.BatchEdited("six", 6000, "cooler", today, null, null, null, null)
+        val log = listOf(
+            product("milk", "Milk", MeasureUnit.L, "f-milk"),
+            ChangeBody.StorageAreaSaved("cooler", "Cooler", StorageKind.FRIDGE),
+            ChangeBody.BatchAdded(purchase),
+            corrected,
+            ChangeBody.BatchFrozen("six", "freezer", today),
+            corrected.copy(storageAreaId = "freezer", quantity = 5500, frozenDate = today),
+        ).mapIndexed { i, body -> Change("c$i", i.toLong(), "phone", body) }
+        fun last(changes: List<Change>) = AddAgain.lastAreaId(changes, Inventory.replay(changes), "phone", emptyMap())
+        assertEquals("cooler", last(log.reversed()))
+        assertEquals("fridge", last(log + Change("undo", 8, "phone", ChangeBody.ChangeUndone("c3"))))
+    }
+
+    @Test
     fun aBackdatedEntryDoesNotReplaceTheLatestPurchaseOnAScan() {
         val log = listOf(
             product("milk", "Milk", MeasureUnit.L),
