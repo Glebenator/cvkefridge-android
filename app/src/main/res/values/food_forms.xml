@@ -1,4 +1,19 @@
 <!-- Ask the person to select a food form. -->
 <resources>
-    <string name="food_form_prompt">Which one is it?</string>
+    <string name="food_form_prompt">Choose a type for an estimate</string>
+    <string name="food_form_other">Is it a different type?</string>
+    <string name="food_form_no_date">No date will be set. Choose a type or add a date.</string>
+    <string name="food_form_block">Hard cheese (block)</string>
+    <string name="food_form_shredded">Shredded</string>
+    <string name="food_more_matches">More foods have this name. You can rename them in My Fridge.</string>
+    <string name="food_add_to">Add to %1$s</string>
+    <string name="food_amount_area">%1$s in %2$s</string>
+    <string name="food_switch_amount">Switch to %1$s</string>
+    <string name="food_stock_total">%1$s in total</string>
+    <string name="food_last_area">Last time you used %1$s.</string>
+    <string name="food_use_fridge">Use %1$s</string>
+    <string name="food_keep_separate">Save as a separate food?</string>
+    <string name="food_confirm_separate">This will save “%1$s”. The food you already have will stay the same.</string>
+    <string name="food_save_separate">Save separately</string>
+    <string name="food_check_matches">Review choices</string>
 </resources>

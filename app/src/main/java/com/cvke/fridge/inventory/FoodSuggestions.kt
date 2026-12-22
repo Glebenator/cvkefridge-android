@@ -13,7 +13,6 @@ import com.cvke.fridge.lookup.ScannedFoods
 import com.cvke.fridge.lookup.isPetProduct
 import com.cvke.fridge.lookup.singular
 import java.util.TreeMap
-import java.util.TreeSet
 
 sealed interface Suggestion {
     data class OfProduct(val product: Product) : Suggestion
@@ -154,7 +153,7 @@ object FoodSuggestions {
     class Products(private val products: List<Product>) {
         private val byId = HashMap<String, Product>()
         private val names = TreeMap<String, Product>(String.CASE_INSENSITIVE_ORDER)
-        private val duplicateNames = TreeSet(String.CASE_INSENSITIVE_ORDER)
+        private val duplicateNames = TreeMap<String, MutableList<Product>>(String.CASE_INSENSITIVE_ORDER)
         private val barcodes = HashMap<String, Product>()
         internal val known = HashSet<String>()
 
@@ -166,7 +165,9 @@ object FoodSuggestions {
                 byId[product.id] = product
                 val name = Names.clean(product.name)
                 val first = names.putIfAbsent(name, product)
-                if (first != null && first.id != product.id) duplicateNames.add(name)
+                if (first != null && first.id != product.id) {
+                    duplicateNames.getOrPut(name) { mutableListOf(first) }.add(product)
+                }
                 product.barcode?.let { barcodes.putIfAbsent(ScannedFoods.storedBarcode(it), product) }
                 product.foodId?.let(known::add)
             }
@@ -177,6 +178,11 @@ object FoodSuggestions {
         operator fun get(id: String): Product? = byId[id]
 
         fun named(name: String): Product? = names[Names.clean(name)]
+
+        internal fun withName(name: String): List<Product> {
+            val cleaned = Names.clean(name)
+            return duplicateNames[cleaned] ?: listOfNotNull(names[cleaned])
+        }
 
         internal fun ambiguous(name: String): Boolean = Names.clean(name) in duplicateNames
 

@@ -65,6 +65,7 @@ data class AddFoodForm(
 
     fun product(products: Products): Product? {
         val match = if (selectedProductId == null) {
+            if (products.ambiguous(name)) return null
             products.named(name) ?: return null
         } else {
             val selected = products[selectedProductId] ?: return null
@@ -96,6 +97,47 @@ data class AddFoodForm(
     }
 
     fun food(foods: FoodTable): Food? = foodId?.let(foods::food)
+
+    internal fun savedChoices(products: Products, foods: FoodTable, limit: Int): List<Product> {
+        if (barcode != null || selectedProductId != null || pendingName != null) return emptyList()
+        val saved = products.withName(name)
+        if (saved.isEmpty()) return emptyList()
+        return buildList {
+            addAll(saved.take(limit))
+            for (id in choices) {
+                if (size >= limit) break
+                val label = foods.food(id)?.subtitle?.take(40) ?: continue
+                val generated = Names.separate(name, label) { false }
+                for (product in products.withName(generated)) {
+                    if (product.foodId == id && product !in this) add(product)
+                    if (size >= limit) break
+                }
+            }
+        }
+    }
+
+    internal fun chooseSaved(
+        product: Product,
+        values: AgainValues,
+        foods: FoodTable,
+        areas: List<StorageArea>,
+        decimal: Char,
+    ): AddFoodForm {
+        val switching = keepUnit && unit != product.unit
+        val converted = if (switching) convertedQuantity(product.unit) else null
+        val reset = switching && converted == null
+        return copy(
+            categoryChosen = categoryChosen && category == product.category,
+            quantity = when {
+                reset -> DEFAULT_QUANTITY
+                converted != null -> QuantityText.format(converted, decimal)
+                else -> quantity
+            },
+            unit = product.unit,
+            unitSpecified = unitSpecified && !reset,
+            quantityEdited = quantityEdited && !reset,
+        ).selecting(Suggestion.OfProduct(product), foods, areas).again(values, decimal)
+    }
 
     private fun choiceOf(text: String, foods: FoodTable, checkActive: () -> Unit): FoodChoice = when {
         foods.foods.isEmpty() -> FoodChoice.None

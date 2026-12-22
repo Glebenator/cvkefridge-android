@@ -42,7 +42,12 @@ CVKE Fridge has three repositories:
 - **Add food by hand.** One short form: the name, the category, the quantity and the unit, the storage area, and the
   expiry date. The name field suggests the foods of the table of foods and the products in the inventory. A food
   whose name starts with the text comes before a food that agrees only by an alias, and such a food shows the alias
-  after its name, for example "Cheese · Camembert". A name of a product in the inventory adds a batch to it. The expiry date starts as the estimated date for the food and the
+  after its name, for example "Cheese · Camembert". A compatible name adds to the saved food automatically.
+  If a name needs a choice, the form shows the saved food, its
+  amount and storage area before other food types. Choose the saved food to add more. The form converts
+  compatible units. For a different unit, check the amount shown on the choice. If the name can refer to
+  different foods, the form asks before you save a separate food. You can add a date if you skip the type.
+  The expiry date starts as the estimated date for the food and the
   storage kind, and the form shows it as an estimate. The person can enter the printed date with the Material date
   picker, or select no expiry date. The date is never today by default. "Save and add another" keeps the form open
   with the storage area. The name field of an empty form has a button that opens the scanner.

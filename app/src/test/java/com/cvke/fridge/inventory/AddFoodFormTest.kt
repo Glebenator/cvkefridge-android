@@ -53,6 +53,50 @@ class AddFoodFormTest {
     }
 
     @Test
+    fun duplicateNamesCannotSelectOneFoodByItsPosition() {
+        val other = milk.copy(id = "earlier", unit = MeasureUnit.ML)
+        val index = FoodSuggestions.Products(listOf(other, milk))
+        val form = AddFoodForm().withName("Whole milk", foods, areas)
+        assertEquals(listOf(other, milk), index.withName(" whole MILK "))
+        assertNull(form.product(index))
+        val selected = form.selecting(Suggestion.OfProduct(milk), foods, areas)
+        assertEquals(milk, selected.product(index))
+        assertEquals(milk.id, selected.action(index, areas, foods, today)?.productId)
+    }
+
+    @Test
+    fun aSavedChoiceConvertsOnlyCompatibleAmountsAndKeepsTheNewPackageDetails() {
+        val values = AgainValues("freezer", 750L)
+        val shop = AddFoodForm(quantity = "2", quantityEdited = true)
+            .withArea("pantry-1").withNote("Tomorrow").withExpiry(ExpiryInput.Printed(today))
+        val switched = shop.chooseSaved(milk, values, foods, areas, ',')
+        assertEquals("0,75", switched.quantity)
+        assertEquals(MeasureUnit.L, switched.unit)
+        val action = checkNotNull(switched.action(products, areas, foods, today))
+        assertEquals("pantry-1", action.storageAreaId)
+        assertEquals("Tomorrow", action.note)
+        assertEquals(ExpiryDate(today, ExpirySource.PRINTED), action.expiry)
+        val exact = shop.copy(unit = MeasureUnit.ML, quantity = "250").chooseSaved(milk, values, foods, areas, ',')
+        assertEquals("0,25", exact.quantity)
+        val inexact = shop.copy(unit = MeasureUnit.ML, quantity = "250.1").chooseSaved(milk, values, foods, areas, ',')
+        assertEquals("0,75", inexact.quantity)
+        val same = shop.copy(unit = MeasureUnit.L).chooseSaved(milk, values, foods, areas, ',')
+        assertEquals("2", same.quantity)
+    }
+
+    @Test
+    fun aGeneratedTypeNameNeedsTheSameFoodTypeToBeOfferedAgain() {
+        val cheese = milk.copy(name = "Cheese", foodId = hardCheese.id)
+        val second = cheese.copy(id = "second", name = "Cheese (soft such as brie)", foodId = softCheese.id)
+        val wrong = second.copy(id = "wrong", foodId = null)
+        val saved = FoodSuggestions.Products(listOf(cheese, wrong, second))
+        val typed = AddFoodForm().withName("cheese", foods, areas)
+        assertEquals(listOf(cheese, second), typed.savedChoices(saved, foods, 6))
+        assertEquals(listOf(cheese), typed.savedChoices(saved, foods, 1))
+        assertEquals(emptyList<Product>(), typed.copy(barcode = "12345678").savedChoices(saved, foods, 6))
+    }
+
+    @Test
     fun selectingARecentFoodDoesNotOverwriteManualValues() {
         val form = AddFoodForm(quantity = "3").withArea("freezer").withExpiry(ExpiryInput.Printed(today))
             .copy(dateType = DateType.USE_BY, quantityEdited = true)

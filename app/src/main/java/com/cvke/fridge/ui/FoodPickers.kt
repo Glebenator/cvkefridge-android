@@ -104,15 +104,11 @@ private val volumeUnits = listOf(MeasureUnit.ML, MeasureUnit.L, MeasureUnit.CUP)
 
 @Composable
 internal fun UnitField(unit: MeasureUnit?, onSelect: (MeasureUnit?) -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val wallpaper = CvkeFridgeTheme.usesWallpaper
     ChoiceField(
         label = stringResource(R.string.field_unit),
         value = stringResource(unitName(unit)),
         tag = "field_unit",
         modifier = modifier,
-        background = if (wallpaper) scheme.tertiaryContainer else scheme.surfaceContainer,
-        foreground = if (wallpaper) scheme.onTertiaryContainer else scheme.onSurface,
     ) { dismiss ->
         PickerSheet(stringResource(R.string.choose_unit), "unit", dismiss) {
             val pick: (MeasureUnit?) -> Unit = {

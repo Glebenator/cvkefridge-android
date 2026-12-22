@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
 import com.cvke.fridge.inventory.AddFoodForm
 import com.cvke.fridge.inventory.ExpiryChoice
+import com.cvke.fridge.inventory.ExpiryInput
 import com.cvke.fridge.inventory.Names
 import com.cvke.fridge.inventory.ReceiptLine
 import com.cvke.fridge.inventory.Suggestion
@@ -143,7 +144,10 @@ internal fun ReceiptItemEditor(
             }
             val choices = remember(form.choices, foods) { form.choices.mapNotNull(foods::food) }
             if (choices.isNotEmpty()) {
-                FoodForms(choices, form.foodId, pending == null, Modifier) {
+                FoodForms(
+                    choices, form.foodId, pending == null, Modifier,
+                    showMissingDate = pending == null && form.foodId == null && form.expiry == ExpiryInput.Suggested,
+                ) {
                     form = form.withChoice(it, foods, areas).copy(selectedProductId = null)
                 }
             }

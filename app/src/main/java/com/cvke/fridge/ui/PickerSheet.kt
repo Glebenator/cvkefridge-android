@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -53,8 +52,6 @@ internal fun ChoiceField(
     tag: String,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
-    background: Color = MaterialTheme.colorScheme.secondaryContainer,
-    foreground: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     problem: String? = null,
     sheet: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
@@ -67,8 +64,8 @@ internal fun ChoiceField(
         },
         modifier = modifier.fillMaxWidth().semantics { if (problem != null) error(problem) }.testTag(tag),
         shape = MaterialTheme.shapes.large,
-        color = if (problem == null) background else MaterialTheme.colorScheme.errorContainer,
-        contentColor = if (problem == null) foreground else MaterialTheme.colorScheme.onErrorContainer,
+        color = if (problem == null) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.errorContainer,
+        contentColor = if (problem == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer,
     ) {
         ChoiceLabel(label, problem ?: value, icon)
     }

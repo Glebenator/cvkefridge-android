@@ -215,8 +215,8 @@
     <string name="field_unit">Unit</string>
     <string name="field_expiry_date">Expiry date</string>
     <string name="add_food_separate">This differs from the existing food. Save as %1$s to keep them separate.</string>
-    <string name="add_food_existing">This food is in your inventory. The form adds a batch to it.</string>
-    <string name="add_food_again">You had this food before. The form adds a new batch to it.</string>
+    <string name="add_food_existing">This will add more to the food you have.</string>
+    <string name="add_food_again">You had this food before. This will add more to it.</string>
     <string name="suggestion_in_inventory">In your inventory</string>
     <string name="suggestion_had_before">You had this before</string>
     <string name="suggestions_recent">Recent</string>

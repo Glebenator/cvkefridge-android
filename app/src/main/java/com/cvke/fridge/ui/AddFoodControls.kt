@@ -214,13 +214,12 @@ internal fun PhotoAction(
     modifier: Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val camera = CvkeFridgeTheme.usesWallpaper && icon == R.drawable.ic_camera
     Surface(
         onClick = onClick,
         modifier = modifier.heightIn(min = 52.dp).testTag(tag),
         shape = MaterialTheme.shapes.large,
-        color = if (camera) scheme.tertiaryContainer else scheme.secondaryContainer,
-        contentColor = if (camera) scheme.onTertiaryContainer else scheme.onSecondaryContainer,
+        color = scheme.surfaceContainer,
+        contentColor = scheme.onSurface,
     ) {
         Row(
             Modifier.padding(horizontal = 8.dp, vertical = 10.dp),

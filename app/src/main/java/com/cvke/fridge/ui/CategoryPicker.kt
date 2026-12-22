@@ -40,10 +40,9 @@ import com.cvke.fridge.ui.theme.foodTone
 
 @Composable
 internal fun CategoryField(category: Category, onSelect: (Category) -> Unit, modifier: Modifier = Modifier) {
-    val tone = MaterialTheme.colorScheme.foodTone(category)
     ChoiceField(
         stringResource(R.string.field_category), stringResource(category.label()), "field_category",
-        modifier, category.icon(), tone.fill, tone.ink,
+        modifier, category.icon(),
     ) { dismiss ->
         CategorySheet(
             selected = category,
