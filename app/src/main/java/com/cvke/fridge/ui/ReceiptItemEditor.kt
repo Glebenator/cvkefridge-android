@@ -81,13 +81,13 @@ internal fun ReceiptItemEditor(
         form.selectedProductId != null && existing == null -> R.string.notice_stock_changed
         !form.checked -> null
         form.nameError() != null -> checkNotNull(form.nameError()).foodMessage()
-        !ReceiptParser.isItemName(Names.clean(form.name)) -> R.string.receipt_clean_name
+        !ReceiptParser.canSaveName(Names.clean(form.name)) -> R.string.receipt_clean_name
         else -> null
     }
     fun applyItem() {
         if (form.pendingName != null) return
         when {
-            form.nameError() != null || products.ambiguous(form.name) || !ReceiptParser.isItemName(Names.clean(form.name)) ->
+            form.nameError() != null || products.ambiguous(form.name) || !ReceiptParser.canSaveName(Names.clean(form.name)) ->
                 nameFocus.requestFocus()
             form.quantityError() != null -> amountFocus.requestFocus()
             form.action(products, areas, foods, ready.today) != null -> return onApply(form.copy(checked = false), separate)

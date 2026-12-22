@@ -176,6 +176,34 @@ class ReceiptDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun missingFoodAndUncertainLinesStayUnderTheShoppersControl() {
+        start(emptyList())
+        openScanner()
+        read(listOf("CR?X 1.20", "V8 1.89", "TABLE GRAPES 4019 2.29", "VISA **** 1234 5.38"))
+        row("receipt_select_0").assertIsOff()
+        row("receipt_date_0").performClick()
+        waitFor(hasTestTag("date_confirm"))
+        checkNotNull(scenario).recreate()
+        waitFor(hasTestTag("date_confirm"))
+        rule.onNodeWithText(app.getString(R.string.action_cancel)).performClick()
+        row("receipt_select_0").assertIsOff()
+        row("receipt_edit_1").assertTextContains("V8")
+        row("receipt_edit_2").assertTextContains("Table grapes")
+        row("receipt_add").performClick()
+        waitFor(hasTestTag("receipt_item"))
+        node("field_name").performTextReplacement("V8 juice")
+        waitFor(hasTestTag("receipt_apply") and isEnabled())
+        node("receipt_apply").performClick()
+        waitFor(hasTestTag("receipt_review"))
+        row("receipt_select_3").assertIsOn()
+        doubleSave()
+        waitUntilGone(hasTestTag("receipt_review"))
+        val names = checkedLog().inventory.products.map { it.name }
+        assertTrue("V8 juice" in names)
+        assertTrue(names.all { it in setOf("V8", "Table grapes", "V8 juice") })
+    }
+
+    @Test
     fun failedReadKeepsManualEntryAvailable() {
         start(emptyList())
         openScanner()

@@ -53,6 +53,61 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun foodNamesSurviveTrailingCodesStoreMarksAndShortNumbers() {
+        val lines = read(
+            "WHOLE MILK 007874235186 F 3.48 N", "TABLE GRAPES 2.99", "V8 JUICE 1.29", "OMEGA-3 EGGS 4.89",
+            "MAC/CHEESE 0.99", "BUTTER* 3.79", "EGGS #1 LRG 7.29", "V8 3.50", "2 X PEARS 4014 T 2.30",
+            "1234567 BANANAS 1.20", "VOID BANANAS 1234567 1.20-", "LOYALTY 1234567 N 0.20",
+            "VISA 1234567890123456 31.79", "CASH 22.00", "TOTAL 30.00",
+        )
+        assertEquals(
+            listOf("whole milk", "table grapes", "v8 juice", "omega-3 eggs", "mac/cheese", "butter", "eggs #1 lrg", "v8", "pears"),
+            lines.map { it.name.lowercase() },
+        )
+        assertEquals(2000L, lines.last().quantity)
+    }
+
+    @Test
+    fun damagedNamesNeedReviewAndPaymentCodesStayOut() {
+        val items = read(
+            "BUTTER? 3.00", "FRESH_RICE 4.50", "M?LK 2.50", "VISA12 4.50", "AUTH#99 3.99", "MC12 5.50",
+            "TABLE 42 9.00", "ORDER #4343 2.50", "1234 5678 9123 4567 9.00", "EMP ID 10/12/27 3.00",
+        )
+        assertEquals(listOf("Butter", "Fresh rice", "M lk"), items.map { it.name })
+        assertTrue(items.all { it.checkName })
+        for (name in listOf("V8", "Table grapes", "Farmer's Market berries", "Milk 2% 4L", "7-Up", "Butter 1000g")) {
+            assertTrue(name, ReceiptParser.canSaveName(name))
+        }
+    }
+
+    @Test
+    fun aNumericStoreHeadingDoesNotDisplaceAColumnOfFoodNames() {
+        val names = listOf("Atl salmon", "Red kale").map(::ReceiptItem)
+        assertEquals(names, read("CITY GROCER", "125 FIRST AVE", "ATL SALMON", "RED KALE", "4.59", "3.50"))
+        assertEquals(names + ReceiptItem("Rice"), read("CITY FOODS #12", "ATL SALMON", "RED KALE", "RICE", "4.59", "3.50", "2.99"))
+        assertEquals(listOf(ReceiptItem("V8 juice"), ReceiptItem("Red kale")), read("V8 JUICE", "RED KALE", "4.59", "3.50"))
+    }
+
+    @Test
+    fun packSizesAndRatiosAreNotCodesOrCardNumbers() {
+        val items = read(
+            "FLOUR 1000 G 3.99", "RICE 2000 G 4.25", "CHICKEN BREAST 1200 G 9.90", "GRND BEEF 80/20 4.99",
+            "KOOL-AID 3.00", "TAX1 1.02", "HST13 4.50", "TIP1 5.00", "STORE12 9.00", "TOTAL1 10.00", "SUBTOTAL1 10.00",
+        )
+        assertEquals(
+            listOf("Flour 1000 g", "Rice 2000 g", "Chicken breast 1200 g", "Grnd beef 80/20", "Kool-aid"),
+            items.map { it.name },
+        )
+        for (name in listOf("Kool-Aid", "Ground beef 80/20", "Member's Mark milk", "50/50 salad mix", "Vitamin D 1000 IU")) {
+            assertTrue(name, ReceiptParser.canSaveName(name))
+        }
+        for (name in listOf("VISA1234", "TOTAL 2.99", "TOTAL .99", "VISA **** 1234", "Phone 555-0101", "05/03/26", "09-18-2026", "1234 5678 9123 4567")) {
+            assertTrue(name, !ReceiptParser.canSaveName(name))
+        }
+        assertTrue(read("BANANAS 1.20", "VOID BANANAS? 1.20-").isEmpty())
+    }
+
+    @Test
     fun separatePricesAndTaxFlagsDoNotBecomeFoodOrQuantities() {
         val found = read(
             "CENTRAL GROCERY", "125 FIRST AVE", "TILL 4", "2026-11-27 16:53", "000620385747 BUTTER   $ 4.20 F",

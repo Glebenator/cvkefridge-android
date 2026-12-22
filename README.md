@@ -134,6 +134,17 @@ The workflow [`android.yml`](.github/workflows/android.yml) runs for each push t
 
 The reports are in the artifacts `android-reports` and `android-device-reports` of each run.
 
+## Receipts
+
+Use "Scan a receipt" for a grocery purchase. The phone reads the picture in memory. Compare the number of
+items with the receipt. An unreadable line can be missing. Use "Add missing food" for it. Check the name,
+storage area and amount before you include an item. If the reader cannot identify a quantity, enter it.
+For an item with no date, use "Add date" to enter the package date. Edit the item to set the date type.
+
+The reader accepts item codes before or after the name. It uses prices to find the item lines. It ignores
+payment details and removes a matching purchase for a void or a refund. A damaged name stays unchecked.
+Save writes only the selected food entries. One Undo removes the whole purchase.
+
 ## The scanner and the product lookup
 
 - **The scanner.** A camera preview (CameraX, `CameraXViewfinder` of `camera-compose`) and the barcode reader of ML Kit

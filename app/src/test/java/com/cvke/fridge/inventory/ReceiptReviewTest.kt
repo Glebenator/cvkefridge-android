@@ -65,6 +65,21 @@ class ReceiptReviewTest {
     }
 
     @Test
+    fun aDamagedNameNeedsConfirmationEvenIfItMatchesSavedFoodAndGetsAPackageDate() {
+        val scanned = review("BUTTER? 4.79", "TABLE GRAPES 123456 3.49")
+        val dated = scanned.date(0, today)
+        val line = dated.lines.first()
+        assertEquals(ReceiptCheck.NAME, line.check)
+        assertFalse(line.selected)
+        assertEquals(ExpiryInput.Printed(today), line.form.expiry)
+        assertSame(scanned.lines[1], dated.lines[1])
+        val purchase = plan(dated.select(0, true).select(1, false))
+        val batch = (purchase.bodies.single() as ChangeBody.BatchAdded).batch
+        assertEquals(butter.id, batch.productId)
+        assertEquals(ExpirySource.PRINTED, batch.expiry?.source)
+    }
+
+    @Test
     fun repeatFormsAndReceiptRowsUseThePurchaseAreaAfterFreezingEditingAndThawing() {
         val beef = Product("meat", "Ground beef", Category.MEAT, MeasureUnit.PACK, null, "fk-43")
         val fresh = Batch("fresh", beef.id, 1000, "fridge", today, null)

@@ -40,6 +40,11 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
     fun edit(index: Int, form: AddFoodForm, separateName: String? = null) =
         replace(index, ReceiptLine(form, selected = true, separateName = separateName))
 
+    fun date(index: Int, date: CalendarDate): ReceiptReview {
+        val line = lines[index]
+        return replace(index, line.copy(form = line.form.withExpiry(ExpiryInput.Printed(date))))
+    }
+
     private fun replace(index: Int, line: ReceiptLine): ReceiptReview {
         val changed = lines.toMutableList()
         if (index == changed.size) changed.add(line) else changed[index] = line
@@ -88,6 +93,7 @@ internal class ReceiptReview(val lines: List<ReceiptLine>) {
                 val check = when {
                     duplicate -> ReceiptCheck.DUPLICATE
                     missingAmount -> ReceiptCheck.AMOUNT
+                    item.checkName -> ReceiptCheck.NAME
                     saved == null && form.foodId == null && form.choices.isEmpty() &&
                         index?.termsIn(FoodLabel(item.name).stems.toSet()).isNullOrEmpty() -> ReceiptCheck.NAME
                     else -> null
@@ -130,7 +136,7 @@ internal class AddReceipt(
         for (line in review.lines) {
             if (!line.selected) continue
             val form = line.form
-            if (line.needsEdit || !ReceiptParser.isItemName(Names.clean(form.name)) ||
+            if (line.needsEdit || !ReceiptParser.canSaveName(Names.clean(form.name)) ||
                 (form.selectedProductId == null && products.ambiguous(form.name))
             ) return Planned.StockChanged
             val purchase = form.action(products, areas, foods, today) ?: return Planned.StockChanged

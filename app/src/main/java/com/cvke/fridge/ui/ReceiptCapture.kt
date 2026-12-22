@@ -77,12 +77,14 @@ internal fun ReceiptCapture(
         failed = false
         scope.launch {
             val review = try {
-                val items = withTimeoutOrNull(30_000) { source() }.orEmpty()
-                if (items.isEmpty()) null else withContext(Dispatchers.Default) {
-                    ReceiptReview.prepare(
-                        items, checkNotNull(ready.stock), ready.foods, ready.inventory.storageAreas,
-                        ready.lastAreaId, openAreaId, separator,
-                    ) { ensureActive() }
+                withTimeoutOrNull(30_000) {
+                    val items = source()
+                    if (items.isEmpty()) null else withContext(Dispatchers.Default) {
+                        ReceiptReview.prepare(
+                            items, checkNotNull(ready.stock), ready.foods, ready.inventory.storageAreas,
+                            ready.lastAreaId, openAreaId, separator,
+                        ) { ensureActive() }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

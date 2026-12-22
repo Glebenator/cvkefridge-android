@@ -93,6 +93,7 @@ internal fun ReceiptScreen(
     }
 
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var dating by rememberSaveable { mutableStateOf<Int?>(null) }
     var discarding by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     fun active() = viewModel.receipt === session && session.review.value === review &&
@@ -120,6 +121,12 @@ internal fun ReceiptScreen(
         return
     }
 
+    dating?.let { row ->
+        DateDialog(null, onConfirm = { date ->
+            if (active() && dating == row && row in review.lines.indices) session.update(review, review.date(row, date))
+            dating = null
+        }, onDismiss = { dating = null })
+    }
     if (discarding) {
         AlertDialog(
             onDismissRequest = { discarding = false },
@@ -139,7 +146,7 @@ internal fun ReceiptScreen(
     }
 
     val count = review.selectedCount
-    val enabled = !submission.saving && !discarding
+    val enabled = !submission.saving && !discarding && dating == null
     LaunchedEffect(submission.failed) {
         if (submission.failed != null) list.scrollToItem(0)
     }
@@ -147,7 +154,7 @@ internal fun ReceiptScreen(
         FormButtons {
             Button(
                 onClick = {
-                    if (active() && !discarding && editing == null && count > 0 && viewModel.state.value === ready) {
+                    if (active() && !discarding && editing == null && dating == null && count > 0 && viewModel.state.value === ready) {
                         viewModel.perform(AddReceipt(review, stock.products, ready.inventory.storageAreas, ready.today), submission.token)
                     }
                 },
@@ -168,7 +175,8 @@ internal fun ReceiptScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         submission.failed?.let { SaveFailedNote(it.message) }
-                        Text(stringResource(R.string.receipt_instructions), style = MaterialTheme.typography.bodyMedium)
+                        val size = review.lines.size
+                        Text(pluralStringResource(R.plurals.receipt_instructions, size, size), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(
                             onClick = { if (active()) editing = review.lines.size },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt_add"),
@@ -181,6 +189,7 @@ internal fun ReceiptScreen(
                         ready, line, at, enabled,
                         onSelect = { if (active()) session.update(review, review.select(at, it)) },
                         onEdit = { if (active()) editing = at },
+                        onDate = { if (active()) dating = at },
                     )
                 }
             }
@@ -196,6 +205,7 @@ private fun ReceiptRow(
     enabled: Boolean,
     onSelect: (Boolean) -> Unit,
     onEdit: () -> Unit,
+    onDate: () -> Unit,
 ) {
     val form = line.form
     val area = ready.content.areas.firstOrNull { it.id == form.storageAreaId }
@@ -229,10 +239,16 @@ private fun ReceiptRow(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    Text(
-                        expiry?.let { expiryDateLine(it) } ?: stringResource(R.string.no_expiry_date),
-                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                    )
+                    if (expiry != null) {
+                        Text(expiryDateLine(expiry), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    } else {
+                        val dateLabel = stringResource(R.string.receipt_date_for, name)
+                        TextButton(
+                            onDate, Modifier.heightIn(min = 48.dp).testTag("receipt_date_$index")
+                                .semantics { contentDescription = dateLabel },
+                            enabled = enabled, contentPadding = PaddingValues(end = 12.dp),
+                        ) { Text(stringResource(R.string.action_add_date)) }
+                    }
                     val note = when {
                         area == null -> R.string.error_storage_area
                         line.check == ReceiptCheck.DUPLICATE -> R.string.receipt_duplicate
