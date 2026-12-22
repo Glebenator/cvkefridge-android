@@ -19,6 +19,9 @@ CVKE Fridge has three repositories:
 - **Home and My Fridge.** Home shows the totals and the first expired and expiring batches. Tap a date count on Home
   to see the applicable batches in My Fridge. My Fridge shows one card for each food in each storage area.
   Use the area tabs, the search field, the category and date filters, and the sort control to find food.
+  From the default Fridge tab, a search shows matches in all areas. Clear the search to return to Fridge.
+  If you select an area or apply a filter first, the search respects your choice. If there are no matches,
+  tap **Search all areas** to keep your search text and filters and include other storage areas.
   Tap **Estimated**, then **Expiring** to see estimates due today or in the next two days. Estimates include dates
   that the app calculates after you open, freeze or thaw food. Tap **No date set** to see batches without a date.
   The filters count cards. Each card shows the quantity and the first date of the batches that match.

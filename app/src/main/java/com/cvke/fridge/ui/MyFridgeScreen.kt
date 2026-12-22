@@ -169,7 +169,7 @@ fun MyFridgeScreen(
         AreaTabs(
             content?.areas.orEmpty(),
             filter.areaId,
-            onSelect = { changeFilter(filter.copy(areaId = it)) },
+            onSelect = { changeFilter(filter.selectArea(it)) },
             Modifier.padding(insets.horizontalPadding()),
         )
         if (view == null || query == null) {
@@ -187,7 +187,10 @@ fun MyFridgeScreen(
             item(key = "header", contentType = "header") {
                 Column {
                     if (query.content.sample) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
-                    SearchField(filter.query, loading, onChange = { changeFilter(filter.copy(query = it)) }, Modifier.padding(side))
+                    val area = query.content.areas.firstOrNull { it.id == filter.areaId }
+                    val scope = if (filter.searchesAllAreas || area == null) stringResource(R.string.search_all_areas)
+                    else stringResource(R.string.search_in_area, area.name)
+                    SearchField(filter.query, scope, loading, onChange = { changeFilter(filter.search(it)) }, Modifier.padding(side))
                     if (filter.reminderLeadDays != null) {
                         TextButton(
                             { changeFilter(filter.copy(reminderLeadDays = null)) },
@@ -198,11 +201,18 @@ fun MyFridgeScreen(
                 }
             }
             when {
-                view.areaFoodCount == 0 -> item(key = "none", contentType = "none") {
+                view.areaFoodCount == 0 && shown.query.filter.query.isBlank() -> item(key = "none", contentType = "none") {
                     EmptyState(stringResource(R.string.no_items), "no_items") { AddFoodButtons(onScan, onAddFood) }
                 }
                 view.rows.isEmpty() -> item(key = "no_match", contentType = "message") {
                     ListMessage(stringResource(R.string.list_no_match), "list_no_match")
+                    if (filter.query.isNotBlank() && filter.areaId != null) {
+                        Box(Modifier.fillMaxWidth().padding(side), contentAlignment = Alignment.Center) {
+                            TextButton({ changeFilter(filter.selectArea(null)) }, Modifier.testTag("search_everywhere")) {
+                                Text(stringResource(R.string.search_all_areas))
+                            }
+                        }
+                    }
                 }
                 else -> items(view.rows, key = { it.key }, contentType = { "food" }) { row ->
                     FoodCard(
@@ -267,7 +277,7 @@ private fun AreaTabs(areas: List<AreaSummary>, selectedId: String?, onSelect: (S
 }
 
 @Composable
-private fun SearchField(value: String, loading: Boolean, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(value: String, scope: String, loading: Boolean, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val textStyle = MaterialTheme.typography.bodyLarge
@@ -285,7 +295,7 @@ private fun SearchField(value: String, loading: Boolean, onChange: (String) -> U
         BasicTextField(
             value = value,
             onValueChange = onChange,
-            modifier = Modifier.weight(1f).testTag("search_field"),
+            modifier = Modifier.weight(1f).semantics { contentDescription = scope }.testTag("search_field"),
             textStyle = textStyle.copy(color = scheme.onSurface),
             singleLine = true,
             cursorBrush = SolidColor(scheme.primary),
@@ -294,7 +304,7 @@ private fun SearchField(value: String, loading: Boolean, onChange: (String) -> U
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
-                        Text(stringResource(R.string.search_placeholder), color = scheme.onSurfaceVariant, style = textStyle, maxLines = 1)
+                        Text(scope, color = scheme.onSurfaceVariant, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     field()
                 }

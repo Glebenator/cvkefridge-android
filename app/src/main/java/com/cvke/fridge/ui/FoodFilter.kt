@@ -3,6 +3,7 @@ package com.cvke.fridge.ui
 
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Freshness
+import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.reminder.ReminderRules
 import kotlinx.serialization.Serializable
 
@@ -14,8 +15,18 @@ data class FoodFilter(
     val query: String = "",
     val reminderLeadDays: Int? = null,
     val estimatedOnly: Boolean = false,
+    val defaultFridgeTab: Boolean = false,
 ) {
     val hasDateFilter get() = estimatedOnly || freshness.isNotEmpty() || reminderLeadDays != null
+    val searchesAllAreas get() = areaId == null || (defaultFridgeTab && query.isBlank() && category == null && !hasDateFilter)
+
+    fun search(text: String): FoodFilter = when {
+        defaultFridgeTab && text.isBlank() -> copy(areaId = StorageArea.fridge.id, query = text)
+        searchesAllAreas -> copy(areaId = null, query = text)
+        else -> copy(query = text)
+    }
+
+    fun selectArea(id: String?) = copy(areaId = id, defaultFridgeTab = false)
 
     fun toggleEstimated() = copy(
         estimatedOnly = !estimatedOnly,
@@ -32,7 +43,7 @@ data class FoodFilter(
         )
     }
 
-    fun clearFilters() = FoodFilter(areaId = areaId, query = query)
+    fun clearFilters() = FoodFilter(areaId = areaId, query = query, defaultFridgeTab = defaultFridgeTab)
 
     internal fun includes(batch: RowBatch) = includesFreshness(batch) && includesDate(batch)
 

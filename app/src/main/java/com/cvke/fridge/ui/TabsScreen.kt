@@ -117,7 +117,7 @@ fun TabsScreen(
 
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).asPaddingValues()
     fun select(entry: Tab) {
-        if (entry == Tab.MY_FRIDGE) showMyFridge(FoodFilter(areaId = StorageArea.fridge.id)) else tab = entry
+        if (entry == Tab.MY_FRIDGE) showMyFridge(FoodFilter(areaId = StorageArea.fridge.id, defaultFridgeTab = true)) else tab = entry
     }
     Scaffold(
         bottomBar = { TabBar(tab, onSelect = ::select, addReady = state is FridgeUiState.Ready, onAdd = ::addFood) },

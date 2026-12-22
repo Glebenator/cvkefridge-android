@@ -82,6 +82,29 @@ class InventoryScreensDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun aSearchFromTheDefaultTabFindsPeasInTheFreezerAndKeepsAnExplicitChoice() {
+        start(SampleInventory.changes(today()))
+        rule.onNodeWithTag("tab_my_fridge").performClick()
+        waitFor(hasTestTag("search_field") and hasContentDescription("Search all areas"))
+        rule.onNodeWithTag("search_field").performTextInput("peas")
+        rule.onNodeWithTag("search_field").performImeAction()
+        val peas = hasTestTag("food_sample-peas/freezer") and hasText("Freezer", substring = true) and isEnabled()
+        waitFor(peas)
+        rule.onNodeWithTag("area_all").assertIsSelected()
+        checkNotNull(scenario).recreate()
+        waitFor(peas)
+        rule.onNodeWithTag("search_clear").performClick()
+        rule.onNodeWithTag("area_fridge").assertIsSelected().performClick()
+        rule.onNodeWithTag("search_field").performTextInput("peas")
+        rule.onNodeWithTag("search_field").performImeAction()
+        waitFor(hasTestTag("search_everywhere"))
+        rule.onNodeWithTag("search_everywhere").performScrollTo().performClick()
+        waitFor(peas)
+        rule.onNodeWithTag("search_clear").performClick()
+        rule.onNodeWithTag("area_all").assertIsSelected()
+    }
+
+    @Test
     fun myFridgeFiltersSearchesAndSorts() {
         start(SampleInventory.changes(today()))
         rule.onNodeWithTag("tab_my_fridge").performClick()

@@ -71,7 +71,8 @@
     <string name="expiry_estimated_frozen">%1$s, estimated for the freezer</string>
     <string name="expiry_estimated_thawed">%1$s, estimated after thawing</string>
 
-    <string name="search_placeholder">Search items</string>
+    <string name="search_all_areas">Search all areas</string>
+    <string name="search_in_area">Search in %1$s</string>
     <string name="search_clear">Clear search</string>
     <string name="area_all">All</string>
     <string name="filter_category">Category</string>

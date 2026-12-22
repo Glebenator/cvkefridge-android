@@ -57,6 +57,20 @@ class FoodFilterTest {
     private val estimated = FoodFilter(estimatedOnly = true)
 
     @Test
+    fun defaultSearchIncludesOtherAreasAndRespectsExplicitChoices() {
+        val start = FoodFilter(areaId = "fridge", defaultFridgeTab = true)
+        val search = start.search("cheddar")
+        assertEquals(setOf("fridge", "freezer"), content.filtered(search).rows.map { it.areaId }.toSet())
+        assertEquals(start, search.search(""))
+        assertEquals(start, start.search("  ").search(""))
+        assertEquals("fridge", start.selectArea("fridge").search("cheddar").areaId)
+        assertEquals("freezer", search.selectArea("freezer").search("ch").search("").areaId)
+        assertTrue(start.toggleEstimated().search("cheddar").areaId == "fridge")
+        assertEquals("fridge", start.copy(category = Category.DAIRY).search("cheddar").areaId)
+        assertEquals("fridge", search.toggleEstimated().clearFilters().search("").areaId)
+    }
+
+    @Test
     fun estimatesUseTheEffectiveDateAndPreserveUseFirstOrder() {
         val view = content.filtered(estimated)
         val row = view.rows.single { it.key == "c/fridge" }
