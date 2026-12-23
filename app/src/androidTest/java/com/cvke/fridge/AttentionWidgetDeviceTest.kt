@@ -23,7 +23,8 @@ class AttentionWidgetDeviceTest : DeviceTest() {
             InventoryContent.of(Inventory.replay(changes), today(), app.readFoodTable())
         }
         scenario = ActivityScenario.launch(EntryPoint.Food(content.attention.first().productId).intent(app))
-        waitFor(hasTestTag("food_header") and hasText("Chicken thighs"))
+        waitFor(hasTestTag("food_header"))
+        waitFor(hasText("Chicken thighs"))
         scenario!!.onActivity { activity ->
             val view = AttentionWidget.render(activity, content, 220, false).apply(activity, FrameLayout(activity))
             val rows = view.findViewById<LinearLayout>(R.id.widget_rows)
@@ -31,7 +32,8 @@ class AttentionWidgetDeviceTest : DeviceTest() {
             assertEquals("Est. · Expires today", rows.getChildAt(1).findViewById<TextView>(R.id.widget_date).text.toString())
             rows.getChildAt(1).performClick()
         }
-        waitFor(hasTestTag("food_header") and hasText("Baby spinach"))
+        waitFor(hasTestTag("food_header"))
+        waitFor(hasText("Baby spinach"))
     }
 
     @Test

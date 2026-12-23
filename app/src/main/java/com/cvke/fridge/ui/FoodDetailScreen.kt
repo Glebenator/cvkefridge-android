@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -118,10 +118,17 @@ fun FoodDetailScreen(
         SplitBatchDialog(viewModel, detail.product, request, line, onDismiss = { splitting = null })
     }
 
+    var titleClipped by remember(detail?.product?.name) { mutableStateOf(false) }
     SubScreen(
-        title = stringResource(R.string.food_title),
+        title = detail?.product?.name ?: stringResource(R.string.food_title),
+        onTitleOverflow = { titleClipped = it },
         onBack = onBack,
-        snackbar = snackbar,
+        snackbar = null,
+        bottomBar = {
+            Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+                NoticeHost(snackbar)
+            }
+        },
         tag = if (detail == null) "food_loading" else "food_screen",
         actions = {
             if (detail != null) {
@@ -145,21 +152,8 @@ fun FoodDetailScreen(
             contentPadding = PaddingValues(16.dp),
         ) {
             val hasPhoto = photo != null || addingPhoto
-            if (hasPhoto) item(key = "photo") { FoodPhoto(photo, addingPhoto, sources, onRemove = { viewModel.removePhoto(screen.productId) }) }
             item(key = "product") {
-                ProductHeader(
-                    detail,
-                    showIcon = !hasPhoto,
-                    sources = if (hasPhoto) null else sources,
-                    Modifier.padding(bottom = 8.dp),
-                )
-            }
-            item(key = "note") {
-                FoodNote(
-                    productId = screen.productId,
-                    note = detail.product.note,
-                    onSave = { viewModel.perform(InventoryAction.SaveProduct(detail.product.copy(note = it), detail.product)) },
-                )
+                ProductHeader(detail, titleClipped, Modifier.padding(bottom = 8.dp))
             }
             if (detail.batches.isEmpty()) {
                 item(key = "none") {
@@ -188,13 +182,15 @@ fun FoodDetailScreen(
                         }
                     }
                 }
-                item(key = "batches") {
-                    Text(
-                        pluralStringResource(R.plurals.food_batches, detail.batches.size, detail.batches.size),
-                        Modifier.padding(top = 8.dp).semantics { heading() },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                if (detail.batches.size > 1) {
+                    item(key = "batches") {
+                        Text(
+                            pluralStringResource(R.plurals.food_batches, detail.batches.size, detail.batches.size),
+                            Modifier.padding(top = 8.dp).semantics { heading() },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
                 }
                 items(detail.batches, key = { it.id }) { batch ->
                     BatchCard(
@@ -213,6 +209,20 @@ fun FoodDetailScreen(
                     OutlinedButton({ onAddBatch(page.selectedArea) }, Modifier.padding(top = 8.dp).fillMaxWidth().testTag("add_batch")) {
                         ButtonLabel(R.drawable.ic_add, stringResource(R.string.food_add_batch))
                     }
+                }
+            }
+            item(key = "note") {
+                FoodNote(
+                    productId = screen.productId,
+                    note = detail.product.note,
+                    onSave = { viewModel.perform(InventoryAction.SaveProduct(detail.product.copy(note = it), detail.product)) },
+                )
+            }
+            item(key = "photo") {
+                if (hasPhoto) {
+                    FoodPhoto(photo, addingPhoto, sources, onRemove = { viewModel.removePhoto(screen.productId) })
+                } else {
+                    PhotoButtons(sources, Modifier.padding(top = 8.dp))
                 }
             }
             if (detail.tips.isNotEmpty()) {
@@ -238,31 +248,22 @@ fun FoodDetailScreen(
 }
 
 @Composable
-private fun ProductHeader(detail: FoodDetail, showIcon: Boolean, sources: PhotoSources?, modifier: Modifier = Modifier) {
+private fun ProductHeader(detail: FoodDetail, titleClipped: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val product = detail.product
-    Column(modifier) {
-        Row(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("food_header"),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showIcon) FoodArt(product.name, product.category, size = 76.dp)
-            Column {
-                Text(product.name, Modifier.semantics { heading() }, color = scheme.onSurface, style = MaterialTheme.typography.titleLarge)
-                val category = stringResource(product.category.label())
-                Text(
-                    if (detail.batches.isEmpty()) {
-                        category
-                    } else {
-                        "$category ${stringResource(R.string.meta_separator)} ${quantityText(detail.total, product.unit)}"
-                    },
-                    color = scheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+    Row(
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("food_header"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FoodArt(product.name, product.category, size = 52.dp)
+        Column(Modifier.weight(1f)) {
+            if (titleClipped) Text(product.name, style = MaterialTheme.typography.titleMedium)
+            if (detail.batches.isNotEmpty()) {
+                Text(quantityText(detail.total, product.unit), style = MaterialTheme.typography.titleLarge)
             }
+            Text(stringResource(product.category.label()), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
-        if (sources != null) PhotoButtons(sources, Modifier.padding(top = 8.dp))
     }
 }
 
@@ -408,7 +409,9 @@ private fun BatchCard(
                 if (useFirst) {
                     Text(stringResource(R.string.food_use_first), color = scheme.primary, style = MaterialTheme.typography.labelLarge)
                 }
-                Text(quantityText(batch.quantity, detail.product.unit), color = scheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                if (detail.batches.size > 1) {
+                    Text(quantityText(batch.quantity, detail.product.unit), color = scheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                }
                 Text(
                     expiryText(batch.daysLeft, batch.goodUntil, batch.expiry?.dateType),
                     color = freshnessColor(batch.freshness, goodUntil),

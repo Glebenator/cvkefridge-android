@@ -3,13 +3,17 @@ package com.cvke.fridge.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +47,18 @@ import java.text.DecimalFormatSymbols
 internal fun rememberTakeHandler(ready: FridgeUiState.Ready?, onPerform: (InventoryAction) -> Unit): (TakeRequest) -> Unit {
     var taking by rememberSaveable(stateSaver = jsonSaver<TakeRequest?>()) { mutableStateOf(null) }
     if (ready != null) {
-        taking?.let { TakeDialog(it, ready.inventory, ready.foods, onPerform, onDismiss = { taking = null }) }
+        taking?.let { request ->
+            TakeDialog(
+                request, ready.inventory, ready.foods,
+                onPerform = { action ->
+                    if (taking === request) {
+                        taking = null
+                        onPerform(action)
+                    }
+                },
+                onDismiss = { if (taking === request) taking = null },
+            )
+        }
     }
     return { request ->
         val action = ready?.let { request.withoutDialog(it.inventory, it.foods) }
@@ -80,8 +95,10 @@ fun TakeDialog(
         modifier = Modifier.testTag("take_dialog"),
         title = { Text(stringResource(if (used) R.string.take_used_title else R.string.take_thrown_away_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(stringResource(R.string.take_available, source.name, quantityText(source.available, source.unit)))
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val label = if (source.firstQuantity < source.available) R.string.take_earliest else R.string.take_available
+                Text(stringResource(label, source.name, quantityText(source.available, source.unit)))
+                PortionChoices(source.available, allowAll = true) { text = it }
                 QuantityField(
                     value = text,
                     onChange = { text = it },
@@ -122,8 +139,32 @@ fun TakeDialog(
                     }
                 },
                 Modifier.testTag("take_confirm"),
-            ) { Text(stringResource(request.outcome.label())) }
+            ) { Text(stringResource(if (used) R.string.take_use else R.string.action_thrown_away)) }
         },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = {
+            TextButton(onDismiss, Modifier.testTag("take_cancel")) { Text(stringResource(R.string.action_cancel)) }
+        },
     )
+}
+
+@Composable
+internal fun PortionChoices(available: Long, allowAll: Boolean, enabled: Boolean = true, onChoose: (String) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val decimal = remember(locale) { DecimalFormatSymbols.getInstance(locale).decimalSeparator }
+    val all = allowAll && available in 1..QuantityText.MAX_THOUSANDTHS
+    val half = available % 2L == 0L && available / 2 in 1..QuantityText.MAX_THOUSANDTHS
+    if (!all && !half) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (all) {
+            OutlinedButton(
+                { onChoose(QuantityText.format(available, decimal)) }, Modifier.heightIn(min = 48.dp).testTag("take_all"), enabled,
+            ) { Text(stringResource(R.string.portion_all)) }
+        }
+        if (half) {
+            OutlinedButton(
+                { onChoose(QuantityText.format(available / 2, decimal)) },
+                Modifier.heightIn(min = 48.dp).testTag(if (allowAll) "take_half" else "split_half"), enabled,
+            ) { Text(stringResource(R.string.portion_half)) }
+        }
+    }
 }

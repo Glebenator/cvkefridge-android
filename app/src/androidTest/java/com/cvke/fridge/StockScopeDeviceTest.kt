@@ -63,9 +63,10 @@ class StockScopeDeviceTest : DeviceTest() {
         } else {
             tap("food_menu_p/fridge")
             tap(if (outcome == Outcome.USED) "menu_used" else "menu_thrown_away")
-            waitTag("take_confirm")
-            tap("take_confirm")
         }
+        waitTag("take_confirm")
+        assertEquals(initial, remaining())
+        tap("take_confirm")
         waitFor(hasText("Undo"))
         reopen()
         val entry = inventory().history.single()

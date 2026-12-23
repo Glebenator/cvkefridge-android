@@ -161,8 +161,8 @@ fun freshnessColor(freshness: Freshness, goodUntil: GoodUntil?): Color = when (f
 
 @StringRes
 internal fun Outcome.label(): Int = when (this) {
-    Outcome.USED -> R.string.action_used
-    Outcome.THROWN_AWAY -> R.string.action_thrown_away
+    Outcome.USED -> R.string.history_used_outcome
+    Outcome.THROWN_AWAY -> R.string.history_discarded_outcome
 }
 
 @StringRes

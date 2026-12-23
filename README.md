@@ -71,11 +71,11 @@ CVKE Fridge has three repositories:
 - **Still good?** A batch that is expiring or expired has "+1 day", "+1 week", and "Other date" on the screen of
   the food, when rule 9 of `spec/rules.md` gives the later-date offer (ADR 0014 in the cvkefridge repository). A batch
   with a use-by date, a batch of a strict food, and a batch with a date from its opened date have none. The card then
-  says why in one line. Below that line, an expired batch has "Thrown away", and a batch with a date from its opened
-  date has "Edit batch". An expired batch starts from today, so "+1 day" means good until tomorrow
+  says why in one line. Below that line, an expired batch has "Throw away", and a batch with a date from its opened
+  date has "Edit amount and dates". An expired batch starts from today, so "+1 day" means good until tomorrow
   (`inventory/LaterExpiry`). The message has "Undo". The new date is a chosen date (ADR 0009), and the screen shows it
   as "Your date". The edit form keeps it while the person does not select another date.
-- **Opened food.** A batch that is not opened has "Opened today" on the screen of the food (ADR 0013). One tap writes
+- **Opened food.** A batch that is not opened has "Mark as opened" on the screen of the food (ADR 0013). One tap writes
   a `batchOpened` change, and the message has "Undo". The card then shows the opened date. When the date of the batch
   comes from the opened date, the card says "estimated after opening", and it keeps the expiry date of the batch below
   that date. When the table of foods has no opened days for the food in that storage area, the card says that the
@@ -94,11 +94,11 @@ CVKE Fridge has three repositories:
   licences: each card that shows data from a source names that source.
 - **History.** The third tab shows what was used and what was thrown away, with a summary. See
   [History, add again, and the product photo](#history-add-again-and-the-product-photo).
-- **Used and thrown away, with undo.** A swipe on a card records the oldest batch as used (to the end) or as thrown
-  away (to the start). The menu of a card and the screen of a food record a quantity that the person types. The
-  quantity comes from the oldest batch first. With only one item left (a quantity of 1 with no unit, or in pcs, packs,
-  bottles, or slices), they record it with no dialog for a quantity. Each of these actions, each delete, and each add shows a message with
-  "Undo". A delete is for a mistake, and it is only in a menu.
+- **Use or throw away food.** Swipe to the end to use food. Swipe to the start to throw it away. A swipe always asks for
+  the amount. Cancel leaves the stock unchanged. Select All or Half when the amount can be entered exactly, or type
+  an amount. The earliest date comes first. An amount with no date comes last. Actions on a filtered card apply only
+  to the stock on that card. A tap on the menu or the food screen can record one remaining piece without a dialog.
+  Each of these actions, each delete, and each add shows a message with "Undo". Use Delete only for a mistake.
 - **Messages.** The result of an action shows as a small card that floats above the content (`ui/NoticeHost.kt`): an
   icon for the kind of the message (done, deleted, information, problem), the text, and "Undo" or "Try again". It
   comes up from below. A swipe to the side removes it. Its time stops while a finger is on it: 4 seconds, or 8 seconds
@@ -276,7 +276,7 @@ not share them or include them in a backup. Use "Forget receipt corrections" in 
   quantity and the number of batches, the first five entries, and "Show all".
 - **Add again.** On a food card in My Fridge, tap the plus button. Check the quantity, storage area and date.
   Tap "Save". This takes two taps when the card is visible and the values are correct. The product screen route
-  takes three taps. Tap the card, "Add a batch" and "Save". The count excludes scrolling. Screen readers offer
+  takes three taps. Tap the card, "Add more" and "Save". The count excludes scrolling. Screen readers offer
   "Add again" on the card and on each History entry. History also works when the last batch ends.
 - **Repeat purchases.** The form uses the same product. A selected storage area takes priority. Otherwise, the
   form uses the area of the latest purchase if the area still exists. You can correct that area before you

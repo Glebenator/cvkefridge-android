@@ -10,6 +10,7 @@ sealed interface TypedQuantity {
 }
 
 object QuantityText {
+    const val MAX_THOUSANDTHS = 99_999_999L
     private val number = Regex("[0-9]*[.]?[0-9]*")
 
     fun parse(text: String): TypedQuantity {

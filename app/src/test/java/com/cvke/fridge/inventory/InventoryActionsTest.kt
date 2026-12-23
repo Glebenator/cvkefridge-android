@@ -379,6 +379,7 @@ class InventoryActionsTest {
             InventoryAction.Take("egg", listOf("e1"), 1_000, Outcome.THROWN_AWAY),
             TakeRequest("egg", listOf("e1"), Outcome.THROWN_AWAY).withoutDialog(eggs, foods),
         )
+        assertNull(TakeRequest("egg", listOf("e1"), Outcome.USED, confirmSingle = true).withoutDialog(eggs, foods))
         assertNull(TakeRequest("milk", listOf("m-old"), Outcome.USED).withoutDialog(inventory, foods))
         assertNull(TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED).withoutDialog(inventory, foods))
     }

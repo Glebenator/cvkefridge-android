@@ -119,13 +119,19 @@ fun SubScreen(
     close: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    onTitleOverflow: ((Boolean) -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         modifier.fillMaxSize().imePadding().testTag(tag),
         topBar = {
             TopAppBar(
-                title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(
+                        title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { onTitleOverflow?.invoke(it.hasVisualOverflow) },
+                    )
+                },
                 navigationIcon = {
                     if (onBack != null) IconButton(onBack, Modifier.testTag("back")) {
                         Icon(

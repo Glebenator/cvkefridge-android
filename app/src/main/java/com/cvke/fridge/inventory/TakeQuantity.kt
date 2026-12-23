@@ -3,6 +3,7 @@ package com.cvke.fridge.inventory
 
 import com.cvke.fridge.core.Batch
 import com.cvke.fridge.core.FoodTable
+import com.cvke.fridge.core.GoodUntilDates
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
@@ -11,7 +12,12 @@ import com.cvke.fridge.core.UsePlan
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class TakeRequest(val productId: String, val batchIds: List<String>, val outcome: Outcome)
+data class TakeRequest(
+    val productId: String,
+    val batchIds: List<String>,
+    val outcome: Outcome,
+    val confirmSingle: Boolean = false,
+)
 
 data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantity: Long, val available: Long) {
     val oneLeft: Boolean get() = available == firstQuantity && available == 1_000L && (unit == null || unit in COUNTED_UNITS)
@@ -35,20 +41,27 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
         fun of(inventory: Inventory, request: TakeRequest, foods: FoodTable): TakeSource? {
             val product = inventory.product(request.productId) ?: return null
             val requested = request.batchIds.distinct().mapNotNull(inventory::batch).filter { it.productId == product.id }
-            val batches = UseFirst.order(requested, inventory.goodUntilDates(foods)::of)
+            val dates = GoodUntilDates(foods, listOf(product), inventory.storageAreas)
+            val batches = UseFirst.order(requested, dates::of)
             val first = batches.firstOrNull() ?: return null
             return TakeSource(product.name, product.unit, first.quantity, batches.sumOf { it.quantity })
         }
     }
 }
 
-fun TakeRequest.withoutDialog(inventory: Inventory, foods: FoodTable): InventoryAction.Take? =
-    TakeSource.of(inventory, this, foods)?.takeIf { it.oneLeft }?.let { InventoryAction.Take(productId, batchIds, it.available, outcome) }
+fun TakeRequest.withoutDialog(inventory: Inventory, foods: FoodTable): InventoryAction.Take? {
+    if (confirmSingle || batchIds.size != 1) return null
+    return TakeSource.of(inventory, this, foods)?.takeIf { it.oneLeft }?.let {
+        InventoryAction.Take(productId, batchIds, it.available, outcome)
+    }
+}
 
 fun TakeRequest.leavesUnopenedRest(inventory: Inventory, foods: FoodTable, quantity: Long): Boolean {
     if (outcome != Outcome.USED) return false
-    val batches = inventory.batches.filter { it.id in batchIds }
-    return TakeSource.restBatch(batches, UseFirst.plan(batches, productId, quantity, inventory.goodUntilDates(foods)::of)) != null
+    val product = inventory.product(productId) ?: return false
+    val batches = batchIds.distinct().mapNotNull(inventory::batch)
+    val dates = GoodUntilDates(foods, listOf(product), inventory.storageAreas)
+    return TakeSource.restBatch(batches, UseFirst.plan(batches, productId, quantity, dates::of)) != null
 }
 
 sealed interface TakeCheck {

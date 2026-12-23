@@ -129,17 +129,17 @@
     <string name="history_period_description">Period: %1$s</string>
     <string name="history_summary_none">Nothing was used or thrown away in this time.</string>
     <plurals name="history_batches_used">
-        <item quantity="one">batch used</item>
-        <item quantity="other">batches used</item>
+        <item quantity="one">item used</item>
+        <item quantity="other">items used</item>
     </plurals>
     <plurals name="history_batches_thrown_away">
-        <item quantity="one">batch thrown away</item>
-        <item quantity="other">batches thrown away</item>
+        <item quantity="one">item thrown away</item>
+        <item quantity="other">items thrown away</item>
     </plurals>
     <string name="history_most_thrown_away">Thrown away most often</string>
     <plurals name="history_batch_count">
-        <item quantity="one">%1$d batch</item>
-        <item quantity="other">%1$d batches</item>
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
     <string name="history_total_no_unit">%1$s with no unit</string>
 
@@ -237,12 +237,12 @@
 
     <string name="food_title">Food</string>
     <plurals name="food_batches">
-        <item quantity="one">%1$d batch</item>
-        <item quantity="other">%1$d batches</item>
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
     <string name="food_use_first">Use first</string>
     <string name="food_no_batches">You have none of this food now</string>
-    <string name="food_add_batch">Add a batch</string>
+    <string name="food_add_batch">Add more</string>
     <string name="batch_printed_date">Printed date: %1$s</string>
     <string name="batch_printed_date_use_by">Printed date, use by: %1$s</string>
     <string name="batch_printed_date_best_before">Printed date, best before: %1$s</string>
@@ -258,25 +258,30 @@
     <string name="batch_thawed_date">Thawed %1$s</string>
     <string name="batch_frozen_default_estimate">General estimate for frozen food: 1 month. You can change the date.</string>
     <string name="action_change_frozen_date">Change date</string>
-    <string name="action_change_frozen_date_description">Select a different date for this frozen batch</string>
+    <string name="action_change_frozen_date_description">Select a different date for this frozen food</string>
     <string name="action_move_to_freezer">Move to freezer</string>
-    <string name="action_move_to_freezer_description">Move this batch to a freezer today</string>
+    <string name="action_move_to_freezer_description">Move this amount to a freezer today</string>
     <string name="action_move_to_fridge">Move to fridge</string>
-    <string name="action_move_to_fridge_description">Move this batch out of the freezer today. It is then good for 1 day.</string>
-    <string name="action_opened_today">Opened today</string>
-    <string name="action_opened_today_description">Record this batch as opened today</string>
-    <string name="split_batch">Split batch</string>
-    <string name="split_batch_description">Select a quantity from this batch to open or move</string>
+    <string name="action_move_to_fridge_description">Move this amount out of the freezer today. The estimated date is tomorrow.</string>
+    <string name="action_opened_today">Mark as opened</string>
+    <string name="action_opened_today_description">Mark this amount as opened today</string>
+    <string name="split_batch">Open or move part</string>
+    <string name="split_batch_description">Open or move part of this amount</string>
     <string name="split_available">You have %1$s of %2$s in %3$s.</string>
-    <string name="split_smaller">Enter less than %1$s to split this batch.</string>
-    <string name="split_remainder">%1$s will stay in the original batch.</string>
+    <string name="split_smaller">Enter less than %1$s.</string>
+    <string name="split_remainder">%1$s left in %2$s.</string>
     <string name="split_freeze">Freeze in %1$s</string>
     <string name="split_move">Move to %1$s</string>
     <string name="split_thaw">The app records today as the thaw date. The estimated expiry date is tomorrow.</string>
-    <string name="split_select_action">Select an action for this quantity.</string>
-    <string name="split_confirm">Split</string>
+    <string name="split_select_action">Choose what to do first.</string>
+    <string name="split_confirm">Confirm</string>
+    <string name="portion_open">Open %1$s</string>
+    <string name="portion_freeze">Freeze %1$s</string>
+    <string name="portion_move">Move %1$s</string>
+    <string name="portion_all">All</string>
+    <string name="portion_half">Half</string>
 
-    <string name="later_date_none_use_by">No later date: this batch has a use-by date.</string>
+    <string name="later_date_none_use_by">The use-by date cannot be extended.</string>
     <string name="later_date_none_strict">No later date for this kind of food.</string>
     <string name="later_date_none_opened">No later date: this date comes from the opened date. You can correct the opened date.</string>
     <string name="later_date_none_frozen">No later date: this date comes from the time in the freezer.</string>
@@ -287,12 +292,12 @@
     <string name="before_date_tips_note">This advice is about the food in general. It is not a check of this food.</string>
     <string name="food_history">History</string>
     <plurals name="food_history_used">
-        <item quantity="one">Used: %1$s from %2$d batch</item>
-        <item quantity="other">Used: %1$s from %2$d batches</item>
+        <item quantity="one">Used: %1$s from %2$d item</item>
+        <item quantity="other">Used: %1$s from %2$d items</item>
     </plurals>
     <plurals name="food_history_thrown_away">
-        <item quantity="one">Thrown away: %1$s from %2$d batch</item>
-        <item quantity="other">Thrown away: %1$s from %2$d batches</item>
+        <item quantity="one">Thrown away: %1$s from %2$d item</item>
+        <item quantity="other">Thrown away: %1$s from %2$d items</item>
     </plurals>
     <plurals name="food_history_show_all">
         <item quantity="one">Show %1$d entry</item>
@@ -302,21 +307,23 @@
     <string name="action_add_again">Add again</string>
     <string name="add_again_description">Add %1$s again</string>
 
-    <string name="action_used">Used</string>
-    <string name="action_thrown_away">Thrown away</string>
-    <string name="action_used_quantity">Used…</string>
-    <string name="action_thrown_away_quantity">Thrown away…</string>
-    <string name="take_used_title">How much was used?</string>
-    <string name="take_thrown_away_title">How much was thrown away?</string>
-    <string name="take_available">%1$s: you have %2$s. The quantity comes from the oldest batch first.</string>
+    <string name="history_used_outcome">Used</string>
+    <string name="history_discarded_outcome">Thrown away</string>
+    <string name="action_used">Use some</string>
+    <string name="take_use">Use</string>
+    <string name="action_thrown_away">Throw away</string>
+    <string name="take_used_title">How much did you use?</string>
+    <string name="take_thrown_away_title">How much did you throw away?</string>
+    <string name="take_available">%1$s · %2$s available</string>
+    <string name="take_earliest">%1$s · %2$s available. Earliest date first.</string>
     <string name="error_take_too_much">You have only %1$s.</string>
     <string name="take_open_rest">Record the rest as opened today</string>
 
     <string name="action_delete">Delete</string>
     <string name="food_delete">Delete food</string>
-    <string name="batch_delete">Delete batch</string>
+    <string name="batch_delete">Delete this amount</string>
     <string name="food_more_actions">More actions for %1$s</string>
-    <string name="batch_more_actions">More actions for this batch</string>
+    <string name="batch_more_actions">More actions for this amount</string>
     <string name="more_actions">More actions</string>
 
     <string name="storage_areas">Storage areas</string>
@@ -340,7 +347,7 @@
     </plurals>
 
     <string name="edit_food">Edit food</string>
-    <string name="edit_batch">Edit batch</string>
+    <string name="edit_batch">Edit amount and dates</string>
     <string name="edit_source_changed">The saved values changed. Close this form and open it again to check the new values.</string>
     <string name="field_note">Note</string>
     <string name="field_note_placeholder">For example: opened on Sunday</string>
@@ -409,13 +416,13 @@
     <string name="opened_date_none">Not opened</string>
     <string name="opened_help_none">Select the field to enter the date on which you opened the package.</string>
     <string name="opened_help_no_estimate">The app has no estimate after opening for this food here.</string>
-    <string name="edit_freeze_into">The batch gets the frozen date of today. Its date then comes from the time in the freezer.</string>
-    <string name="edit_freeze_out">The batch gets the thawed date of today. Thawed food is good for 1 day.</string>
-    <string name="edit_freeze_after_date">This batch is past its date. Don\'t freeze it.</string>
-    <string name="edit_freeze_thawed">This batch was thawed. Don\'t freeze it again.</string>
-    <string name="edit_freeze_in_freezer">This batch is in a freezer.</string>
-    <string name="edit_frozen_note">Frozen %1$s. The date of this batch comes from the time in the freezer, not from its expiry date.</string>
-    <string name="edit_thawed_note">Thawed %1$s. This batch is good for 1 day after that date. Its expiry date has no effect.</string>
+    <string name="edit_freeze_into">The app records today as the freeze date. It estimates a date for frozen food.</string>
+    <string name="edit_freeze_out">The app records today as the thaw date. The estimated date is tomorrow.</string>
+    <string name="edit_freeze_after_date">This food is past its date. Do not freeze it.</string>
+    <string name="edit_freeze_thawed">This food has thawed. Do not freeze it again.</string>
+    <string name="edit_freeze_in_freezer">This food is in a freezer.</string>
+    <string name="edit_frozen_note">Frozen %1$s. The estimate uses the time in the freezer.</string>
+    <string name="edit_thawed_note">Thawed %1$s. The app uses an estimate of 1 day after thawing.</string>
     <string name="edit_frozen_remove">Remove frozen date</string>
     <string name="edit_thawed_remove">Remove thawed date</string>
     <plurals name="opened_estimate_hint">
@@ -452,12 +459,12 @@
     <string name="save_failed_form">Couldn\'t save. The inventory file can\'t be written. Your entries are still here. Try again.</string>
 
     <string name="refused_unknown_product">This food is no longer in the inventory.</string>
-    <string name="refused_unknown_batch">This batch is no longer in the inventory.</string>
+    <string name="refused_unknown_batch">This amount is no longer in stock.</string>
     <string name="refused_unknown_storage_area">This storage area is no longer there. Select a different one.</string>
     <string name="refused_fixed_storage_area">Fridge and Freezer are fixed. You can\'t change or delete them.</string>
     <string name="refused_storage_area_in_use">This storage area has food in it. Move the food, or record it as used or thrown away, and then delete the storage area.</string>
-    <string name="refused_batch_ended">This batch has no quantity left.</string>
-    <string name="refused_duplicate_batch">Couldn\'t add the batch. Try again.</string>
+    <string name="refused_batch_ended">There is none left.</string>
+    <string name="refused_duplicate_batch">Could not add this amount. Try again.</string>
     <string name="refused_cannot_undo">This can\'t be undone.</string>
 
     <string name="notice_added">%1$s added</string>
@@ -465,8 +472,8 @@
     <string name="notice_used">%1$s of %2$s used</string>
     <string name="notice_thrown_away">%1$s of %2$s thrown away</string>
     <plurals name="notice_batches_deleted">
-        <item quantity="one">%1$d batch of %2$s deleted</item>
-        <item quantity="other">%1$d batches of %2$s deleted</item>
+        <item quantity="one">%1$d item of %2$s deleted</item>
+        <item quantity="other">%1$d items of %2$s deleted</item>
     </plurals>
 
     <string name="photo_take">Take a photo</string>
@@ -482,7 +489,7 @@
     <string name="notice_moved">%1$s moved to %2$s</string>
     <string name="notice_part_opened">%1$s of %2$s recorded as opened</string>
     <string name="notice_part_moved">%1$s of %2$s moved to %3$s</string>
-    <string name="notice_freeze_not_permitted">This batch can\'t go into a freezer now.</string>
+    <string name="notice_freeze_not_permitted">You cannot freeze this food now.</string>
     <string name="notice_stock_changed">The inventory changed. Check the quantity and dates before you try again.</string>
     <string name="photo_choose">Choose a photo</string>
     <string name="field_photo">Photo</string>

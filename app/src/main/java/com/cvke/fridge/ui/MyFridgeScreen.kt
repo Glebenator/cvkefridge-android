@@ -73,7 +73,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Freshness
-import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.ui.theme.BrandSpinner
 import com.cvke.fridge.ui.theme.CvkeFridgeTheme
@@ -130,11 +129,11 @@ fun MyFridgeScreen(
     val delete = rememberDeleteHandler(ready, viewModel::perform)
     fun act(row: FoodRow, action: CardAction) {
         val outcome = action.outcome()
-        when {
-            outcome == null -> delete(row.productId, row.batchIds)
-            action == CardAction.USE_OLDEST || action == CardAction.THROW_AWAY_OLDEST ->
-                viewModel.perform(InventoryAction.Take(row.productId, listOf(row.batchIds.first()), row.firstQuantity, outcome))
-            else -> take(TakeRequest(row.productId, row.batchIds, outcome))
+        if (outcome == null) {
+            delete(row.productId, row.batchIds)
+        } else {
+            val swipe = action == CardAction.SWIPE_USE || action == CardAction.SWIPE_THROW_AWAY
+            take(TakeRequest(row.productId, row.batchIds, outcome, confirmSingle = swipe))
         }
     }
 

@@ -102,20 +102,6 @@ internal fun SplitBatchDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.split_available, available, product.name, line.areaName))
-                QuantityField(
-                    value = draft.text,
-                    onChange = { draft = draft.copy(text = it) },
-                    unit = product.unit?.let { stringResource(unitName(it)) },
-                    errorText = error,
-                    enabled = !saving,
-                )
-                if (amount != null) {
-                    Text(
-                        stringResource(R.string.split_remainder, quantityText(source.quantity - amount, product.unit)),
-                        Modifier.testTag("split_remainder"),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
                 RadioOptionList(
                     options = options,
                     selected = selected,
@@ -142,6 +128,21 @@ internal fun SplitBatchDialog(
                 if (line.area.kind == StorageKind.FREEZER && selected?.moveTo?.kind?.let { it != StorageKind.FREEZER } == true) {
                     Text(stringResource(R.string.split_thaw), style = MaterialTheme.typography.bodyMedium)
                 }
+                PortionChoices(source.quantity, allowAll = false, enabled = !saving) { draft = draft.copy(text = it) }
+                QuantityField(
+                    value = draft.text,
+                    onChange = { draft = draft.copy(text = it) },
+                    unit = product.unit?.let { stringResource(unitName(it)) },
+                    errorText = error,
+                    enabled = !saving,
+                )
+                if (amount != null) {
+                    Text(
+                        stringResource(R.string.split_remainder, quantityText(source.quantity - amount, product.unit), line.areaName),
+                        Modifier.testTag("split_remainder"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 if (failed != null) SaveFailedNote(failed.message)
             }
         },
@@ -158,7 +159,18 @@ internal fun SplitBatchDialog(
                 },
                 modifier = Modifier.testTag("split_confirm"),
                 enabled = !saving,
-            ) { Text(stringResource(R.string.split_confirm)) }
+            ) {
+                val action = when {
+                    amount == null || selected == null -> null
+                    selected.moveTo == null -> R.string.portion_open
+                    line.area.kind != StorageKind.FREEZER && selected.moveTo.kind == StorageKind.FREEZER -> R.string.portion_freeze
+                    else -> R.string.portion_move
+                }
+                Text(
+                    if (action == null || amount == null) stringResource(R.string.split_confirm)
+                    else stringResource(action, quantityText(amount, product.unit)),
+                )
+            }
         },
         dismissButton = {
             TextButton(onDismiss, Modifier.testTag("split_cancel"), enabled = !saving) { Text(stringResource(R.string.action_cancel)) }

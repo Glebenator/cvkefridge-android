@@ -1,6 +1,7 @@
 // Check that stock changes persist when the app restarts.
 package com.cvke.fridge
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -190,7 +192,7 @@ class InventoryChangesDeviceTest : DeviceTest() {
     }
 
     @Test
-    fun aSwipeRecordsTheOldestBatchAsUsedAndUndoBringsItBack() {
+    fun aSwipeAsksForTheAmountBeforeTakingTheEarliestDateAndUndoBringsItBack() {
         start(SampleInventory.changes(today()))
         val before = inventory().history
         rule.onNodeWithTag("tab_my_fridge").performClick()
@@ -204,6 +206,23 @@ class InventoryChangesDeviceTest : DeviceTest() {
         rule.onNode(milk and hasText("3 l", substring = true)).assertIsDisplayed()
 
         rule.onNode(milk).performTouchInput { swipeRight() }
+        waitFor(hasTestTag("take_dialog"))
+        rule.onNode(hasText("Earliest date first.", substring = true)).assertIsDisplayed()
+        assertEquals(before, inventory().history)
+        rule.onNodeWithTag("field_quantity").assertTextContains("1")
+        rule.onNodeWithTag("take_all").performClick()
+        rule.onNodeWithTag("field_quantity").assertTextContains("3")
+        rule.onNodeWithTag("take_half").performClick()
+        rule.onNodeWithTag("field_quantity").assertTextContains("1.5")
+        rule.onNodeWithTag("take_cancel").performClick()
+        waitUntilGone(hasTestTag("take_dialog"))
+        assertEquals(before, inventory().history)
+        rule.onNode(milk).performTouchInput { swipeRight() }
+        waitFor(hasTestTag("take_confirm"))
+        rule.onNodeWithTag("take_confirm").performSemanticsAction(SemanticsActions.OnClick) { confirm ->
+            confirm()
+            confirm()
+        }
         waitFor(hasText("1 l of Whole milk used"))
         waitFor(milk and hasText("2 l", substring = true))
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(milk)

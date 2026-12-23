@@ -55,8 +55,8 @@ import com.cvke.fridge.photo.ProductPhoto
 import kotlinx.coroutines.launch
 
 enum class CardAction {
-    USE_OLDEST,
-    THROW_AWAY_OLDEST,
+    SWIPE_USE,
+    SWIPE_THROW_AWAY,
 
     USE,
     THROW_AWAY,
@@ -114,8 +114,8 @@ fun FoodCard(
         onDismiss = { direction ->
             runIfCurrent {
                 when (direction) {
-                    SwipeToDismissBoxValue.StartToEnd -> onAction(CardAction.USE_OLDEST)
-                    SwipeToDismissBoxValue.EndToStart -> onAction(CardAction.THROW_AWAY_OLDEST)
+                    SwipeToDismissBoxValue.StartToEnd -> onAction(CardAction.SWIPE_USE)
+                    SwipeToDismissBoxValue.EndToStart -> onAction(CardAction.SWIPE_THROW_AWAY)
                     SwipeToDismissBoxValue.Settled -> {}
                 }
             }
@@ -208,12 +208,12 @@ private fun CardMenu(row: FoodRow, enabled: Boolean, isCurrent: () -> Boolean, o
 
 @Composable
 internal fun MenuScope.TakeMenuItems(onUsed: () -> Unit, onThrownAway: () -> Unit) {
-    MenuItem(stringResource(R.string.action_used_quantity), "menu_used", R.drawable.ic_check, onClick = onUsed)
-    MenuItem(stringResource(R.string.action_thrown_away_quantity), "menu_thrown_away", R.drawable.ic_trash, onClick = onThrownAway)
+    MenuItem(stringResource(R.string.action_used), "menu_used", R.drawable.ic_check, onClick = onUsed)
+    MenuItem(stringResource(R.string.action_thrown_away), "menu_thrown_away", R.drawable.ic_trash, onClick = onThrownAway)
 }
 
 fun CardAction.outcome(): Outcome? = when (this) {
-    CardAction.USE_OLDEST, CardAction.USE -> Outcome.USED
-    CardAction.THROW_AWAY_OLDEST, CardAction.THROW_AWAY -> Outcome.THROWN_AWAY
+    CardAction.SWIPE_USE, CardAction.USE -> Outcome.USED
+    CardAction.SWIPE_THROW_AWAY, CardAction.THROW_AWAY -> Outcome.THROWN_AWAY
     CardAction.DELETE -> null
 }

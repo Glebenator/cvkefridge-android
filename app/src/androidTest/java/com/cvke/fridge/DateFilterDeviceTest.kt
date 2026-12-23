@@ -235,7 +235,7 @@ class DateFilterDeviceTest : DeviceTest() {
         val savedUse = checkNotNull(node("menu_used").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         node("menu_used").performClick()
         waitFor(hasTestTag("field_quantity") and hasText("8"))
-        rule.onNodeWithText("you have 56 g", substring = true).assertExists()
+        rule.onNodeWithText("Cheddar · 56 g available. Earliest date first.").assertIsDisplayed()
         node("field_quantity").performTextReplacement("12")
         node("take_confirm").performClick()
         waitFor(hasText("12 g of Cheddar used"))
@@ -257,7 +257,7 @@ class DateFilterDeviceTest : DeviceTest() {
 
         node("food_menu_c/fridge").performClick()
         node("menu_delete").performClick()
-        waitFor(hasText("3 batches of Cheddar deleted"))
+        waitFor(hasText("3 items of Cheddar deleted"))
         waitFor(hasTestTag("list_no_match"))
         assertEquals(before.batches.filterNot { it.id in setOf("opened", "thawed", "soon") }, inventory().batches)
         rule.onNodeWithText("Undo").performClick()

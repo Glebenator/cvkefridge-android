@@ -71,12 +71,18 @@ class HistoryDeviceTest : DeviceTest() {
         waitFor(hasTestTag("my_fridge_screen"))
         rule.onNodeWithTag("my_fridge_screen").performScrollToNode(hasTestTag("food_t-milk/fridge"))
         rule.onNodeWithTag("food_t-milk/fridge").performScrollTo().performTouchInput { swipeRight() }
+        waitFor(hasTestTag("take_dialog"))
+        assertTrue(inventory().history.isEmpty())
+        rule.onNodeWithTag("take_confirm").performClick()
         waitFor(hasText("2 l of Milk used"))
         waitUntilGone(hasTestTag("food_t-milk/fridge"))
         waitFor(hasTestTag("food_t-cheese/fridge") and isEnabled())
         rule.onNodeWithTag("food_t-cheese/fridge").performTouchInput {
             swipe(start = Offset(centerX, top + EDGE_PIXELS), end = Offset(left, top + EDGE_PIXELS))
         }
+        waitFor(hasTestTag("take_dialog"))
+        assertEquals(1, inventory().history.size)
+        rule.onNodeWithTag("take_confirm").performClick()
         waitFor(hasText("200 g of Cheese thrown away"))
         val history = inventory().history
         val milk = history.single { it.productId == "t-milk" }.changeId
@@ -84,8 +90,8 @@ class HistoryDeviceTest : DeviceTest() {
 
         rule.onNodeWithTag("tab_history").performClick()
         waitFor(hasTestTag("history_summary"))
-        rule.onNode(hasTestTag("summary_used") and hasText("1") and hasText("batch used")).assertIsDisplayed()
-        rule.onNode(hasTestTag("summary_thrown_away") and hasText("1") and hasText("batch thrown away")).assertIsDisplayed()
+        rule.onNode(hasTestTag("summary_used") and hasText("1") and hasText("item used")).assertIsDisplayed()
+        rule.onNode(hasTestTag("summary_thrown_away") and hasText("1") and hasText("item thrown away")).assertIsDisplayed()
         rule.onNodeWithTag("most_thrown_away_t-cheese").assertIsDisplayed()
 
         val list = rule.onNodeWithTag("history_screen")
@@ -155,7 +161,8 @@ class HistoryDeviceTest : DeviceTest() {
             waitFor(hasTestTag("food_screen"))
         }
         openMilk()
-        rule.onNodeWithTag("photo_choose").performClick()
+        rule.onNodeWithTag("food_list").performScrollToNode(hasTestTag("photo_choose"))
+        rule.onNodeWithTag("photo_choose").performScrollTo().assertIsDisplayed().performClick()
         waitFor(hasTestTag("food_photo"))
 
         val file = checkNotNull(photos.listFiles()).single()
@@ -169,14 +176,15 @@ class HistoryDeviceTest : DeviceTest() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor(hasTestTag("add_food"))
         openMilk()
+        rule.onNodeWithTag("food_list").performScrollToNode(hasTestTag("food_photo"))
         waitFor(hasTestTag("food_photo"))
 
-        rule.onNodeWithTag("photo_remove").performClick()
+        rule.onNodeWithTag("photo_remove").performScrollTo().performClick()
         waitFor(hasTestTag("photo_choose"))
         rule.onNodeWithText("Undo").performClick()
         waitFor(hasTestTag("food_photo"))
 
-        rule.onNodeWithTag("photo_remove").performClick()
+        rule.onNodeWithTag("photo_remove").performScrollTo().performClick()
         waitFor(hasTestTag("photo_choose"))
         rule.waitUntil(MESSAGE_MILLIS) { photos.list().isNullOrEmpty() }
     }
@@ -189,6 +197,7 @@ class HistoryDeviceTest : DeviceTest() {
         rule.onNodeWithTag("food_t-milk/fridge").performClick()
         waitFor(hasTestTag("food_screen"))
 
+        rule.onNodeWithTag("food_list").performScrollToNode(hasTestTag("photo_take"))
         val camera = Manifest.permission.CAMERA
         if (ContextCompat.checkSelfPermission(app, camera) != PackageManager.PERMISSION_GRANTED) {
             rule.onNodeWithTag("photo_take").performClick()
@@ -218,8 +227,10 @@ class HistoryDeviceTest : DeviceTest() {
         rule.onNodeWithTag("add_food").performClick()
         waitFor(hasTestTag("add_food_screen"))
         rule.onNodeWithTag("field_name").performTextInput("Butter")
+        waitFor(hasTestTag("field_expiry") and hasText("estimated", substring = true))
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
         rule.onNodeWithTag("form_photo").performScrollTo()
-        rule.onNodeWithTag("photo_choose").performScrollTo().performClick()
+        rule.onNodeWithTag("photo_choose").performScrollTo().assertIsDisplayed().performClick()
         rule.waitUntil(MESSAGE_MILLIS) { rule.onAllNodes(hasTestTag("form_photo_image")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(photos.list().isNullOrEmpty())
 
@@ -232,6 +243,8 @@ class HistoryDeviceTest : DeviceTest() {
         rule.onNodeWithTag("tab_my_fridge").performClick()
         waitFor(hasTestTag("food_${butter.id}/fridge") and isEnabled())
         rule.onNodeWithTag("food_${butter.id}/fridge").performClick()
+        waitFor(hasTestTag("food_list"))
+        rule.onNodeWithTag("food_list").performScrollToNode(hasTestTag("food_photo"))
         waitFor(hasTestTag("food_photo"))
     }
 
