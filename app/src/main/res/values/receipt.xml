@@ -14,8 +14,13 @@
     <string name="receipt_unreadable">No food identified. Check that names and prices are visible, or add food by hand.</string>
     <string name="receipt_review">Receipt</string>
     <plurals name="receipt_instructions">
-        <item quantity="one">%1$d item to check. Compare it with the receipt and add any missing food.</item>
-        <item quantity="other">%1$d items to check. Compare them with the receipt and add any missing food.</item>
+        <item quantity="one">Check %1$d item against your receipt and add any missing food.</item>
+        <item quantity="other">Check %1$d items against your receipt and add any missing food.</item>
+    </plurals>
+    <string name="receipt_summary">%1$s %2$s</string>
+    <plurals name="receipt_no_dates">
+        <item quantity="one">%1$d selected item needs a date for reminders.</item>
+        <item quantity="other">%1$d selected items need dates for reminders.</item>
     </plurals>
     <string name="action_add_date">Add date</string>
     <string name="receipt_date_for">Add a package date for %1$s</string>

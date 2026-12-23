@@ -53,7 +53,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,6 +116,7 @@ fun TabsScreen(
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
     fun openArea() = filter.areaId.takeIf { tab == Tab.MY_FRIDGE }
     fun addFood() = onAddFood(Screen.AddFood(openAreaId = openArea()))
+    fun addByHand() = onAddFood(Screen.AddFood(openAreaId = openArea(), byHand = true))
     fun addAgain(productId: String) = onAddFood(Screen.AddFood(productId, openArea()))
     fun scan() = onScan(openArea())
 
@@ -135,7 +138,7 @@ fun TabsScreen(
                         onViewAll = { showMyFridge(FoodFilter(freshness = setOf(Freshness.EXPIRED, Freshness.EXPIRING))) },
                         onScanReceipt = onScanReceipt,
                         onShowFreshness = { showMyFridge(FoodFilter(freshness = setOf(it))) },
-                        onAddFood = ::addFood,
+                        onAddFood = ::addByHand,
                         onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
@@ -147,7 +150,7 @@ fun TabsScreen(
                         filter,
                         onFilterChange = { filter = it },
                         onAddDate = onAddDate,
-                        onAddFood = ::addFood,
+                        onAddFood = ::addByHand,
                         onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
@@ -180,7 +183,7 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = with(LocalDensity.current) { ((maxWidth - 32.dp) / 5 - 4.dp).roundToPx() }
-        val (compact, style) = remember(width, labels, short, add, text, measurer) {
+        val (compact, labelStyle) = remember(width, labels, short, add, text, measurer) {
             val narrow = measurer.measure(full, text, softWrap = false).size.width > width
             val titles = labels.map { if (it == full && narrow) short else it } + add
             val size = (24 downTo 12).firstOrNull { step ->
@@ -188,6 +191,13 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
                 titles.all { measurer.measure(it, candidate, softWrap = false).size.width <= width }
             } ?: 12
             narrow to text.copy(fontSize = (size / 2f).sp)
+        }
+
+        @Composable
+        fun Label(value: String, modifier: Modifier = Modifier, style: TextStyle = labelStyle) {
+            Box(modifier) {
+                Text(value, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = style, maxLines = 1)
+            }
         }
 
         @Composable
@@ -200,9 +210,9 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
                 modifier = Modifier.testTag(entry.tag),
                 label = {
                     if (compact && entry == Tab.MY_FRIDGE) {
-                        Text(short, Modifier.clearAndSetSemantics { contentDescription = full }, style = style, maxLines = 1)
+                        Label(short, Modifier.clearAndSetSemantics { contentDescription = full })
                     } else {
-                        Text(labels[entry.ordinal], style = style, maxLines = 1)
+                        Label(labels[entry.ordinal])
                     }
                 },
             )
@@ -229,7 +239,7 @@ private fun TabBar(tab: Tab, onSelect: (Tab) -> Unit, addReady: Boolean, onAdd: 
                         ) {
                             Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_food), tint = scheme.onPrimary)
                         }
-                        Text(add, Modifier.clearAndSetSemantics {}, color = scheme.onSurfaceVariant, style = style, maxLines = 1)
+                        Label(add, Modifier.clearAndSetSemantics {}, labelStyle.copy(color = scheme.onSurfaceVariant))
                     }
                 }
             }

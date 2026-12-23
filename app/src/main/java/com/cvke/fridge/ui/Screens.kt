@@ -14,6 +14,7 @@ sealed interface Screen : NavKey {
         val productId: String? = null,
         val openAreaId: String? = null,
         val scan: Scanned? = null,
+        val byHand: Boolean = false,
     ) : Screen
 
     @Serializable

@@ -35,13 +35,14 @@ class EntryFlowDeviceTest : DeviceTest() {
     @Test
     fun navigationLabelsFitTheirTabsWithoutSplittingWords() {
         start(SampleInventory.changes(today()))
-        for (tab in listOf("tab_settings", "tab_my_fridge", "tab_history", "tab_home")) {
+        for (tab in listOf("tab_settings", "tab_my_fridge", "tab_history", "tab_home", "add_food")) {
             val layouts = mutableListOf<TextLayoutResult>()
             val label = hasAnyAncestor(hasTestTag(tab)) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
             rule.onNode(label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
             assertEquals(tab, 1, layout.lineCount)
             assertTrue(tab, !layout.hasVisualOverflow)
+            assertTrue(tab, layout.multiParagraph.maxIntrinsicWidth <= layout.size.width)
         }
     }
 
@@ -71,6 +72,26 @@ class EntryFlowDeviceTest : DeviceTest() {
             tap("calendar_prev")
             assertEquals(titles[2 - it], title())
         }
+    }
+
+    @Test
+    fun addByHandStartsAtTheNameAndNextSelectsTheQuantity() {
+        start(emptyList())
+        node("empty_add_food").performScrollTo().performClick()
+        waitFor(hasTestTag("field_name") and isFocused())
+        node("scan_receipt").assertDoesNotExist()
+        node("name_scan").assertIsDisplayed()
+        node("field_name").performTextInput("Jam")
+        node("field_name").performImeAction()
+        waitFor(hasTestTag("field_quantity") and isFocused())
+        node("field_quantity").performTextInput("3")
+        node("field_quantity").assertTextContains("3")
+        checkNotNull(scenario).recreate()
+        waitFor(hasTestTag("field_quantity") and hasText("3"))
+        node("field_name").assertTextContains("Jam")
+        node("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals(3000L, inventory().batches.single().quantity)
     }
 
     @Test

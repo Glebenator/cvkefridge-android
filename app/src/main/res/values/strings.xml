@@ -704,7 +704,7 @@
     <string name="time_input_clock">Select the time on a clock</string>
 
     <string name="reminders_offer_title">Get a reminder before food expires</string>
-    <string name="reminders_offer_body">One notification a day at %1$s names the food that expires soon. You can change the time in Settings.</string>
+    <string name="reminders_offer_body">One daily reminder around %1$s when food needs attention. Change the time in Settings.</string>
     <string name="action_turn_on">Turn on</string>
     <string name="action_not_now">Not now</string>
     <string name="action_continue">Continue</string>
@@ -713,7 +713,7 @@
     <string name="settings_not_saved">Couldn\'t save the setting. Try again.</string>
 
     <string name="notifications_ask_title">Allow notifications</string>
-    <string name="notifications_ask_body">Reminders are notifications. Next, Android asks if CVKE Fridge can send notifications. The app sends not more than one a day, and only when food needs attention. The app makes the reminder on your phone. No data leaves your phone.</string>
+    <string name="notifications_ask_body">Android will ask for permission to send notifications. This phone checks the dates and makes the reminder.</string>
     <string name="notifications_off_title">Notifications are off</string>
     <string name="notifications_blocked_body">Notifications for CVKE Fridge are off. To get reminders, open the settings and turn them on.</string>
     <string name="notifications_channel_off_body">The notification category Expiry reminders is off. To get reminders, open the settings and turn it on.</string>

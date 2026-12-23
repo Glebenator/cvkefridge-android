@@ -21,7 +21,10 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -63,6 +66,16 @@ fun FridgeApp(
     }
     fun close(screen: Screen) {
         backStack.remove(screen)
+    }
+    var manualRequests by rememberSaveable { mutableIntStateOf(0) }
+    fun addByHand(scanner: Screen, areaId: String?) {
+        if (backStack.lastOrNull() != scanner) return
+        close(scanner)
+        if (backStack.lastOrNull() is Screen.AddFood) {
+            manualRequests++
+        } else {
+            open(Screen.AddFood(openAreaId = areaId, byHand = true))
+        }
     }
     val scanning = backStack.any { it is Screen.Scan }
     LaunchedEffect(scanning) { if (!scanning) viewModel.cancelLookup() }
@@ -148,6 +161,7 @@ fun FridgeApp(
                     viewModel = viewModel,
                     contracts = contracts,
                     screen = screen,
+                    manualRequests = manualRequests,
                     snackbar = snackbar,
                     onManageAreas = { open(Screen.StorageAreas) },
                     onScanDate = { open(Screen.ScanDate(it)) },
@@ -185,12 +199,7 @@ fun FridgeApp(
                     onManageAreas = { open(Screen.StorageAreas) },
                     onScanDate = { open(Screen.ScanDate(it)) },
                     onClose = { if (backStack.lastOrNull() == screen) close(screen) },
-                    onAddByHand = {
-                        if (backStack.lastOrNull() == screen) {
-                            close(screen)
-                            if (backStack.lastOrNull() !is Screen.AddFood) open(Screen.AddFood(openAreaId = session.openAreaId))
-                        }
-                    },
+                    onAddByHand = { addByHand(screen, session.openAreaId) },
                     onSaved = {
                         if (backStack.lastOrNull() == screen) {
                             close(screen)
@@ -204,10 +213,7 @@ fun FridgeApp(
                     viewModel = viewModel,
                     snackbar = snackbar,
                     onOpenForm = { scanned, productId -> open(Screen.AddFood(productId, screen.openAreaId, scanned)) },
-                    onAddByHand = {
-                        close(screen)
-                        if (backStack.lastOrNull() !is Screen.AddFood) open(Screen.AddFood(openAreaId = screen.openAreaId))
-                    },
+                    onAddByHand = { addByHand(screen, screen.openAreaId) },
                     onClose = { close(screen) },
                     readsWithoutCamera = scanReads,
                 )

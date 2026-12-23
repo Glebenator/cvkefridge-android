@@ -24,10 +24,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -36,9 +42,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cvke.fridge.R
@@ -108,6 +116,10 @@ internal fun AmountField(
     val amount = (QuantityText.parse(value) as? TypedQuantity.Value)?.thousandths
     val message = problem?.let { stringResource(it.message()) }
     val label = stringResource(R.string.field_quantity)
+    fun selected() = TextFieldValue(value, TextRange(0, value.length))
+    var input by remember { mutableStateOf(TextFieldValue(value)) }
+    val current = if (input.text == value) input else selected()
+    SideEffect { if (input.text != value) input = current }
     Surface(modifier, shape = MaterialTheme.shapes.large, color = scheme.surfaceContainer) {
         Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
@@ -123,18 +135,24 @@ internal fun AmountField(
                         style = MaterialTheme.typography.titleLarge)
                 }
                 BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
+                    value = current,
+                    onValueChange = {
+                        input = it
+                        if (it.text != value) onChange(it.text)
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                     textStyle = MaterialTheme.typography.titleMedium.copy(
                         textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, color = scheme.onSurface,
                     ),
                     cursorBrush = SolidColor(scheme.primary),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus).testTag("field_quantity").semantics {
-                        contentDescription = label
-                        if (message != null) error(message)
-                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(focus)
+                        .onFocusChanged { if (it.isFocused) input = selected() }
+                        .testTag("field_quantity")
+                        .semantics {
+                            contentDescription = label
+                            if (message != null) error(message)
+                        },
                     decorationBox = { input -> Box(contentAlignment = Alignment.Center) { input() } },
                 )
                 if (unit != null) Text(unit, style = MaterialTheme.typography.labelLarge)

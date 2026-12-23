@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -66,7 +67,7 @@ class ReceiptDeviceTest : DeviceTest() {
         node("empty_receipt").performScrollTo().performClick()
         waitFor(hasTestTag("receipt_privacy"))
         node("receipt_manual").performScrollTo().performClick()
-        waitFor(hasTestTag("field_name") and hasText(""))
+        waitFor(hasTestTag("field_name") and hasText("") and isFocused())
         node("field_name").performScrollTo().performTextReplacement("Pears")
         node("save").performClick()
         waitFor(hasTestTag("total_items") and hasText("1"))
@@ -222,6 +223,30 @@ class ReceiptDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun onlySelectedItemsWithoutDatesNeedAReminderDate() {
+        start(emptyList())
+        openScanner()
+        read(listOf("BRD SDO 1.20"))
+        val summary = hasTestTag("receipt_summary")
+        val checked = hasText("Check 1 item against your receipt and add any missing food.")
+        val missing = hasText("1 selected item needs a date for reminders.", substring = true)
+        waitFor(summary and checked)
+        row("receipt_select_0").assertIsOff().performClick()
+        waitFor(summary and missing)
+        row("receipt_select_0").performClick()
+        waitFor(summary and checked)
+        row("receipt_select_0").performClick()
+        waitFor(summary and missing)
+        row("receipt_date_0").performClick()
+        waitFor(hasTestTag("date_confirm"))
+        rule.onNode(hasText("Today,", substring = true)).performClick()
+        node("date_confirm").performClick()
+        waitFor(summary and checked)
+        row("receipt_select_0").assertIsOn()
+        assertTrue(runBlocking { changeLog.read() }.isEmpty())
+    }
+
+    @Test
     fun rememberAnApprovedNameOnlyWhenAsked() {
         runBlocking { app.recent.updateData { it.copy(receiptNames = emptyMap()) } }
         start(emptyList())
@@ -268,7 +293,7 @@ class ReceiptDeviceTest : DeviceTest() {
         TestScanReads.read(ScanRead.Lines(listOf("STORE #1", "LOYALTY 123456", "GST 0.34", "CREDIT CARD 7.59")))
         waitFor(hasTestTag("receipt_unreadable"))
         node("receipt_manual").performScrollTo().performClick()
-        waitFor(hasTestTag("field_name") and hasText(""))
+        waitFor(hasTestTag("field_name") and hasText("") and isFocused())
         node("field_name").performScrollTo().performTextReplacement("Rye bread")
         node("save").performClick()
         waitFor(hasTestTag("total_items") and hasText("1"))

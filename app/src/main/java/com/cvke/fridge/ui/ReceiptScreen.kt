@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -56,7 +57,10 @@ import com.cvke.fridge.inventory.TypedQuantity
 import com.cvke.fridge.scan.ScanRead
 import com.cvke.fridge.ui.theme.Size
 import java.text.DecimalFormatSymbols
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ReceiptScreen(
@@ -179,7 +183,19 @@ internal fun ReceiptScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         submission.failed?.let { SaveFailedNote(it.message) }
                         val size = review.lines.size
-                        Text(pluralStringResource(R.plurals.receipt_instructions, size, size), style = MaterialTheme.typography.bodyMedium)
+                        val undated by produceState(0, review, ready) {
+                            value = withContext(Dispatchers.Default) {
+                                review.lines.count {
+                                    ensureActive()
+                                    it.selected && it.expiry(ready) == null
+                                }
+                            }
+                        }
+                        val instructions = pluralStringResource(R.plurals.receipt_instructions, size, size)
+                        val hint = if (undated == 0) instructions else stringResource(
+                            R.string.receipt_summary, instructions, pluralStringResource(R.plurals.receipt_no_dates, undated, undated),
+                        )
+                        Text(hint, Modifier.testTag("receipt_summary"), style = MaterialTheme.typography.bodyMedium)
                         OutlinedButton(
                             onClick = { if (active()) editing = review.lines.size },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt_add"),
@@ -200,6 +216,10 @@ internal fun ReceiptScreen(
     }
 }
 
+private fun ReceiptLine.expiry(ready: FridgeUiState.Ready) = ExpiryChoice.expiry(
+    form.expiry, form.estimate(ready.inventory.storageAreas, ready.foods, ready.today), form.dateType,
+)
+
 @Composable
 private fun ReceiptRow(
     ready: FridgeUiState.Ready,
@@ -213,8 +233,7 @@ private fun ReceiptRow(
     val form = line.form
     val area = ready.content.areas.firstOrNull { it.id == form.storageAreaId }
     val amount = (QuantityText.parse(form.quantity) as? TypedQuantity.Value)?.thousandths
-    val estimated = form.estimate(ready.inventory.storageAreas, ready.foods, ready.today)
-    val expiry = ExpiryChoice.expiry(form.expiry, estimated, form.dateType)
+    val expiry = line.expiry(ready)
     val scheme = MaterialTheme.colorScheme
     val name = line.separateName ?: form.name
     val edit = stringResource(R.string.receipt_edit_label, index + 1, name)

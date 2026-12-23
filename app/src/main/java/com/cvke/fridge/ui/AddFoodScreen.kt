@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -106,6 +107,7 @@ fun AddFoodScreen(
     viewModel: FridgeViewModel,
     contracts: PhotoContracts,
     screen: Screen.AddFood,
+    manualRequests: Int,
     snackbar: SnackbarHostState,
     onManageAreas: () -> Unit,
     onScanDate: (token: String) -> Unit,
@@ -186,10 +188,11 @@ fun AddFoodScreen(
     ScannedDateEffect(viewModel, token) { form = form.withScannedDate(it) }
     val sources = rememberPhotoSources(contracts, viewModel::newCameraCapture) { viewModel.makeFormPhoto(token, it) }
 
-    var focusAsked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (!focusAsked && scan != null && form.name.isEmpty()) nameFocus.requestFocus()
-        focusAsked = true
+    var lastRequest by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(manualRequests) {
+        val focusName = lastRequest?.let { it != manualRequests } ?: (screen.byHand || scan != null)
+        if (focusName && form.name.isEmpty()) nameFocus.requestFocus()
+        lastRequest = manualRequests
     }
 
     val matching = form.pendingName != null
@@ -324,7 +327,7 @@ fun AddFoodScreen(
             },
         )
     }
-    val showBanner = canScan && form.name.isBlank() && !nameFocused
+    val showBanner = canScan && !screen.byHand && form.name.isBlank() && !nameFocused
     SubScreen(
         title = stringResource(R.string.add_food),
         onBack = onClose,
@@ -409,6 +412,7 @@ fun AddFoodScreen(
                 },
                 isError = nameError != null,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { amountFocus.requestFocus() }),
                 singleLine = true,
             )
 
