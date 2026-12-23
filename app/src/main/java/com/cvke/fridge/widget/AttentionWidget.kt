@@ -82,7 +82,7 @@ class AttentionWidget : AppWidgetProvider() {
             val scheme = if (wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             } else if (dark) DarkScheme else LightScheme
-            val count = content?.let { it.expiredCount + it.expiringCount } ?: 0
+            val count = content?.home?.due ?: 0
             val rows = ((height - 52) / maxOf(52f, 38f * config.fontScale)).toInt().coerceAtLeast(1)
             val undated = content?.foods?.firstOrNull { Freshness.NO_EXPIRY_DATE in it.batchFreshness }
             val target = when {
@@ -96,7 +96,7 @@ class AttentionWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_add, EntryPoint.Add.pending(context))
                 setInt(R.id.widget_add, "setColorFilter", scheme.primary.toArgb())
                 setTextColor(R.id.widget_heading, scheme.primary.toArgb())
-                val heading = if (count > 0) context.getString(R.string.widget_heading, count) else context.getString(R.string.app_name)
+                val heading = if (count > 0) context.getString(R.string.widget_heading, count) else context.getString(R.string.home_title)
                 setTextViewText(R.id.widget_heading, heading)
                 removeAllViews(R.id.widget_rows)
                 fun row(name: String, date: String?, art: Int, destination: EntryPoint, expired: Boolean = false) {

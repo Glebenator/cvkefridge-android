@@ -120,6 +120,12 @@ fun FridgeApp(
                     snackbar = snackbar,
                     onAddFood = ::open,
                     onScan = { open(Screen.Scan(openAreaId = it)) },
+                    onScanReceipt = {
+                        if (backStack.lastOrNull() == Screen.Tabs) {
+                            viewModel.startReceipt(null)
+                            open(Screen.Receipt)
+                        }
+                    },
                     onOpenFood = ::open,
                     onManageAreas = { open(Screen.StorageAreas) },
                     onBackup = { open(Screen.Backup) },
@@ -174,6 +180,12 @@ fun FridgeApp(
                     onManageAreas = { open(Screen.StorageAreas) },
                     onScanDate = { open(Screen.ScanDate(it)) },
                     onClose = { if (backStack.lastOrNull() == screen) close(screen) },
+                    onAddByHand = {
+                        if (backStack.lastOrNull() == screen) {
+                            close(screen)
+                            if (backStack.lastOrNull() !is Screen.AddFood) open(Screen.AddFood(openAreaId = session.openAreaId))
+                        }
+                    },
                     onSaved = {
                         if (backStack.lastOrNull() == screen) {
                             close(screen)

@@ -3,6 +3,9 @@ package com.cvke.fridge.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -19,9 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.cvke.fridge.R
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
@@ -97,10 +102,17 @@ internal fun SplitBatchDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        modifier = Modifier.testTag("split_dialog"),
-        title = { Text(stringResource(R.string.split_batch)) },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding().padding(horizontal = 16.dp).testTag("split_dialog"),
         text = {
+            QuantityDialogStatusBar()
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    stringResource(R.string.split_batch),
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(stringResource(R.string.split_available, available, product.name, line.areaName))
                 RadioOptionList(
                     options = options,
@@ -158,6 +170,7 @@ internal fun SplitBatchDialog(
                     }
                 },
                 modifier = Modifier.testTag("split_confirm"),
+                contentPadding = PaddingValues(horizontal = 6.dp),
                 enabled = !saving,
             ) {
                 val action = when {
@@ -173,7 +186,9 @@ internal fun SplitBatchDialog(
             }
         },
         dismissButton = {
-            TextButton(onDismiss, Modifier.testTag("split_cancel"), enabled = !saving) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(
+                onDismiss, Modifier.testTag("split_cancel"), enabled = !saving, contentPadding = PaddingValues(horizontal = 6.dp),
+            ) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }

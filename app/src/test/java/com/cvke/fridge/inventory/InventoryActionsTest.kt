@@ -349,9 +349,9 @@ class InventoryActionsTest {
     }
 
     @Test
-    fun theSourceOfATakeStartsWithTheOldestBatch() {
+    fun theSourceOfATakeStartsWithTheEarliestDateIfThereIsOne() {
         val source = checkNotNull(TakeSource.of(inventory, TakeRequest("milk", listOf("m-new", "m-old"), Outcome.USED), foods))
-        assertEquals(TakeSource("Milk", MeasureUnit.L, firstQuantity = 1_000, available = 3_000), source)
+        assertEquals(TakeSource("Milk", MeasureUnit.L, firstQuantity = 1_000, available = 3_000, hasDate = true), source)
         assertEquals(TakeCheck.Quantity(3_000), source.check("3"))
         assertEquals(TakeCheck.TooMuch, source.check("3.001"))
         assertEquals(TakeCheck.Problem(TypedQuantity.Error.NOT_POSITIVE), source.check("0"))
@@ -360,7 +360,7 @@ class InventoryActionsTest {
 
     @Test
     fun oneItemLeftNeedsNoDialogForAQuantity() {
-        fun source(unit: MeasureUnit?, available: Long) = TakeSource("Egg", unit, available, available)
+        fun source(unit: MeasureUnit?, available: Long) = TakeSource("Egg", unit, available, available, hasDate = false)
         assertTrue(source(null, 1_000).oneLeft)
         assertTrue(source(MeasureUnit.PCS, 1_000).oneLeft)
         assertTrue(source(MeasureUnit.BOTTLE, 1_000).oneLeft)

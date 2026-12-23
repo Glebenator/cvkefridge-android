@@ -68,15 +68,29 @@ class InventoryContentTest {
     }
 
     @Test
-    fun attentionStopsAtFiveBatchesAndTheCountsAreForAllBatches() {
+    fun attentionShowsOneFoodEvenWhenSevenAmountsNeedAttention() {
         val many = content(
             product("milk", "Milk"),
             *(1..7).map { batch("b$it", "milk", "fridge", "2026-11-01", if (it <= 3) "2026-11-0$it" else "2026-11-11") }.toTypedArray(),
         )
-        assertEquals(InventoryContent.ATTENTION_COUNT, many.attention.size)
-        assertEquals(listOf("b1", "b2", "b3", "b4", "b5"), many.attention.map { it.id })
+        assertEquals(listOf("b1"), many.attention.map { it.id })
+        assertEquals(7, many.scheduled.values.sumOf { it.size })
         assertEquals(3, many.expiredCount)
         assertEquals(4, many.expiringCount)
+        assertEquals(HomeCounts(expired = 1, expiring = 1, due = 1, undated = 0), many.home)
+    }
+
+    @Test
+    fun attentionShowsTheFirstFiveDifferentFoodsInDateOrder() {
+        val many = content(
+            *(1..7).flatMap {
+                listOf(product("p$it", "Food $it"), batch("b$it", "p$it", "fridge", "2026-11-01", "2026-11-0$it"))
+            }.toTypedArray(),
+        )
+        assertEquals(InventoryContent.ATTENTION_COUNT, many.attention.size)
+        assertEquals(listOf("b1", "b2", "b3", "b4", "b5"), many.attention.map { it.id })
+        assertEquals(7, many.home.due)
+        assertEquals(7, many.scheduled.values.sumOf { it.size })
     }
 
     @Test
@@ -90,6 +104,8 @@ class InventoryContentTest {
             batch("b4", "milk", "fridge", "2026-11-01", null),
         )
         assertTrue(content.attention.isEmpty())
+        assertEquals(date("2026-11-20"), content.nextDate?.goodUntil?.date)
+        assertEquals(HomeCounts(expired = 0, expiring = 0, due = 0, undated = 1), content.home)
         assertEquals(setOf(date("2026-11-20")), content.scheduled.keys)
         val day = content.scheduled.getValue(date("2026-11-20"))
         assertEquals(listOf("b2", "b3", "b1"), day.map { it.id })

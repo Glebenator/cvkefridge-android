@@ -24,7 +24,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
     @Test
     fun anEmptyInventoryShowsZeroOnHomeAndNoCardOnMyFridge() {
         start(emptyList())
-        rule.onNodeWithText("Your Kitchen").assertIsDisplayed()
+        rule.onNodeWithText("CVKE Fridge").assertIsDisplayed()
         rule.onNode(hasTestTag("total_items") and hasText("0")).assertIsDisplayed()
         rule.onNodeWithTag("no_items").performScrollTo().assertIsDisplayed()
         rule.onAllNodesWithTag("sample_note").assertCountEquals(0)
@@ -44,12 +44,14 @@ class InventoryScreensDeviceTest : DeviceTest() {
     @Test
     fun homeShowsTheTotalsAndTheBatchesThatNeedAttention() {
         start(SampleInventory.changes(today()))
-        rule.onNodeWithTag("sample_note").assertIsDisplayed()
+        rule.onNodeWithTag("attention_sample-batch-1").assertIsDisplayed()
+        rule.onNodeWithTag("sample_note").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("about_button").performScrollTo()
         rule.onNode(hasTestTag("total_items") and hasText("12")).assertIsDisplayed()
         rule.onNode(hasTestTag("metric_expiring") and hasText("3")).assertIsDisplayed()
         rule.onNode(hasTestTag("metric_expired") and hasText("1")).assertIsDisplayed()
 
-        rule.onNodeWithText("Needs attention").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Check first").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("attention_list").performScrollTo()
         rule.onNode(
             hasTestTag("attention_sample-batch-1") and hasText("Chicken thighs") and hasText("Expired yesterday, estimated"),
@@ -74,11 +76,13 @@ class InventoryScreensDeviceTest : DeviceTest() {
 
         rule.onNodeWithTag("tab_home").performClick()
         rule.onNodeWithTag("attention_list").performScrollTo()
-        rule.onNodeWithTag("view_all").performScrollTo().performClick()
+        rule.onNode(hasTestTag("view_all") and hasText("See all 4")).performScrollTo().performClick()
         waitFor(hasTestTag("food_sample-chicken/fridge") and isEnabled())
         rule.onNodeWithTag("my_fridge_screen").assertIsDisplayed()
-        rule.onNodeWithTag("filter_expiring").assertIsNotSelected()
+        rule.onNodeWithTag("filter_expiring").assertIsSelected()
+        rule.onNodeWithTag("filter_expired").assertIsSelected()
         rule.onNodeWithText("Chicken thighs").assertIsDisplayed()
+        rule.onAllNodesWithTag("food_sample-cheddar/fridge").assertCountEquals(0)
     }
 
     @Test

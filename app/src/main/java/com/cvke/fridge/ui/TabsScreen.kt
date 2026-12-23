@@ -81,6 +81,7 @@ fun TabsScreen(
     snackbar: SnackbarHostState,
     onAddFood: (Screen.AddFood) -> Unit,
     onScan: (openAreaId: String?) -> Unit,
+    onScanReceipt: () -> Unit,
     onOpenFood: (Screen.Food) -> Unit,
     onManageAreas: () -> Unit,
     onBackup: () -> Unit,
@@ -130,9 +131,11 @@ fun TabsScreen(
                 when (tab) {
                     Tab.HOME -> HomeScreen(
                         viewModel,
-                        onViewAll = { showMyFridge(FoodFilter()) },
+                        onViewAll = { showMyFridge(FoodFilter(freshness = setOf(Freshness.EXPIRED, Freshness.EXPIRING))) },
+                        onScanReceipt = onScanReceipt,
                         onShowFreshness = { showMyFridge(FoodFilter(freshness = setOf(it))) },
                         onAddFood = ::addFood,
+                        onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
                         insets = insets,

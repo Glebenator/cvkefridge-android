@@ -2,7 +2,7 @@
     <string name="review_food">Review %1$s</string>
     <string name="reminder_controls">Reminder settings</string>
     <string name="widget_description">See expired and expiring food. Tap a food to see its amounts and dates.</string>
-    <string name="widget_empty">Add your first food</string>
+    <string name="widget_empty">Add food</string>
     <string name="widget_clear">No dates need attention</string>
     <string name="widget_unknown">Some food has no date</string>
     <string name="widget_unavailable">Open the app to check your inventory</string>

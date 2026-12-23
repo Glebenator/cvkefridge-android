@@ -67,6 +67,7 @@ internal fun ReceiptCapture(
     corrections: () -> Map<String, String>,
     onReview: (ReceiptReview) -> Unit,
     onClose: () -> Unit,
+    onAddByHand: () -> Unit,
 ) {
     var attempt by remember { mutableIntStateOf(0) }
     var reading by remember { mutableStateOf(false) }
@@ -108,7 +109,7 @@ internal fun ReceiptCapture(
         readsWithoutCamera.collect { if (it is ScanRead.Lines) onLines(it.lines) }
     }
     val manual = @Composable {
-        OutlinedButton(onClose, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt_manual")) {
+        OutlinedButton(onAddByHand, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt_manual")) {
             ButtonLabel(R.drawable.ic_pencil_plus, stringResource(R.string.action_add_by_hand))
         }
     }

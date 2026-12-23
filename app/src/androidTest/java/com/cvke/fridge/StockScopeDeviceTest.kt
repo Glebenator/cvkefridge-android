@@ -82,11 +82,51 @@ class StockScopeDeviceTest : DeviceTest() {
     @Test fun menuDiscarded() = checkTake(Outcome.THROWN_AWAY, false)
 
     @Test
+    fun twoPacksWithNoDateDoNotPromiseAnEarliestDate() {
+        stock(lot("one", null, 1000), lot("two", null, 2000))
+        tap("tab_my_fridge")
+        waitFor(hasTestTag("food_p/fridge") and isEnabled())
+        tap("food_menu_p/fridge")
+        tap("menu_used")
+        waitFor(hasText("Curry · 3 pcs available"))
+        rule.onAllNodesWithText("Earliest date first.", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun homeShowsTheNextFoodThenOffersItAgainAfterTheLastUse() {
+        stock(lot("only", 8, 1000))
+        val next = hasTestTag("home_next_date") and hasText("Curry") and hasText("Expires in 8 days")
+        waitFor(next)
+        rule.onNode(next).assertIsDisplayed().performClick()
+        waitTag("food_used")
+        tap("food_used")
+        waitFor(hasText("Undo"))
+        rule.onNodeWithTag("back").performClick()
+        waitFor(hasText("Nothing in stock"))
+        rule.onAllNodesWithText("Add your first item").assertCountEquals(0)
+        node("home_add_again").performScrollTo().assertTextContains("Add Curry again").performClick()
+        waitTag("field_name")
+        node("field_name").assertTextContains("Curry")
+        tap("save")
+        waitUntilGone(hasTestTag("add_food_screen"))
+        assertEquals(1, inventory().products.size)
+        val added = inventory().activeBatches.single()
+        assertEquals("p", added.productId)
+        assertEquals(1000L, added.quantity)
+        assertTrue(added.expiry != inventory().batch("only")!!.expiry)
+    }
+
+    @Test
     fun calendarUseTargetsTheSelectedBatch() {
         stock(lot("prior", -3, 1000), lot("now", 0, 2000))
         val day = "calendar_day_${today().text}"
         waitTag(day)
-        node(day).performScrollTo().performClick()
+        val past = "calendar_day_" + checkNotNull(today().plusDays(-3)).text
+        val previousWeek = rule.onAllNodes(hasTestTag(past)).fetchSemanticsNodes().isEmpty()
+        if (previousWeek) node("calendar_prev").performScrollTo().performClick()
+        rule.onNode(hasTestTag(past) and hasContentDescription("Expired", substring = true)).assertExists()
+        if (previousWeek) node("calendar_today").performScrollTo().performClick()
+        rule.onNode(hasTestTag(day) and hasContentDescription("Expiring", substring = true)).performScrollTo().performClick()
         node("calendar_batch_now").performScrollTo().performClick()
         waitTag("food_used")
         tap("food_used")

@@ -96,12 +96,13 @@ class FoodFilterTest {
     }
 
     @Test
-    fun missingCountsCardsInMyFridgeAndBatchesOnHome() {
+    fun missingCountsCardsInMyFridgeAndDistinctFoodsOnHome() {
         val filter = estimated.toggleFreshness(Freshness.EXPIRING).toggleFreshness(Freshness.NO_EXPIRY_DATE)
         assertFalse(filter.estimatedOnly)
         assertEquals(setOf(Freshness.NO_EXPIRY_DATE), filter.freshness)
         val view = content.filtered(filter)
-        assertEquals(3, content.undatedCount)
+        assertEquals(3, content.foods.sumOf { row -> row.batches.count { it.goodUntil == null } })
+        assertEquals(2, content.home.undated)
         assertEquals(2, view.undatedCount)
         assertEquals(2, view.allCategoriesCount)
         assertEquals(3, view.estimatedCount)

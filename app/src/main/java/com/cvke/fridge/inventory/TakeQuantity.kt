@@ -19,7 +19,7 @@ data class TakeRequest(
     val confirmSingle: Boolean = false,
 )
 
-data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantity: Long, val available: Long) {
+data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantity: Long, val available: Long, val hasDate: Boolean) {
     val oneLeft: Boolean get() = available == firstQuantity && available == 1_000L && (unit == null || unit in COUNTED_UNITS)
 
     fun check(text: String): TakeCheck = when (val typed = QuantityText.parse(text)) {
@@ -44,7 +44,7 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
             val dates = GoodUntilDates(foods, listOf(product), inventory.storageAreas)
             val batches = UseFirst.order(requested, dates::of)
             val first = batches.firstOrNull() ?: return null
-            return TakeSource(product.name, product.unit, first.quantity, batches.sumOf { it.quantity })
+            return TakeSource(product.name, product.unit, first.quantity, batches.sumOf { it.quantity }, dates.of(first) != null)
         }
     }
 }

@@ -16,8 +16,14 @@ CVKE Fridge has three repositories:
 
 ## Status
 
-- **Home and My Fridge.** Home shows the totals and the first expired and expiring batches. Tap a date count on Home
-  to see the applicable batches in My Fridge. My Fridge shows one card for each food in each storage area.
+- **Home and My Fridge.** You can scan a receipt or a barcode or add food by hand on an empty Home screen.
+  Home and the widget show the first date for each food that needs attention. The Home list shows up
+  to five foods. Check expired food first. If no date is due soon, Home shows the next food with a date.
+  After you use the last food, you can add the latest purchase again. Hidden suggestions stay hidden.
+  The totals count each food once in each group, even if you keep it in two places. A food can have
+  an expired amount and another amount that expires soon. Tap a count to see the amounts in that group.
+  **See all** opens both groups in My Fridge. Its count includes each food only once.
+  My Fridge shows one card for each food in each storage area.
   Use the area tabs, the search field, the category and date filters, and the sort control to find food.
   From the default Fridge tab, a search shows matches in all areas. Clear the search to return to Fridge.
   If you select an area or apply a filter first, the search respects your choice. If there are no matches,

@@ -67,6 +67,7 @@ internal fun ReceiptScreen(
     onManageAreas: () -> Unit,
     onScanDate: (String) -> Unit,
     onClose: () -> Unit,
+    onAddByHand: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -89,6 +90,7 @@ internal fun ReceiptScreen(
             corrections = { viewModel.receiptNames.value },
             onReview = { if (viewModel.receipt === session) session.update(null, it) },
             onClose = onClose,
+            onAddByHand = onAddByHand,
         )
         return
     }

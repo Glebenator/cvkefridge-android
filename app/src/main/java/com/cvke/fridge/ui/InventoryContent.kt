@@ -41,6 +41,7 @@ data class AttentionBatch(
     override val daysLeft: Int,
     override val freshness: Freshness,
     override val dateType: DateType? = null,
+    override val areaName: String? = null,
 ) : AgendaBatch
 
 data class CalendarBatch(
@@ -159,6 +160,25 @@ enum class SortKey(val ascendingFirst: Boolean) {
     CATEGORY(true),
 }
 
+data class HomeCounts(val expired: Int, val expiring: Int, val due: Int, val undated: Int) {
+    companion object {
+        fun of(foods: List<FoodRow>): HomeCounts {
+            val past = HashSet<String>()
+            val soon = HashSet<String>()
+            val missing = HashSet<String>()
+            for (food in foods) {
+                val statuses = food.batchFreshness
+                if (Freshness.EXPIRED in statuses) past.add(food.productId)
+                if (Freshness.EXPIRING in statuses) soon.add(food.productId)
+                if (Freshness.NO_EXPIRY_DATE in statuses) missing.add(food.productId)
+            }
+            val expired = past.size
+            past.addAll(soon)
+            return HomeCounts(expired, soon.size, past.size, missing.size)
+        }
+    }
+}
+
 data class InventoryContent(
     val attention: List<AttentionBatch>,
     val expiredCount: Int,
@@ -168,8 +188,9 @@ data class InventoryContent(
     val foodCount: Int,
     val sample: Boolean,
     val scheduled: Map<CalendarDate, List<CalendarBatch>> = emptyMap(),
+    val nextDate: CalendarBatch? = null,
 ) {
-    val undatedCount = foods.sumOf { row -> row.batches.count { it.goodUntil == null } }
+    val home = HomeCounts.of(foods)
 
     fun filtered(filter: FoodFilter, categoryLabels: Map<Category, String> = emptyMap()): FilteredFoods =
         FoodSelection(this, filter).search(filter.query, categoryLabels)
@@ -219,9 +240,10 @@ data class InventoryContent(
             )
 
             return InventoryContent(
-                attention = attention.take(ATTENTION_COUNT).map {
-                    AttentionBatch(it.id, it.productId, it.name, it.category, it.quantity, it.unit, it.goodUntil, it.daysLeft, it.freshness, it.dateType)
-                },
+                nextDate = if (attention.isEmpty()) dated.firstOrNull() else null,
+                attention = attention.asSequence().distinctBy { it.productId }.take(ATTENTION_COUNT).map {
+                    AttentionBatch(it.id, it.productId, it.name, it.category, it.quantity, it.unit, it.goodUntil, it.daysLeft, it.freshness, it.dateType, it.areaName)
+                }.toList(),
                 expiredCount = attention.count { it.freshness == Freshness.EXPIRED },
                 expiringCount = attention.count { it.freshness == Freshness.EXPIRING },
                 areas = areas.map { area -> AreaSummary(area.id, area.name, rows.count { it.areaId == area.id }, area.kind) },

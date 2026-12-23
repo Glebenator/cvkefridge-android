@@ -56,6 +56,24 @@ class ReceiptDeviceTest : DeviceTest() {
         node("receipt_list").performScrollToNode(hasTestTag(tag))
     }
 
+    @Test
+    fun receiptOnEmptyHomeCanCloseOrOpenManualEntry() {
+        start(emptyList())
+        node("empty_receipt").performScrollTo().performClick()
+        waitFor(hasTestTag("receipt_privacy"))
+        checkNotNull(scenario).onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor(hasTestTag("empty_receipt"))
+        node("empty_receipt").performScrollTo().performClick()
+        waitFor(hasTestTag("receipt_privacy"))
+        node("receipt_manual").performScrollTo().performClick()
+        waitFor(hasTestTag("field_name") and hasText(""))
+        node("field_name").performScrollTo().performTextReplacement("Pears")
+        node("save").performClick()
+        waitFor(hasTestTag("total_items") and hasText("1"))
+        assertEquals("Pears", checkedLog().inventory.products.single().name)
+        assertTrue(FakeServer.requests.isEmpty())
+    }
+
     private fun openScanner() {
         node("add_food").performClick()
         waitFor(hasTestTag("scan_receipt"))

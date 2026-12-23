@@ -7,34 +7,34 @@
     <string name="tab_my_fridge_short">Fridge</string>
     <string name="tab_history">History</string>
 
-    <string name="greeting_morning">Good morning</string>
-    <string name="greeting_afternoon">Good afternoon</string>
-    <string name="greeting_evening">Good evening</string>
-    <string name="home_title">Your Kitchen</string>
-    <string name="home_empty_unit">items</string>
+    <string name="home_title">CVKE Fridge</string>
+    <string name="home_empty_title">Nothing in stock</string>
+    <string name="home_empty_unit">foods</string>
     <string name="home_first_title">Add your first item</string>
-    <string name="home_first_body">See what expires soon so you can decide what to use first.</string>
-    <string name="hero_label">Total items</string>
-    <string name="hero_no_value">—</string>
+    <string name="home_first_body">See which food to use first.</string>
+    <plurals name="food_unit">
+        <item quantity="one">food</item>
+        <item quantity="other">foods</item>
+    </plurals>
     <string name="metric_expiring">Expiring</string>
     <string name="metric_expired">Expired</string>
     <string name="metric_show">Show in My Fridge</string>
-    <string name="attention_title">Needs attention</string>
-    <string name="attention_view_all">View all</string>
-    <string name="attention_none_title">No dates due soon</string>
+    <string name="attention_title">Use first</string>
+    <string name="attention_check">Check first</string>
+    <plurals name="attention_view_all">
+        <item quantity="one">Show in My Fridge</item>
+        <item quantity="other">See all %1$d</item>
+    </plurals>
+    <string name="attention_next">Next date</string>
     <plurals name="undated">
-        <item quantity="one">%1$d batch has no reminder date</item>
-        <item quantity="other">%1$d batches have no reminder date</item>
+        <item quantity="one">%1$d food needs a date</item>
+        <item quantity="other">%1$d foods need a date</item>
     </plurals>
     <string name="delete_title">Delete %1$s?</string>
     <string name="delete_all_areas">This removes the food from all storage areas.</string>
     <plurals name="delete_history">
         <item quantity="one">This also deletes %1$d history entry.</item>
         <item quantity="other">This also deletes %1$d history entries.</item>
-    </plurals>
-    <plurals name="attention_none_body">
-        <item quantity="one">Nothing has expired, and nothing expires in the next day.</item>
-        <item quantity="other">Nothing has expired, and nothing expires in the next %1$d days.</item>
     </plurals>
 
     <string name="calendar_previous_month">Previous month</string>
@@ -46,9 +46,11 @@
     <string name="calendar_month_view">Month</string>
     <string name="calendar_day_empty">Nothing expires on this day.</string>
     <string name="calendar_jump_next">Next expiry: %1$s</string>
+    <string name="calendar_clear">Clear selection</string>
+    <string name="calendar_later">Later</string>
     <plurals name="calendar_day_description">
-        <item quantity="one">%1$s, %2$d item</item>
-        <item quantity="other">%1$s, %2$d items</item>
+        <item quantity="one">%1$s, %2$d item, %3$s</item>
+        <item quantity="other">%1$s, %2$d items, %3$s</item>
     </plurals>
     <string name="calendar_day_empty_description">%1$s, no items</string>
 

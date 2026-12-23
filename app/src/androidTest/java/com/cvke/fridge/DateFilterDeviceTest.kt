@@ -300,7 +300,7 @@ class DateFilterDeviceTest : DeviceTest() {
             node("food_c/freezer").assertTextContains("Expires in 2 days, estimated for the freezer")
             node("tab_home").performClick()
             node("attention_old").performScrollTo()
-            node("undated").performScrollTo().assertTextContains("2 batches have no reminder date").performClick()
+            node("undated").performScrollTo().assertTextContains("1 food needs a date").performClick()
             row(384, "No date set")
             node("area_all").assertIsSelected()
             node("filter_undated").assertIsSelected()

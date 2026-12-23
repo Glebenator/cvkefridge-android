@@ -153,7 +153,7 @@ fun FoodDetailScreen(
         ) {
             val hasPhoto = photo != null || addingPhoto
             item(key = "product") {
-                ProductHeader(detail, titleClipped, Modifier.padding(bottom = 8.dp))
+                ProductHeader(detail, photo, titleClipped, Modifier.padding(bottom = 8.dp))
             }
             if (detail.batches.isEmpty()) {
                 item(key = "none") {
@@ -248,7 +248,7 @@ fun FoodDetailScreen(
 }
 
 @Composable
-private fun ProductHeader(detail: FoodDetail, titleClipped: Boolean, modifier: Modifier = Modifier) {
+private fun ProductHeader(detail: FoodDetail, photo: ProductPhoto?, titleClipped: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val product = detail.product
     Row(
@@ -256,7 +256,7 @@ private fun ProductHeader(detail: FoodDetail, titleClipped: Boolean, modifier: M
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FoodArt(product.name, product.category, size = 52.dp)
+        ProductTile(photo, product.category, product.name, size = 52.dp)
         Column(Modifier.weight(1f)) {
             if (titleClipped) Text(product.name, style = MaterialTheme.typography.titleMedium)
             if (detail.batches.isNotEmpty()) {
