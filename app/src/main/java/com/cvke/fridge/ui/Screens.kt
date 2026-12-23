@@ -32,7 +32,7 @@ sealed interface Screen : NavKey {
     data class EditProduct(val productId: String) : Screen
 
     @Serializable
-    data class EditBatch(val batchId: String) : Screen
+    data class EditBatch(val batchId: String, val addDate: Boolean = false) : Screen
 
     @Serializable
     data object StorageAreas : Screen

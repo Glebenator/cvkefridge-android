@@ -78,6 +78,11 @@
         <item quantity="other">About %1$d years</item>
     </plurals>
     <string name="no_expiry">No date set</string>
+    <string name="add_date_for">Add date for %1$s</string>
+    <string name="add_missing_date_for">Add missing date for %1$s</string>
+    <string name="add_missing_date">Add missing date</string>
+    <string name="choose_date_amount">Which %1$s needs a date?</string>
+    <string name="date_amount">%1$d. %2$s in %3$s</string>
     <string name="clear_date">Clear date</string>
     <string name="expiry_estimated">%1$s, estimated</string>
     <string name="expiry_estimated_opened">%1$s, estimated after opening</string>

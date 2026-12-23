@@ -127,6 +127,7 @@ fun FridgeApp(
                         }
                     },
                     onOpenFood = ::open,
+                    onAddDate = { open(Screen.EditBatch(it, addDate = true)) },
                     onManageAreas = { open(Screen.StorageAreas) },
                     onBackup = { open(Screen.Backup) },
                     onHousehold = { open(Screen.Household) },

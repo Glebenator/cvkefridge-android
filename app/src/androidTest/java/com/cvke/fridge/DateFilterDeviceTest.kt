@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -295,6 +296,40 @@ class DateFilterDeviceTest : DeviceTest() {
     }
 
     @Test
+    fun addADateFromHomeOnlyChangesTheSelectedAmount() {
+        start(stock())
+        node("undated").performScrollTo().performClick()
+        row(384, "No date set")
+        val before = inventory().batches
+        node("food_date_c/fridge").performScrollTo().performClick()
+        waitFor(hasTestTag("choose_date_amount"))
+        node("date_for_missing").assertTextContains("128 g", substring = true)
+        node("date_for_missing-too").assertTextContains("256 g", substring = true).performClick()
+        waitFor(hasTestTag("date_confirm"))
+        checkNotNull(scenario).recreate()
+        waitFor(hasTestTag("date_confirm"))
+        val day = today()
+        rule.onNode(hasText("Today,", substring = true) and hasClickAction()).performClick()
+        node("date_confirm").performClick()
+        node("date_type_bestBefore").performScrollTo().performSemanticsAction(SemanticsActions.OnClick).assertIsSelected()
+        node("save").performClick()
+        row(128, "No date set")
+        val after = before.map { batch ->
+            if (batch.id != "missing-too") batch
+            else batch.copy(expiry = ExpiryDate(day, ExpirySource.PRINTED, DateType.BEST_BEFORE))
+        }
+        assertEquals(after, inventory().batches)
+        node("food_date_c/fridge").performScrollTo().performClick()
+        waitFor(hasTestTag("date_confirm"))
+        rule.onNodeWithText(app.getString(R.string.action_cancel)).performClick()
+        rule.onNodeWithText("Cheddar • 128 g").assertIsDisplayed()
+        node("field_expiry").assertIsDisplayed().assertTextContains("No date set")
+        node("back").performClick()
+        row(128, "No date set")
+        assertEquals(after, inventory().batches)
+    }
+
+    @Test
     fun reminderAndHomeUseTheirOwnDateFilters() {
         val preferences = runBlocking { app.reminders.settings.first() }
         try {
@@ -322,6 +357,7 @@ class DateFilterDeviceTest : DeviceTest() {
             node("tab_my_fridge").performClick()
             waitFor(hasTestTag(card) and hasText("511 g •", substring = true) and isEnabled())
             node("area_fridge").assertIsSelected()
+            node("filter_category").assertIsDisplayed()
             node("filter_undated").assertIsNotSelected()
         } finally {
             runBlocking { app.reminders.replaceSettings(preferences) }

@@ -93,6 +93,7 @@ fun MyFridgeScreen(
     onAddAgain: (productId: String) -> Unit,
     onScan: () -> Unit,
     onOpenFood: (Screen.Food) -> Unit,
+    onAddDate: (String) -> Unit,
     onManageAreas: () -> Unit,
     onHousehold: () -> Unit,
     insets: PaddingValues,
@@ -236,6 +237,7 @@ fun MyFridgeScreen(
                         photos[row.productId],
                         onOpen = { onOpenFood(Screen.Food(row.productId, row.batchIds)) },
                         onAddAgain = { onAddAgain(row.productId) },
+                        onAddDate = onAddDate,
                         onAction = { act(row, it) },
                         Modifier.padding(side),
                         showArea = view.areaId == null,
@@ -339,9 +341,10 @@ private fun SearchField(value: String, scope: String, loading: Boolean, onChange
 @Composable
 private fun FilterRow(view: FilteredFoods, filter: FoodFilter, onFilterChange: (FoodFilter) -> Unit, modifier: Modifier = Modifier) {
     val lastSelected = filter.freshness.lastOrNull()
+    val scroll = rememberScrollState()
     val active = remember { BringIntoViewRequester() }
     LaunchedEffect(lastSelected, filter.estimatedOnly, view.category) {
-        if (lastSelected != null || filter.estimatedOnly) active.bringIntoView()
+        if (lastSelected != null || filter.estimatedOnly) active.bringIntoView() else scroll.scrollTo(0)
     }
 
     @Composable
@@ -355,7 +358,7 @@ private fun FilterRow(view: FilteredFoods, filter: FoodFilter, onFilterChange: (
     }
 
     Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        modifier.fillMaxWidth().horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

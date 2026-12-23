@@ -132,7 +132,7 @@ fun EditBatchScreen(
     onClose: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val title = stringResource(R.string.edit_batch)
+    val title = stringResource(if (screen.addDate) R.string.action_add_date else R.string.edit_batch)
     val ready = state as? FridgeUiState.Ready
     val batch = ready?.inventory?.batch(screen.batchId)
     val product = batch?.let { ready.inventory.product(it.productId) }
@@ -157,6 +157,20 @@ fun EditBatchScreen(
     val suggested = form.suggested(batch, product, areas, ready.foods)
     val food = product.foodId?.let(ready.foods::food)
     val tableEstimate = if (food == null || area == null) null else ready.foods.estimate(food.id, area.kind, form.dateAdded)
+    @Composable
+    fun DateField() {
+        ExpiryField(
+            input = form.expiry,
+            expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
+            suggested = suggested,
+            estimateHint = if (suggested != null && suggested == tableEstimate) estimateHint(food, area?.kind) else null,
+            onChange = { form = form.withExpiry(it) },
+            onScanDate = { onScanDate(submission.token) },
+            dateType = form.dateType,
+            openCalendar = screen.addDate,
+            onDateTypeChange = { form = form.copy(dateType = it) },
+        )
+    }
     EditFormScreen(
         title, "edit_batch_screen", snackbar, submission.copy(saving = submission.saving || ready.stock == null || changed), onClose,
         onSave = save@{
@@ -166,7 +180,12 @@ fun EditBatchScreen(
             if (action == null) form = form.copy(checked = true) else viewModel.perform(action, submission.token)
         },
     ) {
-        Text(product.name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge)
+        val name = if (screen.addDate) {
+            val separator = stringResource(R.string.meta_separator)
+            listOf(product.name, quantityText(batch.quantity, product.unit)).joinToString(" $separator ")
+        } else product.name
+        Text(name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge)
+        if (screen.addDate) DateField()
         QuantityField(
             value = form.quantity,
             onChange = { form = form.copy(quantity = it) },
@@ -191,17 +210,7 @@ fun EditBatchScreen(
             tag = "field_date_added",
             icon = R.drawable.ic_calendar,
         )
-        ExpiryField(
-            input = form.expiry,
-            expiry = ExpiryChoice.expiry(form.expiry, suggested, form.dateType),
-            suggested = suggested,
-
-            estimateHint = if (suggested != null && suggested == tableEstimate) estimateHint(food, area?.kind) else null,
-            onChange = { form = form.withExpiry(it) },
-            onScanDate = { onScanDate(submission.token) },
-            dateType = form.dateType,
-            onDateTypeChange = { form = form.copy(dateType = it) },
-        )
+        if (!screen.addDate) DateField()
         OpenedDateField(
             openedDate = form.openedDate,
             estimateHint = estimateHint(food, area?.kind, opened = true),

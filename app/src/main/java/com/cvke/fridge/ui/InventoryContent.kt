@@ -102,6 +102,7 @@ data class FoodRow private constructor(
     val batchFreshness get() = totals.freshness
     internal val hasEstimate get() = totals.hasEstimate
     val dateCount get() = totals.dateCount
+    val undatedCount get() = totals.undatedCount
     val openedDateCounted get() = totals.openedDateCounted
 }
 
@@ -111,6 +112,7 @@ private data class BatchTotals(
     val dateAdded: CalendarDate,
     val freshness: Set<Freshness>,
     val dateCount: Int,
+    val undatedCount: Int,
     val openedDateCounted: Boolean,
     val hasEstimate: Boolean,
 )
@@ -122,6 +124,7 @@ private fun totalsInUseOrder(batches: List<RowBatch>, checkActive: () -> Unit): 
     var added = batches.first().batch.dateAdded
     var previous: CalendarDate? = null
     var dateCount = 0
+    var undatedCount = 0
     var opened = false
     var estimated = false
     for (i in batches.indices) {
@@ -134,14 +137,14 @@ private fun totalsInUseOrder(batches: List<RowBatch>, checkActive: () -> Unit): 
         freshness.add(row.freshness)
         if (row.estimated) estimated = true
         val date = row.goodUntil?.date
-        if (date != null && date != previous) dateCount++
+        if (date == null) undatedCount++ else if (date != previous) dateCount++
         previous = date
         when (row.goodUntil?.source) {
             GoodUntilSource.OPENED, GoodUntilSource.FROZEN, GoodUntilSource.THAWED -> opened = true
             else -> Unit
         }
     }
-    return BatchTotals(ids, quantity, added, freshness, dateCount, opened, estimated)
+    return BatchTotals(ids, quantity, added, freshness, dateCount, undatedCount, opened, estimated)
 }
 
 private val dateOrder = Comparator<CalendarDate> { a, b ->

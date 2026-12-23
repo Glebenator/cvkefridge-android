@@ -403,8 +403,11 @@ fun ExpiryField(
     printedNote: String? = null,
     addingFood: Boolean = false,
     awaitingName: Boolean = false,
+    openCalendar: Boolean = false,
 ) {
-    val pickDate = rememberDatePick(expiry?.date) { onChange(ExpiryInput.Printed(it)) }
+    val pickDate = rememberDatePick(expiry?.date, initiallyOpen = openCalendar && expiry == null) {
+        onChange(ExpiryInput.Printed(it))
+    }
     val supporting = when {
         expiry?.source == ExpirySource.ESTIMATED ->
             stringResource(R.string.expiry_help_estimated, estimateHint ?: stringResource(R.string.expiry_estimate_plain))
@@ -483,7 +486,7 @@ fun OpenedDateField(
     onChange: (CalendarDate?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pickDate = rememberDatePick(openedDate, today, onChange)
+    val pickDate = rememberDatePick(openedDate, today, onConfirm = onChange)
     Column(modifier) {
         PickerField(
             label = stringResource(R.string.field_opened_date),
@@ -508,9 +511,10 @@ fun OpenedDateField(
 internal fun rememberDatePick(
     initial: CalendarDate?,
     latest: CalendarDate? = null,
+    initiallyOpen: Boolean = false,
     onConfirm: (CalendarDate) -> Unit,
 ): () -> Unit {
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(initiallyOpen) }
     if (open) {
         DateDialog(initial, onConfirm = {
             open = false

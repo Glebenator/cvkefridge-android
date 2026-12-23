@@ -10,11 +10,16 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,13 +28,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +50,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +80,7 @@ fun FoodCard(
     photo: ProductPhoto?,
     onOpen: () -> Unit,
     onAddAgain: () -> Unit,
+    onAddDate: (String) -> Unit,
     onAction: (CardAction) -> Unit,
     modifier: Modifier = Modifier,
     showArea: Boolean = false,
@@ -166,7 +178,11 @@ fun FoodCard(
                         CardMenu(row, enabled, isCurrent) { action -> runIfCurrent { onAction(action) } }
                     }
                     if (large) Text(amount, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    Text(expiry, color = status, style = MaterialTheme.typography.labelLarge)
+                    if (row.undatedCount == 0) {
+                        Text(expiry, color = status, style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        MissingDates(row, expiry, status, enabled, isCurrent) { id -> runIfCurrent { onAddDate(id) } }
+                    }
                     if (row.dateCount > 1) {
                         val words = if (row.openedDateCounted) R.plurals.date_count else R.plurals.expiry_date_count
                         Text(pluralStringResource(words, row.dateCount, row.dateCount))
@@ -184,6 +200,77 @@ fun FoodCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MissingDates(
+    row: FoodRow,
+    expiry: String,
+    status: Color,
+    enabled: Boolean,
+    isCurrent: () -> Boolean,
+    onChoose: (String) -> Unit,
+) {
+    val missing = remember(row) { row.batches.subList(row.batches.size - row.undatedCount, row.batches.size) }
+    var choosing by rememberSaveable(row.key) { mutableStateOf(false) }
+    val description = stringResource(
+        if (row.goodUntil == null) R.string.add_date_for else R.string.add_missing_date_for,
+        row.name,
+    )
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            expiry,
+            Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+            color = status,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        TextButton(
+            onClick = {
+                if (isCurrent()) {
+                    if (missing.size == 1) onChoose(missing.single().batch.id) else choosing = true
+                }
+            },
+            enabled = enabled,
+            contentPadding = PaddingValues(end = 12.dp),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("food_date_${row.key}"),
+        ) {
+            Text(
+                stringResource(if (row.goodUntil == null) R.string.action_add_date else R.string.add_missing_date),
+                Modifier.clearAndSetSemantics { contentDescription = description },
+            )
+        }
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            modifier = Modifier.testTag("choose_date_amount"),
+            title = { Text(stringResource(R.string.choose_date_amount, row.name)) },
+            text = {
+                LazyColumn {
+                    items(missing.size, key = { missing[it].batch.id }) { index ->
+                        val batch = missing[index].batch
+                        TextButton(
+                            onClick = {
+                                choosing = false
+                                onChoose(batch.id)
+                            },
+                            enabled = enabled,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("date_for_${batch.id}"),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.date_amount, index + 1, quantityText(batch.quantity, row.unit), row.areaName))
+                                Text(stringResource(R.string.batch_date_added, dateText(batch.dateAdded)))
+                                batch.openedDate?.let { Text(stringResource(R.string.batch_opened_date, dateText(it))) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ choosing = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 }
 
