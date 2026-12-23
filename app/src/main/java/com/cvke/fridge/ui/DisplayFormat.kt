@@ -184,7 +184,7 @@ fun Category.label(): Int = when (this) {
 
 @DrawableRes
 fun Category.icon(): Int = when (this) {
-    Category.PRODUCE -> R.drawable.ic_carrot
+    Category.PRODUCE -> R.drawable.ic_sprout
     Category.DAIRY -> R.drawable.ic_cheese
     Category.MEAT -> R.drawable.ic_food_steak
     Category.CONDIMENT -> R.drawable.ic_bottle_soda

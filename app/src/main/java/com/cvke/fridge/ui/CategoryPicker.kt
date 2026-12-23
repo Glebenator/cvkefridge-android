@@ -61,10 +61,15 @@ internal fun CategorySheet(
     onDismiss: () -> Unit,
     onPick: (Category?) -> Unit,
     filter: FilteredFoods? = null,
+    dateSource: (@Composable () -> Unit)? = null,
 ) {
     val categories = filter?.categories?.map { it.category } ?: Category.entries
-    val title = stringResource(if (filter == null) R.string.choose_category else R.string.filter_category)
+    val title = stringResource(if (filter == null) R.string.choose_category else R.string.filter_open)
     PickerSheet(title, "category", onDismiss) {
+        if (dateSource != null) {
+            dateSource()
+            Text(stringResource(R.string.filter_category), style = MaterialTheme.typography.titleMedium)
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val available = maxWidth / LocalDensity.current.fontScale
             val columns = when {

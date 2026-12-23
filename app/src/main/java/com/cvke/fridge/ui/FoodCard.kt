@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -37,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -127,7 +126,7 @@ fun FoodCard(
         val quantity = quantityText(row.quantity, row.unit)
         val expiry = expiryText(row.daysLeft, row.goodUntil, row.batches.first().batch.dateType)
         SurfaceCard(Modifier.fillMaxWidth()) {
-            ListItem(
+            Row(
                 modifier = Modifier
                     .semantics {
                         onClick(action = open)
@@ -138,33 +137,21 @@ fun FoodCard(
                         )
                     }
                     .clickable(enabled = enabled) { open() }
-                    .testTag("food_${row.key}"),
-                headlineContent = { Text(row.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                supportingContent = {
-                    Column {
-                        val metadata = listOfNotNull(quantity, row.areaName.takeIf { showArea }, stringResource(row.category.label()))
-                        Text(metadata.joinToString(" $separator "))
-                        Text(expiry, color = status, style = MaterialTheme.typography.labelLarge)
-                        if (row.dateCount > 1) {
-                            val words = if (row.openedDateCounted) R.plurals.date_count else R.plurals.expiry_date_count
-                            Text(pluralStringResource(words, row.dateCount, row.dateCount))
+                    .testTag("food_${row.key}")
+                    .padding(start = 12.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val large = LocalDensity.current.fontScale > 1.35f
+                ProductTile(photo, row.category, row.name, Modifier.padding(top = 2.dp), size = 48.dp)
+                Column(Modifier.weight(1f)) {
+                    val metadata = listOfNotNull(quantity, row.areaName.takeIf { showArea }, stringResource(row.category.label()))
+                    val amount = metadata.joinToString(" $separator ")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                                fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
+                            if (!large) Text(amount, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                         }
-                        row.note?.let { note ->
-                            val singleLineNote = remember(note) { note.lines().joinToString(" ") }
-                            Text(
-                                singleLineNote,
-                                Modifier.testTag("food_note_${row.key}"),
-                                fontStyle = FontStyle.Italic,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
-                leadingContent = { ProductTile(photo, row.category, row.name, size = 52.dp) },
-                trailingContent = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CardMenu(row, enabled, isCurrent) { action -> runIfCurrent { onAction(action) } }
                         IconButton(
                             onClick = { addAgain() },
                             modifier = Modifier.size(48.dp).semantics { onClick(action = addAgain) }.testTag("add_again_${row.key}"),
@@ -176,10 +163,26 @@ fun FoodCard(
                                 tint = if (enabled) scheme.primary else LocalContentColor.current,
                             )
                         }
+                        CardMenu(row, enabled, isCurrent) { action -> runIfCurrent { onAction(action) } }
                     }
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+                    if (large) Text(amount, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    Text(expiry, color = status, style = MaterialTheme.typography.labelLarge)
+                    if (row.dateCount > 1) {
+                        val words = if (row.openedDateCounted) R.plurals.date_count else R.plurals.expiry_date_count
+                        Text(pluralStringResource(words, row.dateCount, row.dateCount))
+                    }
+                    row.note?.let { note ->
+                        val singleLineNote = remember(note) { note.lines().joinToString(" ") }
+                        Text(
+                            singleLineNote,
+                            Modifier.testTag("food_note_${row.key}"),
+                            fontStyle = FontStyle.Italic,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

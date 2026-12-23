@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +57,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -155,23 +159,34 @@ fun MyFridgeScreen(
     } else false
 
     Column(modifier.fillMaxSize().background(scheme.surface)) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.tab_my_fridge), Modifier.semantics { heading() }, fontWeight = FontWeight.Bold) },
-            actions = {
-                SortActions(sortKey, ascending) { key, order ->
-                    revision++
-                    sortKey = key
-                    ascending = order
-                }
-                MoreMenu(onManageAreas)
-            },
-        )
-        AreaTabs(
-            content?.areas.orEmpty(),
-            filter.areaId,
-            onSelect = { changeFilter(filter.selectArea(it)) },
-            Modifier.padding(insets.horizontalPadding()),
-        )
+        @Composable
+        fun Actions() {
+            SortActions(sortKey, ascending) { key, order ->
+                revision++
+                sortKey = key
+                ascending = order
+            }
+            MoreMenu(onManageAreas)
+        }
+        val window = LocalWindowInfo.current.containerSize
+        val wide = with(LocalDensity.current) { window.height.toDp() < 480.dp && window.width.toDp() >= 560.dp }
+        val areas = content?.areas.orEmpty()
+        val selectArea = { id: String? -> changeFilter(filter.selectArea(id)) }
+        if (wide) {
+            Row(
+                Modifier.padding(insets.horizontalPadding()).padding(top = insets.calculateTopPadding()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AreaTabs(areas, filter.areaId, selectArea, Modifier.weight(1f))
+                Actions()
+            }
+        } else {
+            TopAppBar(
+                title = { Text(stringResource(R.string.tab_my_fridge), Modifier.semantics { heading() }, fontWeight = FontWeight.Bold) },
+                actions = { Actions() },
+            )
+            AreaTabs(areas, filter.areaId, selectArea, Modifier.padding(insets.horizontalPadding()))
+        }
         if (view == null || query == null) {
             if (state is FridgeUiState.LoadFailed) LoadFailed(viewModel::load, Modifier.padding(side))
             else if (loading) LoadingRow(Modifier.align(Alignment.CenterHorizontally).padding(32.dp).testTag("loading"))
@@ -323,37 +338,60 @@ private fun SearchField(value: String, scope: String, loading: Boolean, onChange
 
 @Composable
 private fun FilterRow(view: FilteredFoods, filter: FoodFilter, onFilterChange: (FoodFilter) -> Unit, modifier: Modifier = Modifier) {
+    val lastSelected = filter.freshness.lastOrNull()
+    val active = remember { BringIntoViewRequester() }
+    LaunchedEffect(lastSelected, filter.estimatedOnly, view.category) {
+        if (lastSelected != null || filter.estimatedOnly) active.bringIntoView()
+    }
+
     @Composable
     fun FreshnessChip(value: Freshness, @StringRes label: Int, count: Int, tag: String) {
-        DateChip(label, count, tag, selected = value in filter.freshness, freshness = value) {
+        DateChip(
+            label, count, tag, selected = value in filter.freshness, freshness = value,
+            modifier = if (value == lastSelected) Modifier.bringIntoViewRequester(active) else Modifier,
+        ) {
             onFilterChange(filter.toggleFreshness(value))
         }
     }
 
-    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CategoryChip(view, onSelect = { onFilterChange(filter.copy(category = it)) })
-        DateChip(R.string.filter_estimated, view.estimatedCount, "filter_estimated", selected = filter.estimatedOnly) {
-            onFilterChange(filter.toggleEstimated())
-        }
-        FreshnessChip(Freshness.EXPIRING, R.string.filter_expiring, view.expiringCount, "filter_expiring")
-        FreshnessChip(Freshness.EXPIRED, R.string.filter_expired, view.expiredCount, "filter_expired")
-        FreshnessChip(Freshness.NO_EXPIRY_DATE, R.string.no_expiry, view.undatedCount, "filter_undated")
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryChip(view, filter, onFilterChange)
         if (view.category != null || filter.hasDateFilter) {
             TextButton(onClick = { onFilterChange(filter.clearFilters()) }, Modifier.testTag("filter_clear")) {
                 Text(stringResource(R.string.filter_clear))
             }
         }
+        if (filter.estimatedOnly) {
+            DateChip(
+                R.string.filter_estimated, view.estimatedCount, "filter_estimated", selected = true,
+                modifier = if (lastSelected == null) Modifier.bringIntoViewRequester(active) else Modifier,
+            ) {
+                onFilterChange(filter.toggleEstimated())
+            }
+        }
+        FreshnessChip(Freshness.EXPIRING, R.string.filter_expiring, view.expiringCount, "filter_expiring")
+        FreshnessChip(Freshness.EXPIRED, R.string.filter_expired, view.expiredCount, "filter_expired")
+        FreshnessChip(Freshness.NO_EXPIRY_DATE, R.string.no_expiry, view.undatedCount, "filter_undated")
     }
 }
 
 @Composable
-private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
+private fun CategoryChip(view: FilteredFoods, filter: FoodFilter, onFilterChange: (FoodFilter) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val group = stringResource(R.string.filter_category)
     val all = stringResource(R.string.category_all)
     val selectedLabel = view.category?.let { stringResource(it.label()) }
-    val description = stringResource(R.string.filter_description, group, selectedLabel ?: all)
+    val filters = stringResource(R.string.filter_open)
+    val label = selectedLabel ?: filters
+    val description = stringResource(
+        R.string.filter_menu, label, if (selectedLabel == null) stringResource(R.string.filter_description, group, all) else filters,
+        stringResource(R.string.filter_estimated),
+    )
     Box {
         FilterChip(
             selected = view.category != null,
@@ -362,7 +400,7 @@ private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
                 open = true
             },
             leadingIcon = { Icon(painterResource(view.category?.icon() ?: R.drawable.ic_categories), null, Modifier.size(FilterChipDefaults.IconSize)) },
-            label = { Text(selectedLabel ?: group) },
+            label = { Text(label) },
             modifier = Modifier
                 .semantics {
                     role = Role.DropdownList
@@ -380,7 +418,13 @@ private fun CategoryChip(view: FilteredFoods, onSelect: (Category?) -> Unit) {
                 onDismiss = { open = false },
                 onPick = {
                     open = false
-                    onSelect(it)
+                    onFilterChange(filter.copy(category = it))
+                },
+                dateSource = {
+                    DateChip(R.string.filter_estimated, view.estimatedCount, "filter_estimate_choice", filter.estimatedOnly) {
+                        open = false
+                        onFilterChange(filter.toggleEstimated())
+                    }
                 },
             )
         }
@@ -393,10 +437,11 @@ private fun DateChip(
     count: Int,
     tag: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     freshness: Freshness? = null,
     onClick: () -> Unit,
 ) {
-    val accent = freshness?.let { CvkeFridgeTheme.kitchen.freshness(it) }
+    val accent = freshness?.takeIf { count > 0 }?.let { CvkeFridgeTheme.kitchen.freshness(it) }
     val group = stringResource(if (freshness == null) R.string.filter_date_source else R.string.filter_freshness)
     val text = stringResource(label)
     val description = pluralStringResource(
@@ -416,8 +461,8 @@ private fun DateChip(
         ),
         border = if (accent == null) FilterChipDefaults.filterChipBorder(enabled = true, selected = selected) else null,
         onClick = onClick,
-        label = { Text(stringResource(R.string.filter_label_count, text, numberFormat()(count))) },
-        modifier = Modifier.semantics { contentDescription = description }.testTag(tag),
+        label = { Text(if (count == 0) text else stringResource(R.string.filter_label_count, text, numberFormat()(count))) },
+        modifier = modifier.semantics { contentDescription = description }.testTag(tag),
         leadingIcon = if (!selected) null else {
             { Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) }
         },

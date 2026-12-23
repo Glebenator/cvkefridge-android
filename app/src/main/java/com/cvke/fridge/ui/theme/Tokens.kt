@@ -110,5 +110,5 @@ internal val DarkStatus = StatusColors(
 object Size {
     val contentMax = 720.dp
 
-    val addButtonsClearance = 44.dp
+    val addButtonsClearance = 16.dp
 }

@@ -28,8 +28,9 @@ CVKE Fridge has three repositories:
   From the default Fridge tab, a search shows matches in all areas. Clear the search to return to Fridge.
   If you select an area or apply a filter first, the search respects your choice. If there are no matches,
   tap **Search all areas** to keep your search text and filters and include other storage areas.
-  Tap **Estimated**, then **Expiring** to see estimates due today or in the next two days. Estimates include dates
-  that the app calculates after you open, freeze or thaw food. Tap **No date set** to see batches without a date.
+  Tap **Filters**, then **Estimated**. Tap **Expiring** to see estimates due today or in the next two days.
+  Estimates include dates that the app calculates after you open, freeze or thaw food. Tap **No date set**
+  to see batches without a date.
   The filters count cards. Each card shows the quantity and the first date of the batches that match.
   Use, discard and delete actions on the card apply only to those batches. Tap the card to see all the batches.
   **Clear filters** keeps the area, search text and sort order. Tap **My Fridge** in the navigation bar to clear

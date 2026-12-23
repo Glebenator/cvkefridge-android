@@ -67,8 +67,22 @@ class DateFilterDeviceTest : DeviceTest() {
     }
 
     private fun select(tag: String) {
-        node("my_fridge_screen").performScrollToNode(hasTestTag(tag))
-        node(tag).performClick()
+        val button = if (tag == "filter_estimated") "filter_category" else tag
+        node("my_fridge_screen").performScrollToNode(hasTestTag(button))
+        node(button).performScrollTo().performClick()
+        if (tag == "filter_estimated") {
+            waitFor(hasTestTag("filter_estimate_choice"))
+            node("filter_estimate_choice").assertIsNotSelected().performClick()
+        }
+    }
+
+    private fun estimatesOff() {
+        node("filter_estimated").assertDoesNotExist()
+        select("filter_category")
+        waitFor(hasTestTag("filter_estimate_choice"))
+        node("filter_estimate_choice").assertIsNotSelected()
+        node("category_close").performClick()
+        waitFor(hasTestTag("search_field"))
     }
 
     private fun row(grams: Int, date: String) {
@@ -80,7 +94,7 @@ class DateFilterDeviceTest : DeviceTest() {
     private fun estimatesDueSoon() {
         start(stock())
         node("tab_my_fridge").performClick()
-        waitFor(hasTestTag("filter_estimated"))
+        waitFor(hasTestTag("filter_category"))
         select("filter_estimated")
         row(120, "Expires today, estimated after opening")
         select("filter_expiring")
@@ -111,7 +125,7 @@ class DateFilterDeviceTest : DeviceTest() {
 
         select("filter_undated")
         row(384, "No date set")
-        node("filter_estimated").assertIsNotSelected()
+        estimatesOff()
         node("filter_expiring").assertIsNotSelected()
         node("filter_undated").assertIsSelected()
         select("filter_estimated")
@@ -123,7 +137,7 @@ class DateFilterDeviceTest : DeviceTest() {
         select("filter_clear")
         waitFor(hasTestTag(card) and hasText("511 g •", substring = true) and isEnabled())
         node("filter_category").assertIsNotSelected()
-        node("filter_estimated").assertIsNotSelected()
+        estimatesOff()
         node("filter_expired").assertIsNotSelected()
         node("area_fridge").assertIsSelected()
         node("search_field").assertTextContains("Che")
@@ -198,7 +212,7 @@ class DateFilterDeviceTest : DeviceTest() {
     fun anEmptyAreaKeepsTheDateControlsAndDropsAnUnavailableCategory() {
         start(stock().filterNot { (it.body as? ChangeBody.BatchAdded)?.batch?.id == "ice" })
         node("tab_my_fridge").performClick()
-        waitFor(hasTestTag("filter_estimated"))
+        waitFor(hasTestTag("filter_category"))
         select("filter_estimated")
         row(120, "Expires today, estimated after opening")
         select("filter_category")
@@ -215,7 +229,7 @@ class DateFilterDeviceTest : DeviceTest() {
         node("area_freezer").performClick()
         waitFor(hasTestTag("no_items"))
         select("filter_clear")
-        node("filter_estimated").assertIsNotSelected()
+        estimatesOff()
         node("filter_clear").assertDoesNotExist()
         node("area_freezer").assertIsSelected()
     }
@@ -303,8 +317,8 @@ class DateFilterDeviceTest : DeviceTest() {
             node("undated").performScrollTo().assertTextContains("1 food needs a date").performClick()
             row(384, "No date set")
             node("area_all").assertIsSelected()
-            node("filter_undated").assertIsSelected()
-            node("filter_estimated").assertIsNotSelected()
+            node("filter_undated").assertIsDisplayed().assertIsSelected()
+            estimatesOff()
             node("tab_my_fridge").performClick()
             waitFor(hasTestTag(card) and hasText("511 g •", substring = true) and isEnabled())
             node("area_fridge").assertIsSelected()

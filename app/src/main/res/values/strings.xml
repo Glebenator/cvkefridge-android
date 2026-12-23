@@ -88,6 +88,8 @@
     <string name="search_in_area">Search in %1$s</string>
     <string name="search_clear">Clear search</string>
     <string name="area_all">All</string>
+    <string name="filter_open">Filters</string>
+    <string name="filter_menu">%1$s. %2$s. Includes %3$s.</string>
     <string name="filter_category">Category</string>
     <string name="category_all">All categories</string>
     <string name="filter_expiring">Expiring</string>
