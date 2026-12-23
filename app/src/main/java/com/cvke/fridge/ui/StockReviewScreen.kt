@@ -22,9 +22,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -50,17 +51,16 @@ internal fun StockReviewScreen(
     onClose: () -> Unit,
     onConfirm: (StockDecision) -> Unit,
 ) {
-    val answers = remember(review) { mutableStateMapOf<String, String>() }
-    var request by remember(review) { mutableStateOf<Map<String, String>?>(null) }
-    var preview by remember(review) { mutableStateOf<StockDecision?>(null) }
-    var failed by remember(review) { mutableStateOf(false) }
-    val scroll = rememberLazyListState()
-    var details by remember(review) { mutableStateOf<StockSide?>(null) }
+    val answers = retain(review) { mutableStateMapOf<String, String>() }
+    var request by retain(review) { mutableStateOf<Map<String, String>?>(null) }
+    var preview by retain(review) { mutableStateOf<StockDecision?>(null) }
+    var failed by retain(review) { mutableStateOf(false) }
+    val scroll = key(request != null) { rememberLazyListState() }
+    var details by retain(review) { mutableStateOf<StockSide?>(null) }
     val selected = request
     val result = preview
-    LaunchedEffect(selected) {
-        scroll.scrollToItem(0)
-        if (selected != null) {
+    LaunchedEffect(review, selected) {
+        if (selected != null && result == null && !failed) {
             try {
                 preview = withContext(Dispatchers.Default) { review.preview(selected) }
             } catch (_: LogConflict) {
@@ -84,7 +84,11 @@ internal fun StockReviewScreen(
         FormButtons {
             if (selected == null) {
                 Button(
-                    onClick = { request = answers.toMap() },
+                    onClick = {
+                        preview = null
+                        failed = false
+                        request = answers.toMap()
+                    },
                     enabled = answers.size == review.choices.size + review.codes.size,
                     modifier = Modifier.testTag("review_preview"),
                 ) { Text(stringResource(R.string.review_preview)) }

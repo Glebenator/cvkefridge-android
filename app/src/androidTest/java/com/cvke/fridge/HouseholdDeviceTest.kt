@@ -7,6 +7,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -229,6 +230,10 @@ class HouseholdDeviceTest : DeviceTest() {
             }
             tap("review_start")
             tap(choice)
+            rule.onNodeWithTag(choice).assertIsSelected()
+            checkNotNull(scenario).recreate()
+            waitFor(hasTestTag(choice))
+            rule.onNodeWithTag(choice).assertIsSelected()
             if (test == "finish") {
                 rule.onNodeWithTag("review_here").assertDoesNotExist()
                 rule.onNodeWithTag("review_there").assertDoesNotExist()
@@ -236,7 +241,11 @@ class HouseholdDeviceTest : DeviceTest() {
             }
             tap("review_preview")
             waitFor(hasTestTag("review_confirm"))
+            checkNotNull(scenario).recreate()
+            waitFor(hasTestTag("review_confirm"))
+            assertEquals(offline, runBlocking { changeLog.read() })
             tap("review_change")
+            rule.onNodeWithTag(choice).assertIsSelected()
             tap("review_preview")
             waitFor(hasTestTag("review_confirm"))
             assertEquals(offline, runBlocking { changeLog.read() })

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,7 +72,7 @@ internal fun HouseholdScreen(
         onBack()
     }
     val review = state.review
-    var comparing by remember(review) { mutableStateOf(false) }
+    var comparing by retain(review) { mutableStateOf(false) }
     if (comparing && review != null && !state.approved) {
         StockReviewScreen(review, foods, onClose = { comparing = false }, onConfirm = {
             comparing = false
