@@ -136,7 +136,7 @@ fun FridgeApp(
                 BackupScreen(viewModel, backupPicker, onBack = { close(screen) })
             }
             entry<Screen.Household> { screen ->
-                HouseholdScreen(viewModel.sharing, onBack = { close(screen) })
+                HouseholdScreen(viewModel.sharing, snackbar, notice?.stockUndoPending == true, onBack = { close(screen) })
             }
             entry<Screen.AddFood> { screen ->
                 AddFoodScreen(

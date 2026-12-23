@@ -372,7 +372,9 @@ its local photo. Keep a private backup of each phone before you start.
 
 Keep both apps open on a main tab or on the sharing screen. Return from food details, forms and backup screens
 to resume sync. A phone listens for the paired phone and tries to sync on opening or after a change.
-It does not poll in the background. Use **Pause sync** to work separately. Use **Resume sync** to check both logs.
+Sharing waits while **Undo** is visible. You can undo the last change or let the message close.
+When you leave a paired app, the Undo offer ends. A failed Undo still offers a retry.
+The app does not poll in the background. Use **Pause sync** to work separately. Use **Resume sync** to check both logs.
 **Unpair** removes the local pairing. Each phone keeps the data it already received. Unpair on both phones.
 
 ### If sync stops
@@ -380,9 +382,7 @@ It does not poll in the background. Use **Pause sync** to work separately. Use *
 - Check the Wi-Fi and both addresses. The phones need different private IPv4 addresses on one subnet.
   A VPN, a mobile network or Wi-Fi that isolates devices prevents sync. A new address may need approval.
 - If a phone loses its key, unpair on both phones. Compare a new code before you share again.
-- If there is a conflict, each phone keeps its log. Check both inventories. If you want to cancel an offline
-  change and **Undo** is still available, use it. Then tap **Sync now**. A change that depends on the
-  cancelled action can still stop sync.
+- If there is a conflict, each phone keeps its log. Check both inventories before you choose a copy.
 - If the conflict remains, pause sync on both phones. You can keep separate copies. To use one inventory,
   first save a private backup of each phone. Compare the copies. Agree on one inventory and add missing
   entries to it. Save a new backup. Restore it on the other phone only if you agree to replace its records
@@ -413,8 +413,12 @@ and replaces it in one file move. The two file moves are separate.
 
 The checks use the [backup limits](#file-checks), a limit on repeated scans of the log and a 60-second
 transfer limit. Independent purchases can combine. Two uses of the same batch can combine only if both exact
-quantities fit. Other changes to the same batch, conflicting food or storage records, different changes with
-one ID and duplicate barcodes can stop sync. The app does not choose a winner.
+quantities fit. The app can combine a name or note change with a purchase, opening, use or disposal.
+The unit, category, food type, barcode and storage text must stay the same. Opening and using food can
+combine if some of it remains. Two opening dates must match. If both phones undo the same action,
+the app keeps both records and cancels the action once. Each Undo of a split must have both parts.
+Other changes to the same batch, conflicting food or storage records, different changes with one ID and
+duplicate barcodes can stop sync. The app does not choose a winner.
 
 ### Splits and Undo
 
@@ -649,6 +653,8 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   `householdPhone` to `first` on one and `second` on the other. Follow the pairing steps on both screens.
   The tests combine soup and carrots, pause sync and split the same six cups of soup on each phone.
   Wait for both splits. Tap **Resume sync** on both phones. The tests check the conflict and unpair.
+  For the second check, use `-e householdCase edits` on both phones. The tests combine a note, an opening
+  and two uses. They check the Undo offer, then check that a cancelled use has no effect on either phone.
 
   Use a disposable emulator with a new installation. The tests replace the debug inventory and photos.
   The first reminder test needs an installation with no notification permission. Android stops the test if it

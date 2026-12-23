@@ -5,6 +5,7 @@ import com.cvke.fridge.backup.BackupLog
 import com.cvke.fridge.backup.BackupTooLarge
 import com.cvke.fridge.backup.InvalidBackup
 import com.cvke.fridge.backup.checkSize
+import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.ChangeCodec
@@ -45,8 +46,8 @@ internal class HouseholdLog private constructor(
         other.checkSharedSplits(this, common, byId)
         if (common.size == other.changes.size) return this
         if (common.size == changes.size) return other
-        val left = ChangesSinceSync(changes, cancelled, common, byId)
-        val right = ChangesSinceSync(other.changes, other.cancelled, common, byId)
+        val left = ChangesSinceSync(changes, cancelled, common, byId, inventory, other.inventory, other.cancelled)
+        val right = ChangesSinceSync(other.changes, other.cancelled, common, byId, other.inventory, inventory, cancelled)
         requireLog(!left.overlaps(right) && !right.overlaps(left), Conflict.STOCK)
         return check(byId.values.sortedWith(order))
     }
@@ -113,11 +114,23 @@ internal class HouseholdLog private constructor(
     }
 }
 
-private class ChangesSinceSync(log: List<Change>, cancelled: Set<String>, common: Set<String>, byId: Map<String, Change>) {
+private class ChangesSinceSync(
+    log: List<Change>,
+    cancelled: Set<String>,
+    common: Set<String>,
+    byId: Map<String, Change>,
+    private val inventory: Inventory,
+    peer: Inventory,
+    peerCancelled: Set<String>,
+) {
     private val products = HashSet<String>()
+    private val changedIdentity = HashSet<String>()
     private val batchProducts = HashSet<String>()
+    private val changedPacks = HashSet<String>()
     private val batches = HashSet<String>()
     private val exclusiveBatches = HashSet<String>()
+    private val opened = HashMap<String, CalendarDate>()
+    private val taken = HashMap<String, Long>()
     private val areas = HashSet<String>()
     private val batchAreas = HashSet<String>()
 
@@ -127,19 +140,36 @@ private class ChangesSinceSync(log: List<Change>, cancelled: Set<String>, common
             if (change.id in common || change.id in cancelled) continue
             val undo = change.body as? ChangeBody.ChangeUndone
             val target = if (undo == null) change else {
-                if (undo.changeId !in common) continue
+                if (undo.changeId !in common || undo.changeId in peerCancelled) continue
                 newUndoTargets += undo.changeId
                 byId.getValue(undo.changeId)
             }
             when (val body = target.body) {
-                is ChangeBody.ProductSaved -> products += body.product.id
-                is ChangeBody.ProductDeleted -> products += body.productId
+                is ChangeBody.ProductSaved -> {
+                    val saved = body.product
+                    products += saved.id
+                    val previous = peer.product(saved.id)
+                    if (undo != null || previous?.copy(name = saved.name, note = saved.note) != saved) {
+                        changedIdentity += saved.id
+                    }
+                }
+                is ChangeBody.ProductDeleted -> {
+                    products += body.productId
+                    changedIdentity += body.productId
+                }
                 is ChangeBody.StorageAreaSaved -> areas += body.id
                 is ChangeBody.StorageAreaDeleted -> areas += body.storageAreaId
                 else -> body.batchIdOrNull()?.let { batch ->
                     batches += batch
-                    if (undo != null || body !is ChangeBody.BatchUsed && body !is ChangeBody.BatchThrownAway) {
-                        exclusiveBatches += batch
+                    when {
+                        undo != null -> exclusiveBatches += batch
+                        body is ChangeBody.BatchUsed -> take(batch, body.quantity)
+                        body is ChangeBody.BatchThrownAway -> take(batch, body.quantity)
+                        body is ChangeBody.BatchOpened -> {
+                            val prior = opened.put(batch, body.date)
+                            if (prior != null && prior != body.date) exclusiveBatches += batch
+                        }
+                        else -> exclusiveBatches += batch
                     }
                 }
             }
@@ -150,8 +180,11 @@ private class ChangesSinceSync(log: List<Change>, cancelled: Set<String>, common
             if (body.batchIdOrNull() !in batches) continue
             when (body) {
                 is ChangeBody.BatchAdded -> {
-                    batchProducts += body.batch.productId
-                    batchAreas += body.batch.storageAreaId
+                    val batch = body.batch
+                    batchProducts += batch.productId
+                    batchAreas += batch.storageAreaId
+                    val purchase = change.id !in common && !change.id.startsWith(BatchSplits.PART)
+                    if (batch.id in exclusiveBatches && !purchase) changedPacks += batch.productId
                 }
                 is ChangeBody.BatchEdited -> batchAreas += body.storageAreaId
                 is ChangeBody.BatchFrozen -> batchAreas += body.storageAreaId
@@ -161,9 +194,19 @@ private class ChangesSinceSync(log: List<Change>, cancelled: Set<String>, common
         }
     }
 
+    private fun take(id: String, amount: Long) {
+        taken[id] = (taken[id] ?: 0L) + amount
+    }
+
     fun overlaps(other: ChangesSinceSync): Boolean =
         exclusiveBatches.any { it in other.batches } ||
-            products.any { it in other.products || it in other.batchProducts } ||
+            opened.any { (id, date) ->
+                id in other.batches && (other.opened[id]?.let { it != date } == true ||
+                    (other.inventory.batch(id)?.quantity ?: 0L) <= (taken[id] ?: 0L))
+            } ||
+            products.any { id ->
+                id in other.products || id in other.batchProducts && (id in changedIdentity || id in other.changedPacks)
+            } ||
             areas.any { it in other.areas || it in other.batchAreas }
 }
 

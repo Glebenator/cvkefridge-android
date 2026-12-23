@@ -18,6 +18,7 @@ private const val MAX_REPLAY_VISITS = 32_000_000L
 internal suspend fun checkHistory(log: List<Change>): Set<String> {
     val changes = HashMap<String, Change>()
     val undo = HashMap<String, Change>()
+    val repeated = HashMap<String, Change>()
     val purchases = HashMap<String, Change>()
     for (change in log) {
         requireLog(changes.put(change.id, change) == null, Conflict.ID)
@@ -25,7 +26,10 @@ internal suspend fun checkHistory(log: List<Change>): Set<String> {
             is ChangeBody.ChangeUndone -> {
                 val target = changes[body.changeId] ?: throw LogConflict(Conflict.INVALID)
                 requireLog(target.at < change.at && target.body !is ChangeBody.ChangeUndone)
-                requireLog(undo.put(target.id, change) == null)
+                val first = undo.putIfAbsent(target.id, change)
+                if (first != null) {
+                    requireLog(first.origin != change.origin && repeated.put(target.id, change) == null)
+                }
             }
             is ChangeBody.BatchAdded -> requireLog(purchases.put(body.batch.id, change) == null, Conflict.ID)
             else -> Unit
@@ -53,8 +57,16 @@ internal suspend fun checkHistory(log: List<Change>): Set<String> {
                     requireLog(second == null && sourceUndo == null)
                     quantities.checkSplit(change.body as ChangeBody.BatchEdited, part.batch)
                 } else {
-                    requireLog(second != null && first.at > part.at && first.origin == second.origin && second.at == first.at + 1 &&
-                        (sourceUndo == null || second.at < sourceUndo.at))
+                    val otherFirst = repeated[change.id]
+                    val otherSecond = repeated[part.id]
+                    requireLog((otherFirst == null) == (otherSecond == null))
+                    fun checkPair(start: Change) {
+                        val end = if (second?.origin == start.origin) second else otherSecond
+                        requireLog(end != null && start.at > part.at && end.origin == start.origin && end.at == start.at + 1 &&
+                            (sourceUndo == null || end.at < sourceUndo.at))
+                    }
+                    checkPair(first)
+                    if (otherFirst != null) checkPair(otherFirst)
                     quantities.checkCancelledSplit(change, part.batch, purchase.batch, splitWrites)
                 }
             }

@@ -177,6 +177,35 @@ class HouseholdSharingTest {
     }
 
     @Test
+    fun openingAndEditsWaitForTheUndoOfferToEndBeforeTheFirstTransfer() = runBlocking {
+        paired()
+        access.set(true)
+        val app = controller()
+        try {
+            app.holdForUndo(true)
+            app.open()
+            app.waitFor(SharingStatus.WAITING)
+            repeat(8) { app.changed() }
+            delay(1100)
+            assertEquals(0, link.attempts.get())
+            assertTrue(changes.isEmpty())
+            app.holdForUndo(false)
+            app.waitFor(SharingStatus.SYNCED)
+            assertEquals(listOf(entry), changes)
+            assertEquals(1, link.attempts.get())
+            app.holdForUndo(true)
+            app.changed()
+            app.pause()
+            app.waitFor(SharingStatus.PAUSED)
+            app.holdForUndo(false)
+            delay(550)
+            assertEquals(1, link.attempts.get())
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
     fun editsAndResumeTriggerSyncButIdleAndBackgroundDoNotPoll() = runBlocking {
         paired()
         access.set(true)

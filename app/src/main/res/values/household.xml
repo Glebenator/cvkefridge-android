@@ -45,13 +45,14 @@
     <string name="sharing_synced">Sync complete</string>
     <string name="sharing_synced_body">The phones checked the same inventory. New changes sync when both apps are open. Sync waits while you edit food or check a backup.</string>
     <string name="sharing_last_sync">Last sync on %1$s at %2$s</string>
+    <string name="sharing_undo_wait">Sync starts when the Undo message closes.</string>
     <string name="sharing_retry">Sync now</string>
     <string name="sharing_pause">Pause sync</string>
     <string name="sharing_paused">Sync paused</string>
     <string name="sharing_paused_body">You can change this inventory offline. When you resume, the phones check both logs before they combine the changes.</string>
     <string name="sharing_resume">Resume sync</string>
     <string name="sharing_conflict">Sync stopped. Both copies are intact.</string>
-    <string name="sharing_stock_conflict">The app cannot safely combine changes to the same stock, food or storage area. If Undo is still available for an offline change you want to cancel, use it. Then tap Sync now. A change that depends on it can still stop sync.</string>
+    <string name="sharing_stock_conflict">The app cannot safely combine changes to the same stock, food or storage area. Each phone keeps its own records.</string>
     <string name="sharing_barcode_conflict">The same barcode belongs to different foods on the two phones.</string>
     <string name="sharing_id_conflict">Two different records have the same ID. Check which inventory is correct.</string>
     <string name="sharing_invalid_log">A change is missing, incomplete or invalid. Check the inventory on each phone.</string>

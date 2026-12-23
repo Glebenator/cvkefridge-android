@@ -51,6 +51,7 @@ internal class HouseholdSharing(
     val state = screen.asStateFlow()
     private var foreground = false
     private var busy = false
+    private var undoPending = false
     private var changing = false
     private var work: Job? = null
     private var session: ShareSession? = null
@@ -102,8 +103,14 @@ internal class HouseholdSharing(
         ) start(Request.OPEN)
     }
 
+    fun holdForUndo(pending: Boolean) {
+        if (undoPending == pending) return
+        undoPending = pending
+        if (!pending) changed()
+    }
+
     fun changed() {
-        requests?.trySend(Trigger.SYNC)
+        if (!undoPending) requests?.trySend(Trigger.SYNC)
     }
 
     fun retry() {
@@ -307,6 +314,7 @@ internal class HouseholdSharing(
         }
         suspend fun attempt(action: suspend () -> Unit) {
             access.check()
+            if (withContext(control) { undoPending }) return
             keys.checkPairing(phone)
             access.check()
             val last = withContext(control) {

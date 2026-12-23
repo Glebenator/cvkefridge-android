@@ -27,6 +27,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -102,7 +103,82 @@ class HouseholdLogTest {
         assertEquals(6000L, emptied.inventory.history.sumOf { it.quantity })
         refuse(Conflict.STOCK, left.changes, initial + use("two", 4001))
         refuse(Conflict.STOCK, left.changes + undo(listOf(used)), left.changes + thrown)
-        refuse(Conflict.STOCK, left.changes, initial + Change("open", 6, "two", ChangeBody.BatchOpened(batch.id, today)))
+        refuse(Conflict.STOCK, emptied.changes, initial + Change("open", 6, "other", ChangeBody.BatchOpened(batch.id, today)))
+    }
+
+    private suspend fun combine(first: List<Change>, second: List<Change>): Inventory {
+        val a = HouseholdLog.check(initial + first)
+        val b = HouseholdLog.check(initial + second)
+        val merged = a.merge(b)
+        assertEquals(merged.summary, b.merge(a).summary)
+        assertSame(merged, merged.merge(a))
+        assertEquals((initial + first + second).toSet(), merged.changes.toSet())
+        assertTrue(merged.inventory.rejected.isEmpty())
+        assertEquals(merged.inventory, BackupLog.from(merged.changes).inventory)
+        return merged.inventory
+    }
+
+    @Test
+    fun openingAndTakingSomeCombineInEitherClockOrderOnlyIfFoodRemains() = runBlocking {
+        val first = Change("first-open", 8, "one", ChangeBody.BatchOpened(batch.id, today))
+        val second = first.copy(id = "other-open", origin = "two")
+        val partial = use("two", 2000)
+        val rest = use("one", 4000).copy(at = 10)
+        for (time in listOf(4L, 8L, 11L)) {
+            val opened = first.copy(at = time)
+            for (other in listOf(listOf(second), listOf(partial), listOf(second, partial))) {
+                val result = combine(listOf(opened), other)
+                assertEquals(today, result.batch(batch.id)!!.openedDate)
+                assertEquals(if (partial in other) 4000L else 6000L, result.batch(batch.id)!!.quantity)
+            }
+            refuse(Conflict.STOCK, initial + opened, initial + use("two", 6000))
+            refuse(Conflict.STOCK, initial + first + rest, initial + partial.copy(at = time))
+            refuse(Conflict.STOCK, initial + opened, initial + second.copy(body = ChangeBody.BatchOpened(batch.id, today.plusDays(1)!!)))
+            refuse(Conflict.STOCK, initial + opened, initial + split("two"))
+        }
+    }
+
+    @Test
+    fun aNameOrNoteCanChangeDuringAPurchaseOrUseWithoutAllowingAnIdentityChange() = runBlocking {
+        for (time in listOf(4L, 6L, 15L)) {
+            val updated = food.copy(name = "Red soup", note = "Hot")
+            val edit = Change("edit", time, "one", ChangeBody.ProductSaved(updated))
+            val use = use("two", 1000)
+            val buy = purchase("extra")
+            val open = Change("open", 8, "two", ChangeBody.BatchOpened(batch.id, today))
+            for (other in listOf(listOf(use), listOf(buy), listOf(use, buy), listOf(open), listOf(open, use))) {
+                val result = combine(listOf(edit), other)
+                assertEquals(updated, result.product(food.id))
+                assertEquals(6000L + (if (buy in other) 2000L else 0L) - (if (use in other) 1000L else 0L),
+                    result.activeBatches.sumOf { it.quantity })
+            }
+            val changeCode = edit.copy(body = ChangeBody.ProductSaved(updated.copy(barcode = "036000291452")))
+            refuse(Conflict.STOCK, initial + changeCode, initial + use)
+            refuse(Conflict.STOCK, initial + changeCode, initial + open)
+            refuse(Conflict.STOCK, initial + edit, initial + use + Change("delete", 25, "two", ChangeBody.BatchDeleted(batch.id)))
+            refuse(Conflict.STOCK, initial + edit, initial + edit.copy(id = "other", origin = "two"))
+        }
+    }
+
+    @Test
+    fun bothPhonesCanUndoTheSameActionButEachSplitStillNeedsTwoMatchingRecords() = runBlocking {
+        for (action in listOf(listOf(use("one", 1000)), split("one"))) {
+            val first = undo(action)
+            val second = first.map { it.copy(id = "copy-" + it.id, origin = "two", at = it.at + 1) }
+            for (offset in listOf(-2L, -1L, 0L)) {
+                val other = second.map { it.copy(at = it.at + offset) }
+                val inventory = combine(action + first, action + other)
+                assertEquals(listOf(batch), inventory.activeBatches)
+                assertTrue(inventory.history.isEmpty())
+            }
+            refuse(Conflict.INVALID, initial + action + first + second.map { it.copy(origin = "one") })
+            if (action.size == 2) {
+                refuse(Conflict.INVALID, initial + action + first + second.first())
+                refuse(Conflict.INVALID, initial + action + first + second.last())
+                refuse(Conflict.INVALID, initial + action + first + second.first() + second.last().copy(origin = "other"))
+                refuse(Conflict.INVALID, initial + action + first + second.first() + second.last().copy(at = 37))
+            }
+        }
     }
 
     @Test

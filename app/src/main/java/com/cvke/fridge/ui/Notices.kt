@@ -17,6 +17,8 @@ data class Notice(
     val retry: InventoryAction? = null,
     val restorePhoto: RemovedPhoto? = null,
 ) {
+    internal val stockUndoPending get() = undo != null || retry is InventoryAction.Undo
+
     internal val canRestorePhoto: Boolean
         get() = restorePhoto != null || message is NoticeMessage.Deleted || retry is InventoryAction.Undo
 }

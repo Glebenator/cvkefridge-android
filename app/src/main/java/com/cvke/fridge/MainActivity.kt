@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) viewModel.sharing.close()
+        if (!isChangingConfigurations) viewModel.stopSharing()
         super.onStop()
     }
 

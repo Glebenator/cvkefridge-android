@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
@@ -21,6 +22,7 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Change
 import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.MeasureUnit
+import com.cvke.fridge.core.Outcome
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.household.Conflict
@@ -30,7 +32,11 @@ import com.cvke.fridge.inventory.BatchSplits
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.ui.FridgeUiState
 import com.cvke.fridge.ui.FridgeViewModel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,7 +97,7 @@ class HouseholdDeviceTest : DeviceTest() {
                 waitFor(hasTestTag("settings_screen"))
                 assertEquals(before, runBlocking { changeLog.read() })
             } else {
-                checkBothPhones()
+                checkBothPhones(role)
             }
         } finally {
             scenario?.close()
@@ -133,7 +139,7 @@ class HouseholdDeviceTest : DeviceTest() {
         }
     }
 
-    private fun checkBothPhones() {
+    private fun checkBothPhones(role: String) {
         lateinit var model: FridgeViewModel
         scenario!!.onActivity { model = ViewModelProvider(it)[FridgeViewModel::class.java] }
         val sharing = model.sharing.state
@@ -144,6 +150,10 @@ class HouseholdDeviceTest : DeviceTest() {
         assertEquals(8000L, shared.inventory.activeBatches.sumOf { it.quantity })
         scenario!!.onActivity { model.sharing.pause() }
         rule.waitUntil(10_000) { sharing.value.status == SharingStatus.PAUSED }
+        if (InstrumentationRegistry.getArguments().getString("householdCase") == "edits") {
+            checkSharedEdits(model, role)
+            return
+        }
         scenario!!.onActivity { model.perform(InventoryAction.SplitBatch(pot, 4000, StorageArea.freezer)) }
         rule.waitUntil(10_000) {
             val ready = model.state.value as? FridgeUiState.Ready
@@ -157,9 +167,68 @@ class HouseholdDeviceTest : DeviceTest() {
         waitFor(hasTestTag("sharing_recovery"))
         assertEquals(offline, runBlocking { changeLog.read() })
         tap("sharing_unpair")
+        waitFor(hasTestTag("sharing_unpair_confirm"))
+        runBlocking {
+            withTimeout(30_000) {
+                val retry = async(start = CoroutineStart.UNDISPATCHED) {
+                    sharing.first { it.status == SharingStatus.SYNCING }
+                    sharing.first { it.status != SharingStatus.SYNCING }
+                }
+                scenario!!.onActivity { model.sharing.retry() }
+                retry.await()
+            }
+        }
         tap("sharing_unpair_confirm")
         rule.waitUntil(10_000) { sharing.value.status == SharingStatus.OFF }
         assertNull(runBlocking { app.householdKeys.load() })
         assertEquals(offline, runBlocking { changeLog.read() })
+    }
+
+    private fun checkSharedEdits(model: FridgeViewModel, role: String) {
+        val first = role == "first"
+        val note = "For lunch"
+        fun ready() = (model.state.value as? FridgeUiState.Ready)?.inventory
+        fun take(id: String, batch: String) = InventoryAction.Take(id, listOf(batch), 1000, Outcome.USED)
+        scenario!!.onActivity {
+            model.perform(if (first) InventoryAction.SaveProduct(carrots.copy(note = note), carrots) else take(carrots.id, "bag"))
+        }
+        rule.waitUntil(10_000) {
+            if (first) ready()?.product(carrots.id)?.note == note else ready()?.batch("bag")?.quantity == 1000L
+        }
+        scenario!!.onActivity { model.perform(if (first) InventoryAction.OpenBatch(pot.id) else take(soup.id, pot.id)) }
+        rule.waitUntil(10_000) {
+            if (first) ready()?.batch(pot.id)?.openedDate != null else ready()?.batch(pot.id)?.quantity == 5000L
+        }
+        val pending = InventoryAction.Undo(listOf(runBlocking { changeLog.read().last().id }))
+        rule.waitUntil(10_000) { model.notice.value?.undo == pending }
+        tap("sharing_resume")
+        waitFor(hasText("Undo"))
+        waitFor(hasTestTag("sharing_undo_wait"))
+        val until = android.os.SystemClock.elapsedRealtime() + 1500
+        rule.waitUntil(5000) { android.os.SystemClock.elapsedRealtime() >= until }
+        assertEquals(pending, model.notice.value?.undo)
+        assertEquals(6, runBlocking { changeLog.read() }.size)
+        rule.waitUntil(60_000) {
+            val current = ready()
+            current?.batch(pot.id)?.openedDate != null && current.batch(pot.id)?.quantity == 5000L &&
+                current.product(carrots.id)?.note == note && current.batch("bag")?.quantity == 1000L
+        }
+        val combined = runBlocking { BackupLog.from(changeLog.read()) }
+        assertEquals(8, combined.changes.size)
+        assertEquals(2, combined.inventory.history.size)
+        val sync = model.sharing.state
+        rule.waitUntil(30_000) { sync.value.status == SharingStatus.SYNCED }
+        if (first) {
+            scenario!!.onActivity { model.perform(take(soup.id, pot.id)) }
+            waitFor(hasText("Undo"))
+            val beforeUndo = sync.value.lastSync
+            rule.onNodeWithText("Undo").performClick()
+            rule.waitUntil(60_000) { sync.value.status == SharingStatus.SYNCED && sync.value.lastSync != beforeUndo }
+        }
+        rule.waitUntil(60_000) { runBlocking { changeLog.read() }.size == 10 }
+        rule.waitUntil(30_000) { sync.value.status == SharingStatus.SYNCED }
+        val result = runBlocking { BackupLog.from(changeLog.read()) }
+        assertEquals(combined.inventory, result.inventory)
+        assertEquals(1, result.changes.count { it.body is ChangeBody.ChangeUndone })
     }
 }

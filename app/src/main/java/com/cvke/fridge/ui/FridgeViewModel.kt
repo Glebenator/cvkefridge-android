@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -249,7 +250,9 @@ class FridgeViewModel internal constructor(
 
     private suspend fun sharedChanges(): List<Change> = mutex.withLock {
         val current = loaded ?: throw InventoryChanged()
-        if (_state.value !is FridgeUiState.Ready || current.loadingFoods) throw InventoryChanged()
+        if (_state.value !is FridgeUiState.Ready || current.loadingFoods || notice.value?.stockUndoPending == true) {
+            throw InventoryChanged()
+        }
         current.changes
     }
 
@@ -257,7 +260,9 @@ class FridgeViewModel internal constructor(
         withContext(Dispatchers.Main.immediate) {
             mutex.withLock {
                 val current = loaded ?: throw InventoryChanged()
-                if (current.changes !== expected || _state.value !is FridgeUiState.Ready) throw InventoryChanged()
+                if (current.changes !== expected || _state.value !is FridgeUiState.Ready || notice.value?.stockUndoPending == true) {
+                    throw InventoryChanged()
+                }
                 val next = Loaded(log.changes, log.inventory, current.foods, current.origin)
                 val ready = buildReady(next)
                 val transfer = currentCoroutineContext()
@@ -277,6 +282,11 @@ class FridgeViewModel internal constructor(
         }
     }
 
+    internal fun stopSharing() {
+        sharing.close()
+        if (sharing.state.value.paired) notice.value?.takeIf { it.undo != null }?.let { noticeShown(it.id) }
+    }
+
     override fun onCleared() {
         sharing.close()
     }
@@ -292,6 +302,9 @@ class FridgeViewModel internal constructor(
     }
 
     init {
+        viewModelScope.launch {
+            notice.map { it?.stockUndoPending == true }.distinctUntilChanged().collect(sharing::holdForUndo)
+        }
         launchIo { photoStore.read() }
         launchIo {
             photoStore.cleanPrepared()

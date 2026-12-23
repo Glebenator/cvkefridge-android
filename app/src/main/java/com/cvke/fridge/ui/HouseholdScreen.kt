@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,15 +49,16 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-internal fun HouseholdScreen(sharing: HouseholdSharing, onBack: () -> Unit) {
+internal fun HouseholdScreen(sharing: HouseholdSharing, snackbar: SnackbarHostState, undoPending: Boolean, onBack: () -> Unit) {
     val state by sharing.state.collectAsStateWithLifecycle()
     val permission = rememberSharingPermission(state, sharing)
+    var unpair by rememberSaveable(state.paired) { mutableStateOf(false) }
     fun back() {
         sharing.leaveSetup()
         onBack()
     }
     BackHandler(onBack = ::back)
-    SubScreen(stringResource(R.string.sharing_title), ::back, snackbar = null, tag = "sharing_screen") { padding ->
+    SubScreen(stringResource(R.string.sharing_title), ::back, snackbar = snackbar, tag = "sharing_screen") { padding ->
         key(state.status) {
             FormColumn(padding) {
                 if (state.status == SharingStatus.CHECKING) {
@@ -85,11 +87,21 @@ internal fun HouseholdScreen(sharing: HouseholdSharing, onBack: () -> Unit) {
                         if (!state.paired) CancelPairing(sharing)
                     }
                     SharingStatus.CHECKING -> Unit
-                    else -> SyncDetails(state, sharing)
+                    else -> SyncDetails(state, sharing, undoPending)
                 }
-                if (state.paired) Unpair(sharing)
+                if (state.paired) {
+                    TextButton({ unpair = true }, Modifier.action("sharing_unpair")) {
+                        Text(stringResource(R.string.sharing_unpair), color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
         }
+    }
+    if (state.paired && unpair) {
+        UnpairDialog(onDismiss = { unpair = false }, onConfirm = {
+            unpair = false
+            sharing.unpair()
+        })
     }
 }
 
@@ -162,7 +174,7 @@ private fun CancelPairing(sharing: HouseholdSharing) {
 }
 
 @Composable
-private fun SyncDetails(state: SharingState, sharing: HouseholdSharing) {
+private fun SyncDetails(state: SharingState, sharing: HouseholdSharing, undoPending: Boolean) {
     val status = state.status
     val body = when (status) {
         SharingStatus.WIFI -> R.string.sharing_wifi_error
@@ -182,7 +194,12 @@ private fun SyncDetails(state: SharingState, sharing: HouseholdSharing) {
         SharingStatus.SYNCING -> null
         else -> R.string.sharing_failed_body
     }
-    if (body != null) Text(stringResource(body)) else LoadingRow()
+    val waiting = undoPending && (status == SharingStatus.WAITING || status == SharingStatus.SYNCED)
+    when {
+        waiting -> Text(stringResource(R.string.sharing_undo_wait), Modifier.testTag("sharing_undo_wait"))
+        body != null -> Text(stringResource(body))
+        else -> LoadingRow()
+    }
     if (status == SharingStatus.CONFLICT) {
         Text(stringResource(R.string.sharing_recovery), Modifier.testTag("sharing_recovery"))
     }
@@ -201,7 +218,7 @@ private fun SyncDetails(state: SharingState, sharing: HouseholdSharing) {
             Button(sharing::retry, Modifier.action("sharing_resume")) { Text(stringResource(R.string.sharing_resume)) }
         else -> {
             if (status != SharingStatus.SYNCING) {
-                Button(sharing::retry, Modifier.action("sharing_retry")) { Text(stringResource(R.string.sharing_retry)) }
+                if (!undoPending) Button(sharing::retry, Modifier.action("sharing_retry")) { Text(stringResource(R.string.sharing_retry)) }
                 OutlinedButton(sharing::setup, Modifier.action("sharing_wifi")) { Text(stringResource(R.string.sharing_edit_wifi)) }
             }
             OutlinedButton(sharing::pause, Modifier.action("sharing_pause")) { Text(stringResource(R.string.sharing_pause)) }
@@ -210,26 +227,20 @@ private fun SyncDetails(state: SharingState, sharing: HouseholdSharing) {
 }
 
 @Composable
-private fun Unpair(sharing: HouseholdSharing) {
-    var confirm by rememberSaveable { mutableStateOf(false) }
-    TextButton({ confirm = true }, Modifier.action("sharing_unpair")) {
-        Text(stringResource(R.string.sharing_unpair), color = MaterialTheme.colorScheme.error)
-    }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.sharing_unpair_title)) },
-            text = { Text(stringResource(R.string.sharing_unpair_body), Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = {
-                TextButton(sharing::unpair, Modifier.heightIn(min = 48.dp).testTag("sharing_unpair_confirm")) {
-                    Text(stringResource(R.string.sharing_unpair), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton({ confirm = false }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
-    }
+private fun UnpairDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sharing_unpair_title)) },
+        text = { Text(stringResource(R.string.sharing_unpair_body), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onConfirm, Modifier.heightIn(min = 48.dp).testTag("sharing_unpair_confirm")) {
+                Text(stringResource(R.string.sharing_unpair), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onDismiss, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 private fun Modifier.action(tag: String) = fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
