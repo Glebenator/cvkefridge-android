@@ -144,7 +144,6 @@ private fun BackupOptions(onSave: () -> Unit, onChoose: () -> Unit) {
             OutlinedButton(onChoose, Modifier.backupAction("backup_choose")) { Text(stringResource(R.string.backup_choose)) }
         }
     }
-    PhoneSettings()
 }
 
 @Composable
@@ -198,12 +197,18 @@ private fun ReviewBackup(
     PhoneSettings()
     if (hasData) {
         Text(stringResource(R.string.backup_replace_warning), style = MaterialTheme.typography.bodyLarge)
-        if (!saved) {
-            FilePrivacy()
-            OutlinedButton(onSave, Modifier.backupAction("backup_safety")) { Text(stringResource(R.string.backup_safety)) }
+    }
+    if (hasData && !saved) {
+        FilePrivacy()
+        Button(onSave, Modifier.backupAction("backup_safety")) { Text(stringResource(R.string.backup_safety)) }
+        OutlinedButton({ confirming = true }, Modifier.backupAction("backup_restore")) {
+            Text(stringResource(R.string.backup_without_copy), textAlign = TextAlign.Center)
+        }
+    } else {
+        Button({ confirming = true }, Modifier.backupAction("backup_restore")) {
+            Text(stringResource(R.string.backup_review_restore))
         }
     }
-    Button({ confirming = true }, Modifier.backupAction("backup_restore")) { Text(stringResource(R.string.backup_review_restore)) }
     TextButton(onCancel, Modifier.backupAction("backup_cancel")) { Text(stringResource(R.string.action_cancel)) }
 
     if (confirming) {
@@ -258,7 +263,6 @@ private fun Comparison(review: BackupReview, onProducts: () -> Unit) {
                 CountsRow(R.string.backup_areas, phone.customAreas, backup.customAreas, stacked)
                 CountsRow(R.string.backup_history, phone.history, backup.history, stacked)
                 CountsRow(R.string.backup_photos, phone.photos, backup.photos, stacked)
-                CountsRow(R.string.backup_changes, phone.changes, backup.changes, stacked)
                 if (phone.products.isNotEmpty() || backup.products.isNotEmpty()) {
                     TextButton(onProducts, Modifier.backupAction("backup_products")) { Text(stringResource(R.string.backup_view_products)) }
                 }

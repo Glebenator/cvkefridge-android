@@ -473,12 +473,13 @@ Use the steps in [If sync stops](#if-sync-stops) if the app cannot resolve the c
 Open **Settings** and select **Backup and restore**.
 
 1. Select **Save backup**. Select a local folder in the Android file picker.
-2. Wait for **Backup saved and checked**. Keep the ZIP file intact.
+2. Wait for **Backup saved and checked**. Keep the ZIP file intact. Keep a private copy off this phone.
+   If you lose the phone, you lose the copies that you kept only there.
 3. To restore a file, select **Choose backup**. Select a CVKE Fridge ZIP file for Android that you trust.
-4. Check the date and compare the counts. Select **View products** to check the names and quantities on each list.
-5. To keep a copy of the current data, select **Save current data first**. Wait for the check to finish.
-6. Select **Restore backup**. Confirm the replacement only if you want to remove the current records and photos.
-   Select **Cancel** to keep them.
+4. Check the date and compare the counts. Select **View foods** to check the names and quantities on each list.
+5. If the phone has data, select **Save current data first**. Wait for the check to finish.
+6. Select **Restore backup**. To skip step 5, select **Restore without saving a copy** instead.
+7. Confirm the replacement only if you want to remove the current records and photos. Select **Cancel** to keep them.
 
 **Keep the file private.** Anyone with the file can read it. It includes the full change log and saved product
 photos. The log includes barcodes, notes, storage areas, batch dates, quantities, history and changes that you undid.

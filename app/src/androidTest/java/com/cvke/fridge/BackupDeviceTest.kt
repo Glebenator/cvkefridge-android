@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -157,6 +158,8 @@ class BackupDeviceTest : DeviceTest() {
         waitFor(hasText("Fresh milk"))
         tap("back")
         scenario!!.recreate()
+        waitFor(hasTestTag("backup_safety"))
+        rule.onNodeWithTag("backup_restore").assertTextContains("Restore without saving a copy")
         tap("backup_restore")
         val warning = hasText(app.getString(R.string.backup_confirm_body))
         waitFor(warning)
@@ -170,6 +173,8 @@ class BackupDeviceTest : DeviceTest() {
         TestBackupFiles.create.uri = safety
         tap("backup_safety")
         waitFor(hasText(app.getString(R.string.backup_safety_saved)))
+        rule.onNodeWithTag("backup_safety").assertDoesNotExist()
+        rule.onNodeWithTag("backup_restore").assertTextContains("Restore backup")
         assertEquals(current, log())
         assertArrayEquals(priorBytes, previous.readBytes())
         app.contentResolver.openOutputStream(input, "wt")!!.use { it.write(0) }
@@ -232,6 +237,8 @@ class BackupDeviceTest : DeviceTest() {
         tap("backup_choose")
         tap("backup_safety")
         waitFor(hasText(app.getString(R.string.backup_save_failed)))
+        rule.onNodeWithTag("backup_safety").assertTextContains("Save current data first")
+        rule.onNodeWithTag("backup_restore").assertTextContains("Restore without saving a copy")
         tap("backup_cancel")
         assertEquals(current, log())
         assertArrayEquals(bytes, file.readBytes())
