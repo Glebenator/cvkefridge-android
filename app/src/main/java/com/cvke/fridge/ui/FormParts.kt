@@ -408,7 +408,7 @@ fun ExpiryField(
         else -> stringResource(R.string.expiry_help_no_estimate)
     }
     val value = when {
-        expiry == null -> stringResource(R.string.no_expiry_date)
+        expiry == null -> stringResource(R.string.no_expiry)
         expiry.source == ExpirySource.ESTIMATED -> stringResource(R.string.expiry_estimated, dateText(expiry.date))
         else -> dateText(expiry.date)
     }
@@ -439,7 +439,7 @@ fun ExpiryField(
             }
             if (expiry != null) {
                 TextButton(onClick = { onChange(ExpiryInput.None) }, Modifier.testTag("expiry_none")) {
-                    Text(stringResource(R.string.no_expiry_date))
+                    Text(stringResource(R.string.clear_date))
                 }
             }
             if (input != ExpiryInput.Suggested && suggested != null) {

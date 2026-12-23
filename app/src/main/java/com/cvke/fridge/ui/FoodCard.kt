@@ -122,7 +122,7 @@ fun FoodCard(
             scope.launch { swipe.snapTo(SwipeToDismissBoxValue.Settled) }
         },
     ) {
-        val status = freshnessColor(row.freshness)
+        val status = freshnessColor(row.freshness, row.goodUntil)
         val separator = stringResource(R.string.meta_separator)
         val quantity = quantityText(row.quantity, row.unit)
         val expiry = expiryText(row.daysLeft, row.goodUntil, row.batches.first().batch.dateType)

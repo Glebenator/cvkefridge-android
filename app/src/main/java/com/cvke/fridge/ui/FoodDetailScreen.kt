@@ -64,6 +64,7 @@ import com.cvke.fridge.history.HistoryContent
 import com.cvke.fridge.history.HistoryLine
 import com.cvke.fridge.history.OutcomeTotal
 import com.cvke.fridge.inventory.InventoryAction
+import com.cvke.fridge.inventory.KeepTime
 import com.cvke.fridge.inventory.LaterExpiry
 import com.cvke.fridge.inventory.StorageAdvices
 import com.cvke.fridge.inventory.TakeRequest
@@ -410,7 +411,7 @@ private fun BatchCard(
                 Text(quantityText(batch.quantity, detail.product.unit), color = scheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Text(
                     expiryText(batch.daysLeft, batch.goodUntil, batch.expiry?.dateType),
-                    color = freshnessColor(batch.freshness),
+                    color = freshnessColor(batch.freshness, goodUntil),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (goodUntil != null) {
@@ -435,6 +436,12 @@ private fun BatchCard(
                     if (date != null) BatchDetailText(stringResource(label, dateText(date)), tag)
                 }
                 DateLine(batch.openedDate, R.string.batch_opened_date, "batch_opened_${batch.id}")
+                val estimate = batch.openedDays
+                if (estimate != null && batch.openedDate == null && batch.frozenDate == null && batch.thawedDate == null &&
+                    batch.area.kind != StorageKind.FREEZER && (batch.daysLeft == null || batch.daysLeft >= estimate)
+                ) {
+                    BatchDetailText(keepTimeText(KeepTime.ofDays(estimate), opened = true), "after_opening_${batch.id}")
+                }
                 if (batch.openedWithNoEstimate) {
                     BatchDetailText(stringResource(R.string.batch_opened_no_estimate), "batch_opened_no_estimate_${batch.id}")
                 }

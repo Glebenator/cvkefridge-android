@@ -2,6 +2,7 @@
 package com.cvke.fridge.ui
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -57,6 +58,15 @@ fun quantityText(quantity: Long, unit: MeasureUnit?): String {
     }
 }
 
+internal data class ExpiryDuration(@param:PluralsRes val label: Int, val count: Int)
+
+internal fun expiryDuration(days: Int, estimated: Boolean): ExpiryDuration {
+    if (!estimated || days < 60) return ExpiryDuration(R.plurals.expires_in_days, days)
+    val months = (days * 12L + 182) / 365
+    return if (months < 24) ExpiryDuration(R.plurals.expiry_about_months, months.toInt())
+    else ExpiryDuration(R.plurals.expiry_about_years, ((days.toLong() + 182) / 365).toInt())
+}
+
 @Composable
 fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?, type: DateType? = null): String {
     if (daysLeft == null || goodUntil == null) return stringResource(R.string.no_expiry)
@@ -75,11 +85,14 @@ fun expiryText(daysLeft: Int?, goodUntil: GoodUntil?, type: DateType? = null): S
         }
     }
     val text = when {
-        daysLeft < -1 -> stringResource(R.string.expired_days_ago, -daysLeft)
+        daysLeft < -1 -> pluralStringResource(R.plurals.expired_days_ago, -daysLeft, -daysLeft)
         daysLeft == -1 -> stringResource(R.string.expired_yesterday)
         daysLeft == 0 -> stringResource(R.string.expires_today)
         daysLeft == 1 -> stringResource(R.string.expires_tomorrow)
-        else -> stringResource(R.string.expires_in_days, daysLeft)
+        else -> {
+            val duration = expiryDuration(daysLeft, goodUntil.source.isEstimate)
+            pluralStringResource(duration.label, duration.count, duration.count)
+        }
     }
     return when {
         goodUntil.source == GoodUntilSource.OPENED -> stringResource(R.string.expiry_estimated_opened, text)
@@ -139,10 +152,10 @@ fun NoFreezeReason.message(): Int = when (this) {
 }
 
 @Composable
-fun freshnessColor(freshness: Freshness): Color = when (freshness) {
+fun freshnessColor(freshness: Freshness, goodUntil: GoodUntil?): Color = when (freshness) {
     Freshness.EXPIRED -> MaterialTheme.colorScheme.error
     Freshness.EXPIRING -> CvkeFridgeTheme.status.warning
-    Freshness.FRESH -> CvkeFridgeTheme.status.success
+    Freshness.FRESH -> if (goodUntil?.source?.isEstimate == true) MaterialTheme.colorScheme.onSurfaceVariant else CvkeFridgeTheme.status.success
     Freshness.NO_EXPIRY_DATE -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 

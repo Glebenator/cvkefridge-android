@@ -108,7 +108,7 @@ private fun KindLine(line: KindAdvice) {
 }
 
 @Composable
-private fun keepTimeText(time: KeepTime, opened: Boolean = false): String = pluralStringResource(
+internal fun keepTimeText(time: KeepTime, opened: Boolean = false): String = pluralStringResource(
     when (time.unit) {
         KeepTime.Unit.DAYS -> if (opened) R.plurals.keep_time_opened_days else R.plurals.keep_time_days
         KeepTime.Unit.WEEKS -> if (opened) R.plurals.keep_time_opened_weeks else R.plurals.keep_time_weeks

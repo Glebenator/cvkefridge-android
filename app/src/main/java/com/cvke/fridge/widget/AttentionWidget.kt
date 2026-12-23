@@ -130,11 +130,11 @@ class AttentionWidget : AppWidgetProvider() {
         private fun dateText(context: Context, batch: AttentionBatch): String {
             val days = batch.daysLeft
             val text = when {
-                days < -1 -> context.getString(R.string.expired_days_ago, -days)
+                days < -1 -> context.resources.getQuantityString(R.plurals.expired_days_ago, -days, -days)
                 days == -1 -> context.getString(R.string.expired_yesterday)
                 days == 0 -> context.getString(R.string.expires_today)
                 days == 1 -> context.getString(R.string.expires_tomorrow)
-                else -> context.getString(R.string.expires_in_days, days)
+                else -> context.resources.getQuantityString(R.plurals.expires_in_days, days, days)
             }
             return if (batch.goodUntil.source.isEstimate) context.getString(R.string.widget_estimate, text) else text
         }

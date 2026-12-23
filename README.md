@@ -31,7 +31,8 @@ CVKE Fridge has three repositories:
   The two screens have the contents of FridgeFriend (the `basic_ff` repository), with
   Material 3 components. On Android 12 and later, the colours come from the wallpaper of the phone, unless the person
   turns "Wallpaper colours" off in Settings. On Android 10 and 11, and with the setting off, they are a Material 3
-  colour scheme from the green of FridgeFriend. Fresh is green and expiring is amber with each wallpaper. The brand
+  colour scheme from the green of FridgeFriend. Fresh estimates on food cards have a neutral colour. Other fresh
+  dates are green. Dates that expire soon are amber. Long estimates show approximate months or years. The brand
   parts come from the design system of the owner. The decision records are ADR 0006, ADR 0007, and ADR 0008 in the
   cvkefridge repository.
 - **The navigation bar.** Home, My Fridge, the add button, History, and Settings (ADR 0008). The Material navigation
@@ -49,7 +50,7 @@ CVKE Fridge has three repositories:
   different foods, the form asks before you save a separate food. You can add a date if you skip the type.
   The expiry date starts as the estimated date for the food and the
   storage kind, and the form shows it as an estimate. The person can enter the printed date with the Material date
-  picker, or select no expiry date. The date is never today by default. "Save and add another" keeps the form open
+  picker, or select "Clear date". The date is never today by default. "Save and add another" keeps the form open
   with the storage area. The name field of an empty form has a button that opens the scanner.
 - **Add with a barcode.** See [The scanner and the product lookup](#the-scanner-and-the-product-lookup).
 - **Reminders.** One notification a day, at a time that the person sets, names the food that expires soon. See

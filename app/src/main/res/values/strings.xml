@@ -60,12 +60,23 @@
     <string name="loading">Loading…</string>
     <string name="no_items">No items yet</string>
 
-    <string name="expired_days_ago">Expired %1$dd ago</string>
+    <plurals name="expired_days_ago">
+        <item quantity="one">Expired %1$d day ago</item>
+        <item quantity="other">Expired %1$d days ago</item>
+    </plurals>
     <string name="expired_yesterday">Expired yesterday</string>
     <string name="expires_today">Expires today</string>
     <string name="expires_tomorrow">Expires tomorrow</string>
-    <string name="expires_in_days">Expires in %1$dd</string>
+    <plurals name="expiry_about_months">
+        <item quantity="one">About %1$d month</item>
+        <item quantity="other">About %1$d months</item>
+    </plurals>
+    <plurals name="expiry_about_years">
+        <item quantity="one">About %1$d year</item>
+        <item quantity="other">About %1$d years</item>
+    </plurals>
     <string name="no_expiry">No date set</string>
+    <string name="clear_date">Clear date</string>
     <string name="expiry_estimated">%1$s, estimated</string>
     <string name="expiry_estimated_opened">%1$s, estimated after opening</string>
     <string name="expiry_estimated_frozen">%1$s, estimated for the freezer</string>
@@ -378,13 +389,12 @@
     <string name="storage_kind_locked">%1$s. Move the food out of this area before changing its kind.</string>
     <string name="field_date_added">Date added</string>
 
-    <string name="no_expiry_date">No expiry date</string>
     <string name="expiry_use_estimate">Use the estimated date</string>
     <string name="expiry_help_estimated">%1$s Select the field to enter the printed date.</string>
     <string name="expiry_estimate_plain">The app suggested this date.</string>
     <string name="expiry_help_printed">Printed date, from the package.</string>
     <string name="expiry_help_chosen">Your date: you said that the food is still good. Select the field to enter a printed date.</string>
-    <string name="expiry_help_none">This batch has no expiry date. Select the field to enter the printed date.</string>
+    <string name="expiry_help_none">Select the field to enter the printed date.</string>
     <string name="expiry_help_no_estimate">The app has no estimate for this food here. Select the field to enter the printed date.</string>
     <string name="food_with_subtitle">%1$s, %2$s</string>
     <plurals name="expiry_estimate_hint">
@@ -712,7 +722,7 @@
         <item quantity="other">And %1$d more</item>
     </plurals>
     <string name="reminder_line">%1$s: %2$s</string>
-    <plurals name="reminder_expires_in_days">
+    <plurals name="expires_in_days">
         <item quantity="one">Expires in %1$d day</item>
         <item quantity="other">Expires in %1$d days</item>
     </plurals>

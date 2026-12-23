@@ -58,20 +58,22 @@ class OpenedFoodDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         openFood("sample-cheddar/fridge", "ched")
         showOnFood(hasTestTag("batch_open_sample-batch-9"))
-        rule.onNode(inBatch("sample-batch-9", "Expires in 40d")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-9", "Expires in 40 days")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-9", "After opening: about 3 weeks.")).assertIsDisplayed()
 
         rule.onNodeWithTag("batch_open_sample-batch-9").performClick()
         waitFor(hasText("Cheddar recorded as opened"))
-        waitFor(inBatch("sample-batch-9", "Expires in 21d, estimated after opening"))
+        waitFor(inBatch("sample-batch-9", "Expires in 21 days, estimated after opening"))
         rule.onNode(inBatch("sample-batch-9", "Estimated date after opening:")).assertIsDisplayed()
         rule.onNode(inBatch("sample-batch-9", "Printed date:")).assertIsDisplayed()
         rule.onNode(inBatch("sample-batch-9", "Opened ")).assertIsDisplayed()
         rule.onAllNodesWithTag("batch_open_sample-batch-9").assertCountEquals(0)
+        rule.onNode(inBatch("sample-batch-9", "After opening: about 3 weeks.")).assertDoesNotExist()
         assertEquals(today(), batch("sample-batch-9").openedDate)
         assertEquals(ExpiryDate(checkNotNull(today().plusDays(40)), ExpirySource.PRINTED), batch("sample-batch-9").expiry)
 
         rule.onNodeWithText("Undo").performClick()
-        waitFor(inBatch("sample-batch-9", "Expires in 40d"))
+        waitFor(inBatch("sample-batch-9", "Expires in 40 days"))
         waitFor(hasTestTag("batch_open_sample-batch-9"))
         assertNull(batch("sample-batch-9").openedDate)
         assertEquals(emptyList<Any>(), inventory().rejected)
@@ -96,7 +98,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         assertEquals(250_000L to today(), batch("sample-batch-9").let { it.quantity to it.openedDate })
 
         rule.onNodeWithText("Undo").performClick()
-        waitFor(inBatch("sample-batch-9", "Expires in 40d"))
+        waitFor(inBatch("sample-batch-9", "Expires in 40 days"))
         assertEquals(350_000L to null, batch("sample-batch-9").let { it.quantity to it.openedDate })
     }
 
@@ -105,7 +107,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         openFood("sample-yoghurt/fridge", "yog")
         showOnFood(hasTestTag("later_expiry_1"))
-        rule.onNode(inBatch("sample-batch-5", "Expires in 2d")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-5", "Expires in 2 days")).assertIsDisplayed()
 
         rule.onNodeWithTag("later_expiry_1").performClick()
         waitFor(inBatch("sample-batch-5", "Your date:"))
@@ -113,7 +115,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         assertEquals(ExpiryDate(checkNotNull(today().plusDays(3)), ExpirySource.CHOSEN), batch("sample-batch-5").expiry)
 
         rule.onNodeWithText("Undo").performClick()
-        waitFor(inBatch("sample-batch-5", "Expires in 2d"))
+        waitFor(inBatch("sample-batch-5", "Expires in 2 days"))
         assertEquals(ExpirySource.PRINTED, batch("sample-batch-5").expiry?.source)
     }
 
@@ -167,7 +169,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         waitFor(hasTestTag("search_applied"))
         openFood("sample-juice/fridge", "juice")
         showOnFood(hasTestTag("batch_menu_sample-batch-7"))
-        rule.onNode(inBatch("sample-batch-7", "Expires in 3d, estimated after opening")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-7", "Expires in 3 days, estimated after opening")).assertIsDisplayed()
         rule.onNodeWithTag("batch_menu_sample-batch-7").performClick()
         rule.onNodeWithTag("menu_edit_batch").performClick()
         waitFor(hasTestTag("edit_batch_screen"))
@@ -176,7 +178,7 @@ class OpenedFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("field_opened_date").performScrollTo().assertTextContains("Not opened")
         rule.onNodeWithTag("save").performClick()
         waitFor(hasTestTag("food_screen"))
-        waitFor(inBatch("sample-batch-7", "Expires in 5d"))
+        waitFor(inBatch("sample-batch-7", "Expires in 5 days"))
         waitFor(hasTestTag("batch_open_sample-batch-7"))
         assertNull(batch("sample-batch-7").openedDate)
         assertEquals(emptyList<Any>(), inventory().rejected)

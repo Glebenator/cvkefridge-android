@@ -123,7 +123,7 @@ class InventoryChangesDeviceTest : DeviceTest() {
         waitFor(hasTestTag("add_food_screen"))
 
         rule.onNodeWithTag("field_name").performTextInput("Rice")
-        rule.onNodeWithTag("field_expiry").assertTextContains("No expiry date")
+        rule.onNodeWithTag("field_expiry").assertTextContains("No date set")
         rule.onNodeWithTag("save_another").performClick()
         waitFor(hasText("Rice added"))
         waitUntilGone(hasTestTag("field_name") and hasText("Rice"))

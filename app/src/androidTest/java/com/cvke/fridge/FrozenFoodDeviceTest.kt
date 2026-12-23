@@ -62,12 +62,12 @@ class FrozenFoodDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         openFood("sample-yoghurt/fridge", "yog")
         showOnFood(hasTestTag("batch_freeze_sample-batch-5"))
-        rule.onNode(inBatch("sample-batch-5", "Expires in 2d")).assertIsDisplayed()
+        rule.onNode(inBatch("sample-batch-5", "Expires in 2 days")).assertIsDisplayed()
         rule.onAllNodesWithTag("batch_thaw_sample-batch-5").assertCountEquals(0)
 
         select("batch_freeze_sample-batch-5")
         waitFor(hasText("Greek yoghurt moved to Freezer"))
-        waitFor(inBatch("sample-batch-5", "Expires in 30d, estimated for the freezer"))
+        waitFor(inBatch("sample-batch-5", "Expires in 30 days, estimated for the freezer"))
         rule.onNode(inBatch("sample-batch-5", "Estimated date in the freezer:")).assertIsDisplayed()
         rule.onNode(inBatch("sample-batch-5", "Printed date:")).assertIsDisplayed()
         rule.onNode(inBatch("sample-batch-5", "Frozen ")).assertIsDisplayed()
@@ -88,7 +88,7 @@ class FrozenFoodDeviceTest : DeviceTest() {
         assertEquals(today(), batch("sample-batch-5").frozenDate)
 
         rule.onNodeWithText("Undo").performClick()
-        waitFor(inBatch("sample-batch-5", "Expires in 30d, estimated for the freezer"))
+        waitFor(inBatch("sample-batch-5", "Expires in 30 days, estimated for the freezer"))
         assertEquals("freezer" to null, batch("sample-batch-5").let { it.storageAreaId to it.thawedDate })
         assertEquals(today(), batch("sample-batch-5").frozenDate)
         assertEquals(emptyList<Any>(), inventory().rejected)
@@ -100,7 +100,7 @@ class FrozenFoodDeviceTest : DeviceTest() {
         val id = inventory().batches.single { it.productId == "sample-lasagne" }.id
         openFood("sample-lasagne/fridge", "lasag")
         select("batch_freeze_$id")
-        waitFor(inBatch(id, "Expires in 30d, estimated for the freezer"))
+        waitFor(inBatch(id, "Expires in 30 days, estimated for the freezer"))
         rule.onNode(inBatch(id, "General estimate for frozen food: 1 month.")).assertExists()
 
         select("batch_change_date_$id")
@@ -115,7 +115,7 @@ class FrozenFoodDeviceTest : DeviceTest() {
         rule.onNodeWithTag("batch_thaw_$id").assertExists()
 
         rule.onNodeWithText("Undo").performClick()
-        waitFor(inBatch(id, "Expires in 30d, estimated for the freezer"))
+        waitFor(inBatch(id, "Expires in 30 days, estimated for the freezer"))
         assertEquals(today(), batch(id).frozenDate)
         assertEquals(emptyList<Any>(), inventory().rejected)
     }
@@ -144,7 +144,7 @@ class FrozenFoodDeviceTest : DeviceTest() {
         start(SampleInventory.changes(today()))
         val id = inventory().batches.single { it.productId == "sample-bread" }.id
         openFood("sample-bread/freezer", "sourd")
-        rule.onNode(inBatch(id, "Expires in 70d, estimated")).assertIsDisplayed()
+        rule.onNode(inBatch(id, "About 2 months, estimated")).assertIsDisplayed()
 
         openEditForm(id)
         rule.onNodeWithTag("field_storage_area").performScrollTo().performClick()

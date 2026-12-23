@@ -132,7 +132,7 @@ object ReminderText {
             food.daysLeft < 0 -> text.string(R.string.expired_yesterday)
             food.daysLeft == 0 -> text.string(R.string.expires_today)
             food.daysLeft == 1 -> text.string(R.string.expires_tomorrow)
-            else -> text.plural(R.plurals.reminder_expires_in_days, food.daysLeft, food.daysLeft)
+            else -> text.plural(R.plurals.expires_in_days, food.daysLeft, food.daysLeft)
         }
         val label = when {
             food.chosen -> R.string.your_date

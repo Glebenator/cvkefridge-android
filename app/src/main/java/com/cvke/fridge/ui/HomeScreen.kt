@@ -706,6 +706,9 @@ private fun AgendaBatchCard(
         quantityText(batch.quantity, batch.unit), batch.areaName, stringResource(batch.category.label()),
     ).joinToString(" $separator ")
     val accent = CvkeFridgeTheme.kitchen.freshness(batch.freshness)
+    val estimate = batch.freshness == Freshness.FRESH && batch.goodUntil.source.isEstimate
+    val ink = if (estimate) scheme.onSurfaceVariant else accent.ink
+    val fill = if (estimate) scheme.surfaceContainerHighest else accent.fill
 
     Card(
         onClick = { onOpenFood(Screen.Food(batch.productId, listOf(batch.id))) },
@@ -731,7 +734,7 @@ private fun AgendaBatchCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(
-                    Modifier.padding(top = 2.dp).background(accent.fill, MaterialTheme.shapes.small)
+                    Modifier.padding(top = 2.dp).background(fill, MaterialTheme.shapes.small)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -740,11 +743,11 @@ private fun AgendaBatchCard(
                         painterResource(statusIcon),
                         contentDescription = null,
                         Modifier.size(16.dp),
-                        tint = accent.ink,
+                        tint = ink,
                     )
                     Text(
                         expiryText(batch.daysLeft, batch.goodUntil, batch.dateType),
-                        color = accent.ink,
+                        color = ink,
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }

@@ -297,7 +297,7 @@ class DateFilterDeviceTest : DeviceTest() {
             row(56, "Expires today, estimated after opening")
             node("filter_estimated").assertIsSelected()
             node("my_fridge_screen").performScrollToNode(hasTestTag("food_c/freezer"))
-            node("food_c/freezer").assertTextContains("Expires in 2d, estimated for the freezer")
+            node("food_c/freezer").assertTextContains("Expires in 2 days, estimated for the freezer")
             node("tab_home").performClick()
             node("attention_old").performScrollTo()
             node("undated").performScrollTo().assertTextContains("2 batches have no reminder date").performClick()

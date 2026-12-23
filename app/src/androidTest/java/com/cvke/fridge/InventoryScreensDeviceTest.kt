@@ -54,7 +54,7 @@ class InventoryScreensDeviceTest : DeviceTest() {
         rule.onNode(
             hasTestTag("attention_sample-batch-1") and hasText("Chicken thighs") and hasText("Expired yesterday, estimated"),
         ).performScrollTo().assertIsDisplayed()
-        rule.onNode(hasTestTag("attention_sample-batch-5") and hasText("Expires in 2d")).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasTestTag("attention_sample-batch-5") and hasText("Expires in 2 days")).performScrollTo().assertIsDisplayed()
         rule.onAllNodesWithTag("attention_sample-batch-6").assertCountEquals(0)
 
         rule.onNodeWithTag("metric_expiring").performScrollTo().performClick()
