@@ -57,7 +57,10 @@ class HouseholdDeviceTest : DeviceTest() {
     private fun tap(tag: String) {
         waitFor(hasTestTag(tag))
         val button = rule.onNodeWithTag(tag)
-        if (tag !in setOf("tab_settings", "back", "sharing_unpair_confirm")) button.performScrollTo()
+        when (tag) {
+            "tab_settings", "back", "sharing_unpair_confirm", "review_preview", "review_confirm", "review_change" -> Unit
+            else -> button.performScrollTo()
+        }
         button.performClick()
     }
 
@@ -150,22 +153,86 @@ class HouseholdDeviceTest : DeviceTest() {
         assertEquals(8000L, shared.inventory.activeBatches.sumOf { it.quantity })
         scenario!!.onActivity { model.sharing.pause() }
         rule.waitUntil(10_000) { sharing.value.status == SharingStatus.PAUSED }
-        if (InstrumentationRegistry.getArguments().getString("householdCase") == "edits") {
+        val test = InstrumentationRegistry.getArguments().getString("householdCase")
+        if (test == "edits") {
             checkSharedEdits(model, role)
             return
         }
-        scenario!!.onActivity { model.perform(InventoryAction.SplitBatch(pot, 4000, StorageArea.freezer)) }
-        rule.waitUntil(10_000) {
-            val ready = model.state.value as? FridgeUiState.Ready
-            ready?.inventory?.batch(pot.id)?.quantity == 2000L
+        val code = "036000291452"
+        if (test == "barcode") {
+            val food = if (role == "first") soup else carrots
+            scenario!!.onActivity { model.perform(InventoryAction.SaveProduct(food.copy(barcode = code), food)) }
+            rule.waitUntil(10_000) {
+                val ready = model.state.value as? FridgeUiState.Ready
+                ready?.inventory?.product(food.id)?.barcode == code
+            }
+        } else if (test == "finish") {
+            scenario!!.onActivity {
+                model.perform(InventoryAction.Take(soup.id, listOf(pot.id), pot.quantity, Outcome.USED))
+            }
+            rule.waitUntil(10_000) {
+                val ready = model.state.value as? FridgeUiState.Ready
+                ready?.inventory?.batch(pot.id)?.quantity == 0L
+            }
+        } else {
+            val amount = if (test == "resolve" && role == "second") 3000L else 4000L
+            scenario!!.onActivity { model.perform(InventoryAction.SplitBatch(pot, amount, StorageArea.freezer)) }
+            rule.waitUntil(10_000) {
+                val ready = model.state.value as? FridgeUiState.Ready
+                ready?.inventory?.batch(pot.id)?.quantity == pot.quantity - amount
+            }
         }
         val offline = runBlocking { changeLog.read() }
-        assertEquals(6, offline.size)
-        assertEquals("pot", BatchSplits.sources(offline).values.single())
+        if (test == "barcode" || test == "finish") {
+            assertEquals(5, offline.size)
+        } else {
+            assertEquals(6, offline.size)
+            assertEquals("pot", BatchSplits.sources(offline).values.single())
+        }
         rule.waitUntil(300_000) { sharing.value.status == SharingStatus.CONFLICT }
-        assertEquals(Conflict.STOCK, sharing.value.conflict)
+        assertEquals(if (test == "barcode") Conflict.BARCODE else Conflict.STOCK, sharing.value.conflict)
         waitFor(hasTestTag("sharing_recovery"))
         assertEquals(offline, runBlocking { changeLog.read() })
+        if (test in setOf("resolve", "barcode", "finish")) {
+            val prefix = if (test == "barcode") "barcode" else "review"
+            val choice = when {
+                test == "finish" -> "review_once"
+                role == "first" -> "${prefix}_here"
+                else -> "${prefix}_there"
+            }
+            tap("review_start")
+            tap(choice)
+            if (test == "finish") {
+                rule.onNodeWithTag("review_here").assertDoesNotExist()
+                rule.onNodeWithTag("review_there").assertDoesNotExist()
+                rule.onNodeWithTag("review_empty").assertDoesNotExist()
+            }
+            tap("review_preview")
+            waitFor(hasTestTag("review_confirm"))
+            tap("review_change")
+            tap("review_preview")
+            waitFor(hasTestTag("review_confirm"))
+            assertEquals(offline, runBlocking { changeLog.read() })
+            tap("review_confirm")
+            rule.waitUntil(60_000) { sharing.value.status == SharingStatus.SYNCED }
+            waitFor(hasTestTag("review_saved"))
+            val saved = runBlocking { BackupLog.from(changeLog.read()) }
+            assertTrue(saved.changes.containsAll(offline))
+            assertTrue(saved.inventory.rejected.isEmpty())
+            if (test == "barcode") {
+                assertEquals(code, saved.inventory.product(soup.id)?.barcode)
+                assertNull(saved.inventory.product(carrots.id)?.barcode)
+                assertEquals(6000L, saved.inventory.batch(pot.id)?.quantity)
+            } else if (test == "finish") {
+                assertEquals(0L, saved.inventory.batch(pot.id)?.quantity)
+                assertEquals(pot.quantity, saved.inventory.history.single().quantity)
+            } else {
+                assertEquals(2000L, saved.inventory.batch(pot.id)?.quantity)
+                assertEquals(4000L, saved.inventory.activeBatches.single { it.storageAreaId == "freezer" }.quantity)
+            }
+            assertEquals(2000L, saved.inventory.batch("bag")?.quantity)
+            return
+        }
         tap("sharing_unpair")
         waitFor(hasTestTag("sharing_unpair_confirm"))
         runBlocking {

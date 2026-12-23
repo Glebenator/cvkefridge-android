@@ -29,6 +29,12 @@ internal class SharedInventory(
     @Volatile
     private var agreed: Agreement? = null
 
+    @Volatile
+    var approved: StockDecision? = null
+
+    @Volatile
+    var resolved: List<StockResult> = emptyList()
+
     fun prefix(log: HouseholdLog): LogSummary {
         val last = agreed ?: return log.summary
         if (last.changes.size > log.changes.size || last.changes != log.changes.subList(0, last.changes.size)) {
@@ -44,6 +50,8 @@ internal class SharedInventory(
     suspend fun forget() = validation.withLock {
         cached = null
         agreed = null
+        approved = null
+        resolved = emptyList()
     }
 
     suspend fun snapshot(): StockSnapshot {
@@ -79,6 +87,8 @@ internal class LogExchange(
         val local = snapshot.log
         session.check()
         val peer = exchangeSummary(local.summary)
+        var proposal: StockDecision? = null
+        var conflict: LogConflict? = null
         val result = if (peer.digest == local.summary.digest) {
             requireLog(peer == local.summary)
             local
@@ -92,22 +102,54 @@ internal class LogExchange(
                 send(local, common?.count ?: 0)
                 changes
             }
-            agree {
-                session.check()
-                if (received == null) local else {
-                    val other = HouseholdLog.check(received)
-                    requireLog(other.summary == peer)
-                    local.merge(other)
+            try {
+                agree {
+                    session.check()
+                    if (received == null) local else {
+                        val other = HouseholdLog.check(received)
+                        requireLog(other.summary == peer)
+                        try {
+                            local.merge(other)
+                        } catch (failure: LogConflict) {
+                            val review = failure.review ?: throw failure
+                            conflict = failure
+                            val decision = stock.approved
+                            if (decision == null || !decision.review.matches(review)) {
+                                stock.approved = null
+                                throw failure
+                            }
+                            proposal = decision
+                            decision.result
+                        }
+                    }
                 }
+            } catch (failure: LogConflict) {
+                throw conflict?.takeIf { it.reason == failure.reason } ?: failure
             }
         }
         session.check()
+        if (peer != local.summary) {
+            output.writeBoolean(proposal != null)
+            output.flush()
+            requireLog(readFlag() == (proposal != null))
+        }
         val proposed = exchangeSummary(result.summary)
-        requireLog(proposed == result.summary)
-        ready(stock.current(snapshot))
+        if (proposed != result.summary) {
+            stock.approved = null
+            val request = conflict ?: throw LogConflict(Conflict.INVALID)
+            throw LogConflict(request.reason, request.review, different = true)
+        }
+        ready(stock.current(snapshot) && (proposal == null || stock.approved === proposal))
         currentCoroutineContext().ensureActive()
         stock.apply(snapshot, result, session)
         ready(true)
+        val decision = proposal
+        if (decision != null) {
+            stock.resolved = decision.changes
+        } else if (local.summary != peer) {
+            stock.resolved = emptyList()
+        }
+        stock.approved = null
         stock.remember(result)
     }
 

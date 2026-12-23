@@ -123,8 +123,8 @@ internal class PhoneConnection(
     }
 
     companion object {
-        const val PAIR = 0x46504102
-        const val SYNC = 0x46535902
+        const val PAIR = 0x46504103
+        const val SYNC = 0x46535903
         private const val SAVED = 0x464f4b02
         private const val PAIR_TIMEOUT = 150_000L
         private const val SYNC_TIMEOUT = 60_000L

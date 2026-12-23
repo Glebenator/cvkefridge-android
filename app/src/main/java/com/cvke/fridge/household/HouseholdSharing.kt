@@ -34,6 +34,10 @@ internal data class SharingState(
     val code: String? = null,
     val conflict: Conflict? = null,
     val lastSync: Long? = null,
+    val review: StockReview? = null,
+    val approved: Boolean = false,
+    val different: Boolean = false,
+    val resolved: List<StockResult> = emptyList(),
 )
 
 internal class HouseholdSharing(
@@ -97,6 +101,9 @@ internal class HouseholdSharing(
 
     fun leaveSetup() {
         val current = screen.value
+        if (current.review != null || stock.approved != null) return start(Request.OPEN)
+        stock.resolved = emptyList()
+        if (current.resolved.isNotEmpty()) screen.value = current.copy(resolved = emptyList())
         if (current.status == SharingStatus.APPROVING && !current.paired) return cancel()
         if ((!current.paired && current.status != SharingStatus.OFF) ||
             current.status == SharingStatus.REVIEW_WIFI || current.status == SharingStatus.ADDRESS
@@ -115,6 +122,18 @@ internal class HouseholdSharing(
 
     fun retry() {
         if (requests?.trySend(Trigger.SYNC)?.isSuccess != true) start(Request.RESUME)
+    }
+
+    fun confirm(decision: StockDecision) {
+        val current = screen.value
+        if (current.review?.matches(decision.review) != true || current.approved || !foreground || busy || changing) return
+        stock.approved = decision
+        screen.value = current.copy(approved = true, different = false)
+        retry()
+    }
+
+    fun reconsider() {
+        if (screen.value.approved) start(Request.OPEN)
     }
 
     fun pause() = changeSettings(pause = true)
@@ -161,6 +180,9 @@ internal class HouseholdSharing(
 
     private fun stop() {
         session?.stop()
+        stock.approved = null
+        stock.resolved = emptyList()
+        screen.value = screen.value.copy(review = null, approved = false, different = false, resolved = emptyList())
         session = null
         requests?.close()
         requests = null
@@ -333,6 +355,10 @@ internal class HouseholdSharing(
             withContext(control) {
                 val current = screen.value
                 if (error != null && current.lastSync != last) return@withContext
+                val failure = error as? LogConflict
+                val review = failure?.review?.let { next -> current.review?.takeIf(next::matches) ?: next }
+                val approved = stock.approved?.review?.let { review?.matches(it) == true } == true
+                if (error != null && !approved) stock.approved = null
                 val status = when (error) {
                     null -> SharingStatus.SYNCED
                     is LogConflict -> SharingStatus.CONFLICT
@@ -345,7 +371,11 @@ internal class HouseholdSharing(
                 }
                 screen.value = current.copy(
                     status = status,
-                    conflict = (error as? LogConflict)?.reason,
+                    conflict = failure?.reason,
+                    review = review,
+                    approved = approved,
+                    different = failure?.different == true,
+                    resolved = stock.resolved,
                     lastSync = if (error == null) System.currentTimeMillis() else current.lastSync,
                 )
             }

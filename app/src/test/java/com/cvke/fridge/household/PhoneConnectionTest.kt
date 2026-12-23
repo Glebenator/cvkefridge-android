@@ -35,6 +35,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -296,6 +297,85 @@ class PhoneConnectionTest {
         assertEquals(a.store.read(), b.store.read())
         assertEquals(1, a.writes.get())
         assertEquals(1, b.writes.get())
+    }
+
+    private suspend fun pending(a: Phone, b: Phone): Pair<StockReview, StockReview> {
+        val (one, two) = sync(a, b)
+        return checkNotNull((one as LogConflict).review) to checkNotNull((two as LogConflict).review)
+    }
+
+    private suspend fun disputed() = phone(initial + take) to phone(
+        initial + take.copy(id = "second", at = 4, origin = "second", body = ChangeBody.BatchUsed(batch.id, 5000, today)),
+    )
+
+    @Test
+    fun aChoiceNeedsTwoMatchingPreviewsBoundToTheseExactInputs() = runBlocking {
+        val (a, b) = disputed()
+        val (left, right) = pending(a, b)
+        val one = mapOf(food.id to left.local.summary.digest)
+        val other = mapOf(food.id to right.local.summary.digest)
+        a.stock.approved = left.preview(one)
+        pending(a, b)
+        assertNotNull(a.stock.approved)
+        b.stock.approved = right.preview(other)
+        val disagreement = sync(a, b)
+        assertTrue((disagreement.first as LogConflict).different)
+        assertTrue((disagreement.second as LogConflict).different)
+        assertNull(a.stock.approved)
+        assertNull(b.stock.approved)
+        assertEquals(a.changes, a.store.read())
+        assertEquals(b.changes, b.store.read())
+        assertEquals(0, a.writes.get() + b.writes.get())
+        a.stock.approved = left.preview(one)
+        b.stock.approved = right.preview(one)
+        b.changes += extra.copy(at = 6)
+        b.store.replace(b.changes)
+        val (newLeft, newRight) = pending(a, b)
+        assertNull(a.stock.approved)
+        assertNull(b.stock.approved)
+        assertEquals(0, a.writes.get() + b.writes.get())
+        val preview = newLeft.preview(one)
+        a.stock.approved = preview
+        b.stock.approved = newRight.preview(one)
+        sync(b, a).succeeded()
+        sync(a, b).succeeded()
+        assertEquals(preview.result.changes, a.store.read())
+        assertEquals(preview.result.changes, b.store.read())
+        assertEquals(1, a.writes.get())
+        assertEquals(1, b.writes.get())
+        assertNull(a.stock.approved)
+        assertNull(b.stock.approved)
+    }
+
+    @Test
+    fun aHalfInstalledDecisionCanFinishAfterRestartAndAnotherPurchase() = runBlocking {
+        val (a, b) = disputed()
+        val (left, right) = pending(a, b)
+        val selections = mapOf(food.id to StockReview.EMPTY)
+        val accepted = left.preview(selections)
+        a.stock.approved = accepted
+        b.stock.approved = right.preview(selections)
+        val moved = CompletableDeferred<Unit>()
+        a.atMove = { moved.complete(Unit) }
+        b.beforeMove = {
+            withTimeout(5000) { moved.await() }
+            throw IOException()
+        }
+        assertTrue(sync(a, b).second is InstallFailed)
+        assertEquals(accepted.result.changes, a.store.read())
+        assertEquals(right.local.changes, b.store.read())
+        b.beforeMove = {}
+        b.changes += extra.copy(at = 22)
+        b.store.replace(b.changes)
+        a.stock.forget()
+        b.stock.forget()
+        sync(a, b).succeeded()
+        sync(b, a).succeeded()
+        assertEquals(a.store.read(), b.store.read())
+        val inventory = HouseholdLog.check(a.changes).inventory
+        assertEquals(0L, inventory.batch(batch.id)?.quantity)
+        assertEquals(2000L, inventory.batch("cup")?.quantity)
+        assertTrue(inventory.rejected.isEmpty())
     }
 
     @Test

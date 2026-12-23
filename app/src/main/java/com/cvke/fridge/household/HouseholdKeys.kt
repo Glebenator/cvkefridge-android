@@ -36,6 +36,8 @@ internal class PairedPhone(
     fun pause() = PairedPhone(identity, peer, wifi, address, paused = true)
 }
 
+private const val PAIRING_FILE = 0x46535902
+
 internal class PairingFile(private val file: File) {
     private val pending = File(file.path + ".new")
 
@@ -44,7 +46,7 @@ internal class PairingFile(private val file: File) {
     fun read(identity: PhoneIdentity): PairedPhone {
         if (file.length() !in 1L..MAX_CERTIFICATE_BYTES + 128L) throw PairingLost()
         return DataInputStream(file.inputStream().buffered()).use { input ->
-            if (input.readInt() != PhoneConnection.SYNC) throw PairingLost()
+            if (input.readInt() != PAIRING_FILE) throw PairingLost()
             val pin = ByteArray(32).also(input::readFully)
             if (!pin.contentEquals(identity.certificate.fingerprint())) throw PairingLost()
             val size = input.readInt()
@@ -66,7 +68,7 @@ internal class PairingFile(private val file: File) {
         try {
             pending.outputStream().use { stream ->
                 val output = DataOutputStream(stream.buffered())
-                output.writeInt(PhoneConnection.SYNC)
+                output.writeInt(PAIRING_FILE)
                 output.write(phone.identity.certificate.fingerprint())
                 val peer = phone.peer.encoded
                 output.writeInt(peer.size)

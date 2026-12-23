@@ -18,7 +18,11 @@ import kotlinx.coroutines.ensureActive
 
 internal enum class Conflict { STOCK, BARCODE, ID, INVALID, LIMIT }
 
-internal class LogConflict(val reason: Conflict) : IOException()
+internal class LogConflict(
+    val reason: Conflict,
+    val review: StockReview? = null,
+    val different: Boolean = false,
+) : IOException()
 
 internal fun requireLog(valid: Boolean, reason: Conflict = Conflict.INVALID) {
     if (!valid) throw LogConflict(reason)
@@ -48,8 +52,21 @@ internal class HouseholdLog private constructor(
         if (common.size == changes.size) return other
         val left = ChangesSinceSync(changes, cancelled, common, byId, inventory, other.inventory, other.cancelled)
         val right = ChangesSinceSync(other.changes, other.cancelled, common, byId, other.inventory, inventory, cancelled)
-        requireLog(!left.overlaps(right) && !right.overlaps(left), Conflict.STOCK)
-        return check(byId.values.sortedWith(order))
+        val overlap = StockOverlap()
+        left.collect(right, overlap)
+        right.collect(left, overlap)
+        requireLog(!overlap.area, Conflict.STOCK)
+        val combined = byId.values.sortedWith(order)
+        if (overlap.isEmpty) {
+            try {
+                return check(combined)
+            } catch (failure: LogConflict) {
+                if (failure.reason != Conflict.BARCODE) throw failure
+            }
+        }
+        val reason = if (overlap.isEmpty) Conflict.BARCODE else Conflict.STOCK
+        val review = StockReview.create(this, other, common, combined, overlap)
+        throw LogConflict(reason, review)
     }
 
     private fun checkSharedSplits(other: HouseholdLog, common: Set<String>, byId: Map<String, Change>) {
@@ -198,16 +215,24 @@ private class ChangesSinceSync(
         taken[id] = (taken[id] ?: 0L) + amount
     }
 
-    fun overlaps(other: ChangesSinceSync): Boolean =
-        exclusiveBatches.any { it in other.batches } ||
-            opened.any { (id, date) ->
-                id in other.batches && (other.opened[id]?.let { it != date } == true ||
-                    (other.inventory.batch(id)?.quantity ?: 0L) <= (taken[id] ?: 0L))
-            } ||
-            products.any { id ->
-                id in other.products || id in other.batchProducts && (id in changedIdentity || id in other.changedPacks)
-            } ||
-            areas.any { it in other.areas || it in other.batchAreas }
+    fun collect(other: ChangesSinceSync, overlap: StockOverlap) {
+        if (areas.any { it in other.areas || it in other.batchAreas }) overlap.area = true
+        for (id in exclusiveBatches) if (id in other.batches) overlap.batches += id
+        for ((id, date) in opened) {
+            if (id !in other.batches) continue
+            if (other.opened[id]?.let { it != date } == true ||
+                (other.inventory.batch(id)?.quantity ?: 0L) <= (taken[id] ?: 0L)
+            ) overlap.batches += id
+        }
+        for ((id, amount) in taken) {
+            if (id in other.taken && amount > (other.inventory.batch(id)?.quantity ?: 0L)) overlap.batches += id
+        }
+        for (id in products) {
+            if (id in other.products || id in other.batchProducts && (id in changedIdentity || id in other.changedPacks)) {
+                overlap.foods += id
+            }
+        }
+    }
 }
 
 internal fun ChangeBody.productIdOrNull(): String? = when (this) {

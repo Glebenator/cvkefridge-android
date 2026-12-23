@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cvke.fridge.R
+import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.household.Conflict
 import com.cvke.fridge.household.HouseholdSharing
 import com.cvke.fridge.household.SharingState
@@ -49,13 +51,28 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-internal fun HouseholdScreen(sharing: HouseholdSharing, snackbar: SnackbarHostState, undoPending: Boolean, onBack: () -> Unit) {
+internal fun HouseholdScreen(
+    sharing: HouseholdSharing,
+    snackbar: SnackbarHostState,
+    undoPending: Boolean,
+    foods: FoodTable?,
+    onBack: () -> Unit,
+) {
     val state by sharing.state.collectAsStateWithLifecycle()
     val permission = rememberSharingPermission(state, sharing)
     var unpair by rememberSaveable(state.paired) { mutableStateOf(false) }
     fun back() {
         sharing.leaveSetup()
         onBack()
+    }
+    val review = state.review
+    var comparing by remember(review) { mutableStateOf(false) }
+    if (comparing && review != null && !state.approved) {
+        StockReviewScreen(review, foods, onClose = { comparing = false }, onConfirm = {
+            comparing = false
+            sharing.confirm(it)
+        })
+        return
     }
     BackHandler(onBack = ::back)
     SubScreen(stringResource(R.string.sharing_title), ::back, snackbar = snackbar, tag = "sharing_screen") { padding ->
@@ -87,6 +104,11 @@ internal fun HouseholdScreen(sharing: HouseholdSharing, snackbar: SnackbarHostSt
                         if (!state.paired) CancelPairing(sharing)
                     }
                     SharingStatus.CHECKING -> Unit
+                    SharingStatus.CONFLICT -> if (review == null || undoPending) {
+                        SyncDetails(state, sharing, undoPending)
+                    } else {
+                        ReviewPrompt(state, sharing) { comparing = true }
+                    }
                     else -> SyncDetails(state, sharing, undoPending)
                 }
                 if (state.paired) {
@@ -103,6 +125,33 @@ internal fun HouseholdScreen(sharing: HouseholdSharing, snackbar: SnackbarHostSt
             sharing.unpair()
         })
     }
+}
+
+@Composable
+private fun ReviewPrompt(state: SharingState, sharing: HouseholdSharing, onReview: () -> Unit) {
+    val review = checkNotNull(state.review)
+    if (state.approved) {
+        Text(stringResource(R.string.review_waiting), Modifier.testTag("review_waiting"))
+        Button(sharing::retry, Modifier.action("sharing_retry")) { Text(stringResource(R.string.sharing_retry)) }
+        TextButton(sharing::reconsider, Modifier.action("review_reconsider")) { Text(stringResource(R.string.review_reconsider)) }
+    } else {
+        if (state.different) Text(stringResource(R.string.review_different), color = MaterialTheme.colorScheme.error)
+        val food = review.choices.firstOrNull()
+        val code = review.codes.firstOrNull()
+        if (food != null) {
+            Text(stringResource(R.string.review_name, food.name))
+        } else if (code != null) {
+            Text(stringResource(R.string.review_code_conflict, code.here.name, code.there.name))
+        }
+        Button(onReview, Modifier.action("review_start")) { Text(stringResource(R.string.review_title)) }
+        TextButton(sharing::retry, Modifier.action("sharing_retry")) { Text(stringResource(R.string.sharing_retry)) }
+    }
+    OutlinedButton(sharing::pause, Modifier.action("sharing_pause")) { Text(stringResource(R.string.sharing_pause)) }
+    var recovery by remember { mutableStateOf(false) }
+    TextButton({ recovery = !recovery }, Modifier.action("sharing_recovery")) {
+        Text(stringResource(R.string.review_more))
+    }
+    if (recovery) Text(stringResource(R.string.sharing_recovery))
 }
 
 @Composable
@@ -202,6 +251,9 @@ private fun SyncDetails(state: SharingState, sharing: HouseholdSharing, undoPend
     }
     if (status == SharingStatus.CONFLICT) {
         Text(stringResource(R.string.sharing_recovery), Modifier.testTag("sharing_recovery"))
+    }
+    if (status == SharingStatus.SYNCED && state.resolved.isNotEmpty()) {
+        ResolvedStock(state.resolved)
     }
     state.lastSync?.let {
         val time = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())

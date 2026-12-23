@@ -382,7 +382,18 @@ The app does not poll in the background. Use **Pause sync** to work separately. 
 - Check the Wi-Fi and both addresses. The phones need different private IPv4 addresses on one subnet.
   A VPN, a mobile network or Wi-Fi that isolates devices prevents sync. A new address may need approval.
 - If a phone loses its key, unpair on both phones. Compare a new code before you share again.
-- If there is a conflict, each phone keeps its log. Check both inventories before you choose a copy.
+- If both people changed the same food, open **Review changes** on both phones. Look at what is left.
+  Select the changes to keep for each food. To keep the changes from the first phone, select **This phone**
+  on that phone and **Other phone** on the second. When both people used the last of one item on the same
+  day, you can record the full amount once. The app does not guess how much each person used.
+- If two foods have the same barcode, select the food that a scan should open. The other food loses only
+  the barcode. Its stock and history stay separate.
+- Tap **See result**. Check the food, amounts, storage areas and dates. Tap **Confirm result** on each phone.
+  The two results must agree. If a phone changes its inventory before confirmation, check the new result.
+  Keep both apps open until sync ends. A choice alone cannot change either inventory.
+- If **Review changes** is not available, the app cannot apply a correction safely. This can occur after
+  a storage area change, when an action depends on an earlier change, or when there is not enough room
+  in the log. Each phone keeps its own records.
 - If the conflict remains, pause sync on both phones. You can keep separate copies. To use one inventory,
   first save a private backup of each phone. Compare the copies. Agree on one inventory and add missing
   entries to it. Save a new backup. Restore it on the other phone only if you agree to replace its records
@@ -406,7 +417,8 @@ both certificates. The private keys stay in [Android Keystore](https://developer
 Each [TLS](https://developer.android.com/privacy-and-security/security-ssl) 1.3 connection verifies both certificates.
 The app accepts only the verified peer. Pairing data stays outside backups.
 
-Android protocol version 2 requires the same log format and split rules on both phones. It has no iOS mode.
+Android sharing uses protocol version 3. Update both apps. The pairing file has its own version so
+an app update can keep the verified keys. There is no iOS sharing mode.
 The app sorts changes by time and ID. It compares SHA-256 digests and can send only the records after a common
 prefix. It checks the full result on both phones before either saves it. Each phone checks its local log again
 and replaces it in one file move. The two file moves are separate.
@@ -419,6 +431,13 @@ combine if some of it remains. Two opening dates must match. If both phones undo
 the app keeps both records and cancels the action once. Each Undo of a split must have both parts.
 Other changes to the same batch, conflicting food or storage records, different changes with one ID and
 duplicate barcodes can stop sync. The app does not choose a winner.
+
+A review stays in memory. The app checks both input histories and the result before saving. It keeps all
+original records. It adds Undo records for replaced changes and records the actions that still apply in
+their original order. It gives a new purchase or split a new ID and updates the actions that refer to it.
+Both phones check the complete result. Until both people agree, the app does not send these details to
+notifications or save them in screen state. If you cancel, close the app or leave the sharing screen,
+you may need to select the changes again.
 
 ### Splits and Undo
 
@@ -655,6 +674,10 @@ Google Play needs an Android App Bundle (AAB) signed with an upload key. Without
   Wait for both splits. Tap **Resume sync** on both phones. The tests check the conflict and unpair.
   For the second check, use `-e householdCase edits` on both phones. The tests combine a note, an opening
   and two uses. They check the Undo offer, then check that a cancelled use has no effect on either phone.
+  To check a decision, use the same case on both phones. Use `-e householdCase resolve` for two splits,
+  `-e householdCase finish` for the last six cups, or `-e householdCase barcode` for two foods with the
+  same barcode. Resume sync after the offline changes. The tests select the same result on both phones,
+  go back to check it and confirm. They then check both files.
 
   Use a disposable emulator with a new installation. The tests replace the debug inventory and photos.
   The first reminder test needs an installation with no notification permission. Android stops the test if it
