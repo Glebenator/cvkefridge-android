@@ -131,6 +131,30 @@ class PhoneConnectionTest {
     }
 
     @Test
+    fun aLostConnectionBetweenSavingAndAcknowledgingCannotReportAPairedSession() = runBlocking {
+        for (saveBoth in listOf(false, true)) {
+            val stored = CompletableDeferred<X509Certificate>()
+            var alsoSaved: X509Certificate? = null
+            val result = loopback(
+                { socket ->
+                    PhoneConnection(first, false, ShareSession()).pair(socket, { true }) { stored.complete(it) }
+                },
+                { socket ->
+                    PhoneConnection(second, true, ShareSession()).pair(socket, { true }) {
+                        stored.await()
+                        if (saveBoth) alsoSaved = it
+                        throw IOException()
+                    }
+                },
+            )
+            assertNotNull(result.first)
+            assertNotNull(result.second)
+            assertEquals(second.certificate, stored.await())
+            assertEquals(if (saveBoth) first.certificate else null, alsoSaved)
+        }
+    }
+
+    @Test
     fun unpairedKeysAndWrongProtocolCannotReadInventory() = runBlocking {
         val a = phone(initial)
         val b = phone(emptyList())

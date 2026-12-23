@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,7 +60,13 @@ internal fun HouseholdScreen(
     val state by sharing.state.collectAsStateWithLifecycle()
     val permission = rememberSharingPermission(state, sharing)
     var unpair by rememberSaveable(state.paired) { mutableStateOf(false) }
+    var entering by rememberSaveable(state.status) { mutableStateOf(state.status == SharingStatus.ADDRESS && !state.paired) }
     fun back() {
+        if (entering) {
+            entering = false
+            if (state.status == SharingStatus.ADDRESS) sharing.setup()
+            return
+        }
         sharing.leaveSetup()
         onBack()
     }
@@ -76,14 +81,20 @@ internal fun HouseholdScreen(
     }
     BackHandler(onBack = ::back)
     SubScreen(stringResource(R.string.sharing_title), ::back, snackbar = snackbar, tag = "sharing_screen") { padding ->
-        key(state.status) {
+        key(state.status, entering) {
             FormColumn(padding) {
                 if (state.status == SharingStatus.CHECKING) {
                     LoadingRow()
                     return@FormColumn
                 }
+                val title = when {
+                    entering && state.status == SharingStatus.SETUP -> R.string.sharing_enter
+                    undoPending && (state.status == SharingStatus.WAITING || state.status == SharingStatus.SYNCED) ->
+                        R.string.sharing_wait_undo
+                    else -> state.label()
+                }
                 Text(
-                    stringResource(state.label()),
+                    stringResource(title),
                     Modifier.testTag("sharing_status").semantics {
                         heading()
                         liveRegion = LiveRegionMode.Polite
@@ -92,7 +103,16 @@ internal fun HouseholdScreen(
                 )
                 when (state.status) {
                     SharingStatus.OFF, SharingStatus.ACCESS -> SharingConsent(state, permission)
-                    SharingStatus.SETUP, SharingStatus.ADDRESS, SharingStatus.REVIEW_WIFI -> AddressForm(state, sharing)
+                    SharingStatus.SETUP -> if (entering) {
+                        AddressForm(state, sharing, ::back)
+                    } else {
+                        Text(stringResource(R.string.sharing_role))
+                        Button(sharing::host, Modifier.action("sharing_host")) { Text(stringResource(R.string.sharing_host)) }
+                        OutlinedButton({ entering = true }, Modifier.action("sharing_guest")) {
+                            Text(stringResource(R.string.sharing_guest))
+                        }
+                    }
+                    SharingStatus.ADDRESS, SharingStatus.REVIEW_WIFI -> AddressForm(state, sharing, ::back)
                     SharingStatus.LISTENING -> {
                         LocalAddress(state)
                         Text(stringResource(R.string.sharing_listening_body))
@@ -128,6 +148,24 @@ internal fun HouseholdScreen(
 }
 
 @Composable
+internal fun SharingNotice(sharing: HouseholdSharing, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val state by sharing.state.collectAsStateWithLifecycle()
+    val label = when (state.notice) {
+        SharingStatus.CONFLICT -> R.string.sharing_needs_choice
+        SharingStatus.WIFI -> R.string.sharing_offline
+        SharingStatus.WAITING -> R.string.sharing_not_current
+        null -> return
+        else -> R.string.sharing_needs_check
+    }
+    TextButton(onOpen, modifier.heightIn(min = 48.dp).testTag("sharing_attention")) {
+        Column {
+            Text(stringResource(label))
+            LastSync(state.lastSync)
+        }
+    }
+}
+
+@Composable
 private fun ReviewPrompt(state: SharingState, sharing: HouseholdSharing, onReview: () -> Unit) {
     val review = checkNotNull(state.review)
     if (state.approved) {
@@ -151,7 +189,16 @@ private fun ReviewPrompt(state: SharingState, sharing: HouseholdSharing, onRevie
     TextButton({ recovery = !recovery }, Modifier.action("sharing_recovery")) {
         Text(stringResource(R.string.review_more))
     }
-    if (recovery) Text(stringResource(R.string.sharing_recovery))
+    if (recovery) RecoverySteps()
+}
+
+@Composable
+private fun RecoverySteps() {
+    Text(stringResource(R.string.sharing_recovery))
+    Text(stringResource(R.string.sharing_first_copy))
+    Text(stringResource(R.string.sharing_pick_copy))
+    Text(stringResource(R.string.sharing_other_copy))
+    Text(stringResource(R.string.sharing_pair_copy))
 }
 
 @Composable
@@ -170,17 +217,14 @@ private fun LocalAddress(state: SharingState) {
 }
 
 @Composable
-private fun AddressForm(state: SharingState, sharing: HouseholdSharing) {
+private fun AddressForm(state: SharingState, sharing: HouseholdSharing, changeRole: () -> Unit) {
     var address by rememberSaveable(state.peer) { mutableStateOf(state.peer.orEmpty()) }
     val invalid = state.status == SharingStatus.ADDRESS
-    LocalAddress(state)
     if (state.paired) {
+        LocalAddress(state)
         Text(stringResource(R.string.sharing_review_body))
     } else {
-        Text(stringResource(R.string.sharing_role))
-        Button(sharing::host, Modifier.action("sharing_host")) { Text(stringResource(R.string.sharing_host)) }
-        HorizontalDivider()
-        Text(stringResource(R.string.sharing_guest), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.sharing_enter_help))
     }
     OutlinedTextField(
         value = address,
@@ -193,11 +237,14 @@ private fun AddressForm(state: SharingState, sharing: HouseholdSharing) {
         isError = invalid && address == state.peer,
     )
     if (invalid) Text(stringResource(R.string.sharing_address_help), color = MaterialTheme.colorScheme.error)
-    OutlinedButton(
-        { if (state.paired) sharing.approveWifi(address) else sharing.join(address) },
+    Button(
+        { if (state.paired) sharing.approveWifi(address.trim()) else sharing.join(address.trim()) },
         Modifier.action("sharing_connect"),
         enabled = address.isNotBlank(),
     ) { Text(stringResource(if (state.paired) R.string.sharing_use_wifi else R.string.sharing_connect)) }
+    if (!state.paired) TextButton(changeRole, Modifier.action("sharing_change_role")) {
+        Text(stringResource(R.string.sharing_change_role))
+    }
 }
 
 @Composable
@@ -223,6 +270,18 @@ private fun CancelPairing(sharing: HouseholdSharing) {
 }
 
 @Composable
+private fun LastSync(lastSync: Long?) {
+    lastSync?.let {
+        val time = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+        Text(
+            stringResource(R.string.sharing_last_sync, dateText(time.toLocalDate()), timeText(time.toLocalTime())),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun SyncDetails(state: SharingState, sharing: HouseholdSharing, undoPending: Boolean) {
     val status = state.status
     val body = when (status) {
@@ -241,7 +300,8 @@ private fun SyncDetails(state: SharingState, sharing: HouseholdSharing, undoPend
         SharingStatus.PAIR_AGAIN -> R.string.sharing_identity
         SharingStatus.OFF_FAILED -> R.string.sharing_off_failed_body
         SharingStatus.SYNCING -> null
-        else -> R.string.sharing_failed_body
+        SharingStatus.SAVED_HERE -> R.string.sharing_saved_here
+        else -> if (state.paired) R.string.sharing_failed_body else R.string.sharing_setup_failed
     }
     val waiting = undoPending && (status == SharingStatus.WAITING || status == SharingStatus.SYNCED)
     when {
@@ -250,19 +310,16 @@ private fun SyncDetails(state: SharingState, sharing: HouseholdSharing, undoPend
         else -> LoadingRow()
     }
     if (status == SharingStatus.CONFLICT) {
-        Text(stringResource(R.string.sharing_recovery), Modifier.testTag("sharing_recovery"))
+        var recovery by rememberSaveable { mutableStateOf(false) }
+        TextButton({ recovery = !recovery }, Modifier.action("sharing_recovery")) {
+            Text(stringResource(if (recovery) R.string.sharing_hide else R.string.review_more))
+        }
+        if (recovery) RecoverySteps()
     }
     if (status == SharingStatus.SYNCED && state.resolved.isNotEmpty()) {
         ResolvedStock(state.resolved)
     }
-    state.lastSync?.let {
-        val time = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-        Text(
-            stringResource(R.string.sharing_last_sync, dateText(time.toLocalDate()), timeText(time.toLocalTime())),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    LastSync(state.lastSync)
     when {
         status == SharingStatus.OFF_FAILED -> return
         !state.paired -> Button(sharing::setup, Modifier.action("sharing_retry")) { Text(stringResource(R.string.action_try_again)) }
@@ -315,6 +372,7 @@ internal fun SharingState.label() = when (status) {
     SharingStatus.SYNCED -> R.string.sharing_synced
     SharingStatus.PAUSED -> R.string.sharing_paused
     SharingStatus.CONFLICT -> R.string.sharing_conflict
+    SharingStatus.SAVED_HERE -> R.string.sharing_pair_failed
     SharingStatus.FAILED -> if (paired) R.string.sharing_failed else R.string.sharing_pair_failed
     SharingStatus.INCOMPATIBLE -> R.string.sharing_incompatible
     SharingStatus.PAIR_AGAIN -> R.string.sharing_pair_again

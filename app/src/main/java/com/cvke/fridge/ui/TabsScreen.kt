@@ -138,6 +138,7 @@ fun TabsScreen(
                         onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
+                        onHousehold = onHousehold,
                         insets = insets,
                     )
                     Tab.MY_FRIDGE -> MyFridgeScreen(
@@ -148,6 +149,7 @@ fun TabsScreen(
                         onAddAgain = ::addAgain,
                         onScan = ::scan,
                         onOpenFood = onOpenFood,
+                        onHousehold = onHousehold,
                         onManageAreas = onManageAreas,
                         insets = insets,
                     )

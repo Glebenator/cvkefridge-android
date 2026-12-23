@@ -161,6 +161,7 @@ class FridgeViewModel internal constructor(
     householdKeys: HouseholdKeys,
     hasLocalAccess: () -> Boolean,
     homeWifi: () -> PhoneLink,
+    awaitWifi: suspend () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val work: CoroutineDispatcher = Dispatchers.Default,
@@ -245,7 +246,7 @@ class FridgeViewModel internal constructor(
     private var storageHints: StorageHints? = null
     private var remoteRevision = 0L
     internal val sharing = HouseholdSharing(
-        viewModelScope, householdKeys, hasLocalAccess, homeWifi, SharedInventory(::sharedChanges, ::installSharedChanges),
+        viewModelScope, householdKeys, hasLocalAccess, homeWifi, SharedInventory(::sharedChanges, ::installSharedChanges), awaitWifi,
     )
 
     private suspend fun sharedChanges(): List<Change> = mutex.withLock {

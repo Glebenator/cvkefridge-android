@@ -31,12 +31,14 @@ internal class PairedPhone(
     val address: String,
     val paused: Boolean = false,
 ) {
-    fun approved(current: WifiApproval) = current.boot >= 0 && current == wifi
+    fun approved(current: WifiApproval) = current.gateway != null && wifi.gateway == current.gateway &&
+        wifi.local == current.local && wifi.prefix == current.prefix
 
     fun pause() = PairedPhone(identity, peer, wifi, address, paused = true)
 }
 
-private const val PAIRING_FILE = 0x46535902
+private const val LEGACY_PAIRING = 0x46535902
+private const val PAIRING_FILE = 0x46504801
 
 internal class PairingFile(private val file: File) {
     private val pending = File(file.path + ".new")
@@ -46,13 +48,17 @@ internal class PairingFile(private val file: File) {
     fun read(identity: PhoneIdentity): PairedPhone {
         if (file.length() !in 1L..MAX_CERTIFICATE_BYTES + 128L) throw PairingLost()
         return DataInputStream(file.inputStream().buffered()).use { input ->
-            if (input.readInt() != PAIRING_FILE) throw PairingLost()
+            val format = input.readInt()
+            if (format != PAIRING_FILE && format != LEGACY_PAIRING) throw PairingLost()
             val pin = ByteArray(32).also(input::readFully)
             if (!pin.contentEquals(identity.certificate.fingerprint())) throw PairingLost()
             val size = input.readInt()
             if (size !in 1..MAX_CERTIFICATE_BYTES) throw PairingLost()
             val peer = readCertificate(ByteArray(size).also(input::readFully))
-            val wifi = WifiApproval(input.readInt(), input.readLong(), input.readUTF(), input.readInt())
+            val wifi = WifiApproval(
+                input.readInt(), input.readLong(), input.readUTF(), input.readInt(),
+                if (format == LEGACY_PAIRING) null else input.readUTF(),
+            )
             val address = input.readUTF()
             val paused = input.readUnsignedByte()
             if (paused !in 0..1) throw PairingLost()
@@ -68,7 +74,8 @@ internal class PairingFile(private val file: File) {
         try {
             pending.outputStream().use { stream ->
                 val output = DataOutputStream(stream.buffered())
-                output.writeInt(PAIRING_FILE)
+                val gateway = phone.wifi.gateway
+                output.writeInt(if (gateway == null) LEGACY_PAIRING else PAIRING_FILE)
                 output.write(phone.identity.certificate.fingerprint())
                 val peer = phone.peer.encoded
                 output.writeInt(peer.size)
@@ -77,6 +84,7 @@ internal class PairingFile(private val file: File) {
                 output.writeLong(phone.wifi.handle)
                 output.writeUTF(phone.wifi.local)
                 output.writeInt(phone.wifi.prefix)
+                if (gateway != null) output.writeUTF(gateway)
                 output.writeUTF(phone.address)
                 output.writeBoolean(phone.paused)
                 output.flush()

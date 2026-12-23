@@ -88,6 +88,7 @@ fun HomeScreen(
     viewModel: FridgeViewModel,
     onViewAll: () -> Unit,
     onScanReceipt: () -> Unit,
+    onHousehold: () -> Unit,
     onShowFreshness: (Freshness) -> Unit,
     onAddFood: () -> Unit,
     onAddAgain: (String) -> Unit,
@@ -150,6 +151,7 @@ fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(6.dp))
+            SharingNotice(viewModel.sharing, onHousehold)
             if (content?.foodCount == 0) {
                 val returning = ready.inventory.products.isNotEmpty()
                 val hidden by viewModel.recentHidden.collectAsStateWithLifecycle()

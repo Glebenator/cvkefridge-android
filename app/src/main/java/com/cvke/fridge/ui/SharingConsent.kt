@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -104,16 +103,23 @@ internal fun rememberSharingPermission(state: SharingState, sharing: HouseholdSh
 @Composable
 internal fun SharingConsent(state: SharingState, permission: SharingPermission) {
     if (!state.paired) {
+        var expanded by rememberSaveable { mutableStateOf(false) }
         Text(stringResource(R.string.sharing_wifi_body))
-        SurfaceCard(Modifier.fillMaxWidth().testTag("sharing_disclosure")) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.sharing_scope), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.sharing_log), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.sharing_local), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
         Text(stringResource(R.string.sharing_combine))
         Text(stringResource(R.string.sharing_agreement))
+        TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp).testTag("sharing_disclosure")) {
+            Text(stringResource(if (expanded) R.string.sharing_hide else R.string.sharing_scope))
+        }
+        if (expanded) {
+            SurfaceCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.sharing_log), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.sharing_local), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.sharing_connection), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.sharing_route), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
     }
     val denied = state.status == SharingStatus.ACCESS && permission.required
     val settings = permission.openSettings

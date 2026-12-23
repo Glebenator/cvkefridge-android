@@ -7,6 +7,7 @@ import com.cvke.fridge.core.ChangeBody
 import com.cvke.fridge.core.Product
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
@@ -33,7 +34,8 @@ class HouseholdSharingTest {
     @get:Rule
     val files = TemporaryFolder()
 
-    private val wifi = WifiApproval(15, 120, "192.168.4.20", 24)
+    private val wifi = WifiApproval(15, 120, "192.168.4.20", 24, "192.168.4.1")
+    private val wifiReady = CompletableDeferred<Unit>()
     private val address = "192.168.4.21"
     private val access = AtomicBoolean(false)
     private val routeReads = AtomicInteger()
@@ -67,7 +69,9 @@ class HouseholdSharingTest {
 
         @Volatile
         var lost: (() -> Unit)? = null
-        override fun active() = access.get()
+        val peerOffline = AtomicBoolean(false)
+        val connected = AtomicBoolean(true)
+        override fun active() = access.get() && connected.get()
         override fun observe(lost: () -> Unit): Closeable {
             watched.incrementAndGet()
             this.lost = lost
@@ -84,6 +88,7 @@ class HouseholdSharingTest {
         override suspend fun connect(peer: Inet4Address, session: ShareSession, action: suspend (Socket) -> Unit) {
             assertEquals(address, peer.hostAddress)
             attempts.incrementAndGet()
+            if (peerOffline.get()) throw IOException()
             val source = listOf(entry)
             val remote = SharedInventory({
                 readyToApply.complete(Unit)
@@ -122,7 +127,7 @@ class HouseholdSharingTest {
     private fun CoroutineScope.controller() = HouseholdSharing(this, keys, access::get, {
         routeReads.incrementAndGet()
         link
-    }, stock)
+    }, stock) { wifiReady.await() }
 
     private suspend fun HouseholdSharing.waitFor(status: SharingStatus) = withTimeout(10_000) {
         state.first { it.status == status }
@@ -253,18 +258,150 @@ class HouseholdSharingTest {
     }
 
     @Test
-    fun changedNetworkBootOrPermissionRequiresANewDecision() = runBlocking {
+    fun anApprovedRouteIsStillAvailableAfterReconnectionOrRestart() = runBlocking {
+        paired()
+        val phone = checkNotNull(keys.load())
+        assertTrue(phone.approved(wifi.copy(handle = 121)))
+        assertTrue(phone.approved(wifi.copy(boot = 16, handle = 122)))
+        assertFalse(phone.approved(wifi.copy(gateway = "192.168.4.2")))
+        assertFalse(phone.approved(wifi.copy(gateway = "")))
+        assertFalse(phone.approved(wifi.copy(prefix = 25)))
+        assertFalse(phone.approved(wifi.copy(local = "192.168.4.42")))
+    }
+
+    @Test
+    fun aSavedPairFromBeforeRouteChecksKeepsBothKeysAndAsksOnlyOnce() = runBlocking {
+        access.set(true)
+        val identity = keys.generate(ShareSession())
+        keys.save(PairedPhone(identity, PhoneFixtures.second.certificate, wifi.copy(gateway = null), address), ShareSession())
+        val app = controller()
+        try {
+            app.open()
+            app.waitFor(SharingStatus.REVIEW_WIFI)
+            assertEquals(0, link.attempts.get())
+            app.approveWifi(address)
+            app.waitFor(SharingStatus.SYNCED)
+            app.close()
+            stopped()
+            link.approval = wifi.copy(boot = 16, handle = 125)
+            app.open()
+            app.waitFor(SharingStatus.SYNCED)
+            val saved = checkNotNull(keys.load())
+            assertEquals(PhoneFixtures.second.certificate, saved.peer)
+            assertEquals(identity.certificate, saved.identity.certificate)
+            assertEquals(2, link.attempts.get())
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
+    fun tappingSyncWhileOfflineStillWaitsForWifiToReturn() = runBlocking {
+        paired()
+        access.set(true)
+        val offline = AtomicBoolean(true)
+        val app = HouseholdSharing(this, keys, access::get, {
+            if (offline.get()) throw NoWifi()
+            link
+        }, stock) { wifiReady.await() }
+        try {
+            app.open()
+            app.waitFor(SharingStatus.WIFI)
+            app.retry()
+            app.waitFor(SharingStatus.WIFI)
+            assertEquals(0, link.attempts.get())
+            offline.set(false)
+            wifiReady.complete(Unit)
+            app.waitFor(SharingStatus.SYNCED)
+            assertEquals(1, link.attempts.get())
+        } finally {
+            app.close()
+        }
+    }
+
+    @Test
+    fun theOfflineNoticeStaysUntilTheNextConnectionSucceeds() = runBlocking {
+        paired()
+        access.set(true)
+        link.peerOffline.set(true)
+        val app = controller()
+        val finish = CompletableDeferred<Unit>()
+        try {
+            app.open()
+            withTimeout(10_000) { app.state.first { it.notice == SharingStatus.WAITING } }
+            app.protectEdits(true)
+            link.peerOffline.set(false)
+            link.waitAtApply = finish
+            app.protectEdits(false)
+            assertEquals(SharingStatus.WAITING, app.state.value.notice)
+            assertEquals(SharingStatus.WAITING, app.waitFor(SharingStatus.WAITING).notice)
+            withTimeout(10_000) { link.readyToApply.await() }
+            assertEquals(SharingStatus.WAITING, app.state.value.notice)
+            finish.complete(Unit)
+            assertNull(app.waitFor(SharingStatus.SYNCED).notice)
+        } finally {
+            finish.complete(Unit)
+            app.close()
+        }
+    }
+
+    @Test
+    fun routeRecoveryOnlyResumesInTheForegroundAfterRecheckingTheNetwork() = runBlocking {
+        for (scenario in listOf("resume", "changed", "background", "pause", "beforeObserve", "beforeCallback")) {
+            val ready = CompletableDeferred<Unit>()
+            val app = HouseholdSharing(this, keys, access::get, { link }, stock) { ready.await() }
+            access.set(true)
+            if (file.exists()) keys.erase()
+            link.approval = wifi
+            paired()
+            try {
+                link.connected.set(scenario != "beforeObserve")
+                app.open()
+                if (scenario != "beforeObserve") {
+                    app.waitFor(SharingStatus.SYNCED)
+                    if (scenario == "beforeCallback") {
+                        link.connected.set(false)
+                        app.changed()
+                    } else link.lost!!.invoke()
+                }
+                app.waitFor(SharingStatus.WIFI)
+                stopped()
+                val attempts = link.attempts.get()
+                link.connected.set(true)
+                link.approval = if (scenario == "changed") wifi.copy(gateway = "192.168.4.2") else wifi.copy(handle = 121)
+                if (scenario == "background") app.close()
+                if (scenario == "pause") {
+                    app.pause()
+                    app.waitFor(SharingStatus.PAUSED)
+                }
+                ready.complete(Unit)
+                when (scenario) {
+                    "resume", "beforeObserve", "beforeCallback" -> app.waitFor(SharingStatus.SYNCED)
+                    "changed" -> app.waitFor(SharingStatus.REVIEW_WIFI)
+                    else -> delay(50)
+                }
+                val resumed = scenario in listOf("resume", "beforeObserve", "beforeCallback")
+                assertEquals(attempts + if (resumed) 1 else 0, link.attempts.get())
+            } finally {
+                app.close()
+                stopped()
+            }
+        }
+    }
+
+    @Test
+    fun aChangedAddressAndPermissionNeedReviewAndAStaleTapDoesNotApproveAnotherNetwork() = runBlocking {
         paired()
         val app = controller()
         try {
             app.open()
             assertTrue(app.waitFor(SharingStatus.ACCESS).paired)
             access.set(true)
-            link.approval = wifi.copy(boot = 16)
+            link.approval = wifi.copy(boot = 16, local = "192.168.4.42")
             app.retry()
             app.waitFor(SharingStatus.REVIEW_WIFI)
             assertEquals(0, link.attempts.get())
-            link.approval = wifi.copy(handle = 121)
+            link.approval = link.approval.copy(handle = 121)
             app.approveWifi(address)
             app.waitFor(SharingStatus.REVIEW_WIFI)
             assertEquals(0, link.attempts.get())

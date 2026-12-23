@@ -90,6 +90,7 @@ fun MyFridgeScreen(
     onScan: () -> Unit,
     onOpenFood: (Screen.Food) -> Unit,
     onManageAreas: () -> Unit,
+    onHousehold: () -> Unit,
     insets: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -185,6 +186,7 @@ fun MyFridgeScreen(
         ) {
             item(key = "header", contentType = "header") {
                 Column {
+                    SharingNotice(viewModel.sharing, onHousehold, Modifier.padding(side))
                     if (query.content.sample) SampleNote(Modifier.padding(side).padding(bottom = 12.dp))
                     val area = query.content.areas.firstOrNull { it.id == filter.areaId }
                     val scope = if (filter.searchesAllAreas || area == null) stringResource(R.string.search_all_areas)

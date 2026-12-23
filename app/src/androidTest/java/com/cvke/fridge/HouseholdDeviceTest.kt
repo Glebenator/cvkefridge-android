@@ -58,7 +58,7 @@ class HouseholdDeviceTest : DeviceTest() {
         waitFor(hasTestTag(tag))
         val button = rule.onNodeWithTag(tag)
         when (tag) {
-            "tab_settings", "back", "sharing_unpair_confirm", "review_preview", "review_confirm", "review_change" -> Unit
+            "tab_settings", "tab_home", "tab_my_fridge", "sharing_attention", "back", "sharing_unpair_confirm", "review_preview", "review_confirm", "review_change" -> Unit
             else -> button.performScrollTo()
         }
         button.performClick()
@@ -83,8 +83,12 @@ class HouseholdDeviceTest : DeviceTest() {
             tap("settings_household")
             waitFor(hasTestTag("sharing_disclosure"))
             rule.onNodeWithTag("sharing_disclosure").performScrollTo().assertIsDisplayed()
+            waitFor(hasText(app.getString(R.string.sharing_combine)))
+            tap("sharing_disclosure")
             waitFor(hasText(app.getString(R.string.sharing_log)))
             waitFor(hasText(app.getString(R.string.sharing_local)))
+            waitFor(hasText(app.getString(R.string.sharing_route)))
+            tap("sharing_disclosure")
             scenario!!.recreate()
             waitFor(hasTestTag("sharing_setup"))
             assertEquals(allowed, app.hasLocalAccess())
@@ -151,9 +155,32 @@ class HouseholdDeviceTest : DeviceTest() {
         assertEquals(4, shared.changes.size)
         assertEquals(listOf(carrots, soup), shared.inventory.products)
         assertEquals(8000L, shared.inventory.activeBatches.sumOf { it.quantity })
+        val test = InstrumentationRegistry.getArguments().getString("householdCase")
+        if (test == "reconnect") {
+            val previous = checkNotNull(sharing.value.lastSync)
+            val saved = checkNotNull(runBlocking { app.householdKeys.load() })
+            if (role == "first") {
+                rule.waitUntil(90_000) { sharing.value.status == SharingStatus.WIFI }
+                tap("back")
+                tap("tab_home")
+                waitFor(hasTestTag("sharing_attention"))
+                tap("tab_my_fridge")
+                tap("sharing_attention")
+                waitFor(hasTestTag("sharing_screen"))
+                waitFor(hasText(app.getString(R.string.sharing_no_wifi)))
+                tap("sharing_retry")
+                rule.waitUntil(10_000) { sharing.value.status == SharingStatus.WIFI }
+                waitFor(hasText(app.getString(R.string.sharing_no_wifi)))
+            }
+            rule.waitUntil(120_000) { (sharing.value.lastSync ?: 0L) > previous }
+            val current = checkNotNull(runBlocking { app.householdKeys.load() })
+            assertEquals(saved.peer, current.peer)
+            assertEquals(saved.identity.certificate, current.identity.certificate)
+            assertEquals(shared.changes, runBlocking { changeLog.read() })
+            return
+        }
         scenario!!.onActivity { model.sharing.pause() }
         rule.waitUntil(10_000) { sharing.value.status == SharingStatus.PAUSED }
-        val test = InstrumentationRegistry.getArguments().getString("householdCase")
         if (test == "edits") {
             checkSharedEdits(model, role)
             return

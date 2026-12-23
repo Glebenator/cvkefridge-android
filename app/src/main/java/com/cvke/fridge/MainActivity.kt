@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
                     app.householdKeys,
                     app::hasLocalAccess,
                     { app.homeWifi.current() },
+                    { app.homeWifi.awaitReady() },
                 )
             }
         }

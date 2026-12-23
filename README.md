@@ -363,12 +363,14 @@ its local photo. Keep a private backup of each phone before you start.
 2. Read the explanation. To continue, tap **Set up sharing**. On Android 17 or later, allow access to nearby
    devices if Android asks. If you decline, you can continue to use the inventory on this phone. To try again,
    use the permission button or open the app permissions in Android settings.
-3. On the first phone, tap **Wait for the other phone**. Enter its displayed IPv4 address on the second phone.
-   Tap **Connect to the first phone**.
+3. On one phone, select **First phone**. On the other, select **Second phone**. Enter the address that
+   the first phone shows. Tap **Connect to the first phone**.
 4. Put the phones side by side. Compare all 16 groups of the code. If any group differs, cancel on both phones.
    If all groups match, tap **Codes match. Pair and sync** on both phones.
-5. Wait for **Sync complete**. To check again, tap **Sync now**. After a restart or network change,
-   check both addresses and approve your home Wi-Fi again if the app asks.
+5. Wait for **Sync complete**. If only one phone saved the pairing, unpair it and start again.
+   When Home or My Fridge shows a sync message, tap it to see what to do.
+6. The app can reconnect after a restart. If a phone or router changes its address, use
+   **Check Wi-Fi and addresses**. Enter the other address and confirm. The phones keep their pairing.
 
 Keep both apps open on a main tab or on the sharing screen. Return from food details, forms and backup screens
 to resume sync. A phone listens for the paired phone and tries to sync on opening or after a change.
@@ -397,8 +399,8 @@ The app does not poll in the background. Use **Pause sync** to work separately. 
 - If the conflict remains, pause sync on both phones. You can keep separate copies. To use one inventory,
   first save a private backup of each phone. Compare the copies. Agree on one inventory and add missing
   entries to it. Save a new backup. Restore it on the other phone only if you agree to replace its records
-  and photos. A restore stops sharing on that phone. Unpair the first phone. Pair again only if you want
-  to share the restored history.
+  and photos. A restore stops sharing on that phone. On the phone with the chosen inventory, tap
+  **Unpair**. Pair again only if you want to share the restored history.
 - An interruption can occur after one phone saves the result. Open both apps and tap **Sync now**.
   Each phone checks the immutable change IDs again. It saves each change only once.
 
@@ -410,7 +412,11 @@ on Android 17 and later. The app checks access before a session and on resume. I
 to check the Wi-Fi route. It uses no location permission, network scan or
 [service discovery](https://developer.android.com/reference/android/net/nsd/NsdManager.html).
 It binds to the approved Wi-Fi address and uses TCP port 47627. The peer must have a direct route on that
-Wi-Fi interface. A network change stops the session.
+Wi-Fi interface. A new network stops the session. While the app is open, it can reconnect if the local
+IPv4 address, subnet prefix and router address match. Older pairs must confirm the addresses once.
+These addresses do not identify a Wi-Fi network. Another network with the same addresses can see
+connection attempts, addresses and the port. The app checks the paired certificate before it sends
+any inventory. Pause sync before you leave home if you want to prevent connection attempts.
 
 The first connection exchanges only protocol information and public certificates. The comparison code covers
 both certificates. The private keys stay in [Android Keystore](https://developer.android.com/privacy-and-security/keystore).

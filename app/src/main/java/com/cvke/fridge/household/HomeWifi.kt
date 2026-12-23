@@ -22,7 +22,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal fun Context.hasLocalAccess() = Build.VERSION.SDK_INT < 37 ||
@@ -31,7 +34,13 @@ internal fun Context.hasLocalAccess() = Build.VERSION.SDK_INT < 37 ||
 internal class NoWifi : IOException()
 internal class InvalidAddress : IOException()
 
-internal data class WifiApproval(val boot: Int, val handle: Long, val local: String, val prefix: Int)
+internal data class WifiApproval(
+    val boot: Int,
+    val handle: Long,
+    val local: String,
+    val prefix: Int,
+    val gateway: String?,
+)
 
 internal interface PhoneLink {
     val approval: WifiApproval
@@ -55,7 +64,36 @@ internal class HomeWifi(private val context: Context) {
         } ?: throw NoWifi()
         val local = WifiAddress(address.address as Inet4Address, address.prefixLength)
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
-        return Link(network, properties, local, WifiApproval(boot, network.networkHandle, local.address.hostAddress!!, local.prefix))
+        val gateway = properties.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+            ?.gateway?.hostAddress.orEmpty()
+        val approval = WifiApproval(boot, network.networkHandle, local.address.hostAddress!!, local.prefix, gateway)
+        return Link(network, properties, local, approval)
+    }
+
+    suspend fun awaitReady() {
+        callbackFlow {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    if (wifiOnly(capabilities)) trySend(network)
+                }
+
+                override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+                    trySend(network)
+                }
+
+                override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                    if (!blocked) trySend(network)
+                }
+            }
+            manager.registerDefaultNetworkCallback(callback)
+            awaitClose { manager.unregisterNetworkCallback(callback) }
+        }.first { network ->
+            try {
+                manager.activeNetwork == network && current().active()
+            } catch (_: NoWifi) {
+                false
+            }
+        }
     }
 
     private fun wifiOnly(info: NetworkCapabilities?) = info != null &&
@@ -79,7 +117,10 @@ internal class HomeWifi(private val context: Context) {
         }
 
         private fun sameRoutes(now: LinkProperties?) = now != null && properties.interfaceName == now.interfaceName &&
-            properties.linkAddresses == now.linkAddresses && properties.routes == now.routes
+            properties.ipv4Addresses() == now.ipv4Addresses() && properties.ipv4Routes() == now.ipv4Routes()
+
+        private fun LinkProperties.ipv4Addresses() = linkAddresses.filter { it.address is Inet4Address }
+        private fun LinkProperties.ipv4Routes() = routes.filter { it.destination.address is Inet4Address }
 
         override fun observe(lost: () -> Unit): Closeable {
             val callback = object : ConnectivityManager.NetworkCallback() {
@@ -127,9 +168,12 @@ internal class HomeWifi(private val context: Context) {
                 network.bindSocket(socket)
                 socket.bind(InetSocketAddress(local.address, 0))
                 session.check()
-                socket.connect(InetSocketAddress(peer, PORT), CONNECT_TIMEOUT)
-                if (socket.localAddress != local.address || socket.inetAddress != peer) throw InvalidAddress()
-                action(socket)
+                socket.closeOnCancel {
+                    socket.connect(InetSocketAddress(peer, PORT), CONNECT_TIMEOUT)
+                    if (socket.localAddress != local.address || socket.inetAddress != peer) throw InvalidAddress()
+                    session.check()
+                    action(socket)
+                }
             }
         }
 
@@ -143,31 +187,35 @@ internal class HomeWifi(private val context: Context) {
                 session.check()
                 server.reuseAddress = true
                 server.bind(InetSocketAddress(local.address, PORT), 2)
-                coroutineScope {
-                    val closer = launch(start = CoroutineStart.UNDISPATCHED) {
-                        try {
-                            awaitCancellation()
-                        } finally {
-                            runCatching { server.close() }
+                server.closeOnCancel {
+                    ready()
+                    do {
+                        server.accept().use connection@{ socket ->
+                            if (socket.localAddress != local.address || !direct(socket.inetAddress) ||
+                                peer != null && socket.inetAddress != peer
+                            ) return@connection
+                            session.check()
+                            action(socket)
+                            if (peer == null) return@closeOnCancel
                         }
-                    }
-                    try {
-                        ready()
-                        do {
-                            server.accept().use connection@{ socket ->
-                                if (socket.localAddress != local.address || !direct(socket.inetAddress) ||
-                                    peer != null && socket.inetAddress != peer
-                                ) return@connection
-                                session.check()
-                                action(socket)
-                                if (peer == null) return@coroutineScope
-                            }
-                        } while (true)
-                    } finally {
-                        closer.cancel()
-                    }
+                    } while (true)
                 }
             }
+        }
+    }
+
+    private suspend fun Closeable.closeOnCancel(action: suspend () -> Unit) = coroutineScope {
+        val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                runCatching { close() }
+            }
+        }
+        try {
+            action()
+        } finally {
+            closer.cancel()
         }
     }
 
