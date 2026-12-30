@@ -3,6 +3,7 @@ package com.cvke.fridge.inventory
 import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.FoodTable
 import com.cvke.fridge.core.Product
+import com.cvke.fridge.lookup.FoodMatch
 
 /** A name that the add form suggests while the person types. */
 sealed interface Suggestion {
@@ -26,8 +27,11 @@ object FoodSuggestions {
     /** The largest number of foods with the same name in one list of suggestions, for example two kinds of ham. */
     private const val MAX_SAME_NAME = 2
 
-    /** The shortest text that can agree with a word that has one wrong letter. */
+    /** The shortest typed word that can be a word with one letter added, missing, or in the wrong order. */
     private const val MIN_TYPO_LENGTH = 4
+
+    /** The shortest typed word that can be a word with one changed letter. A shorter word is often a different word ("beer" and "beef"). */
+    private const val MIN_CHANGED_LENGTH = 6
 
     private val notWord = Regex("[^\\p{L}\\p{N}]+")
 
@@ -50,8 +54,11 @@ object FoodSuggestions {
      * 3. a word of the name starts with the text;
      * 4. a word of an alias starts with the text;
      * 5. a keyword starts with the text;
-     * 6. a word of the name, of an alias, or of a keyword is the text, or starts with it, with one letter that is wrong,
-     *    added, missing, or in the wrong order. Only for a text of 4 or more characters.
+     * 6. the text is the name with a typo ([hasTypoOf]);
+     * 7. the text is an alias with a typo.
+     *
+     * A keyword and the start of a longer word are not compared for a typo: a food that is not in the table then gets
+     * no suggestion, and not a different food.
      */
     private fun rank(text: String, name: String, aliases: List<String>, keywords: List<String>): Match? {
         val lowName = name.lowercase()
@@ -63,14 +70,39 @@ object FoodSuggestions {
         if (nameWords.any { it.startsWith(text) }) return Match(3)
         aliases.firstOrNull { alias -> words(alias).any { it.startsWith(text) } }?.let { return Match(4, it) }
         if (keywords.any { it.lowercase().startsWith(text) }) return Match(5)
-        if (text.length < MIN_TYPO_LENGTH || ' ' in text) return null
-        if ((nameWords + keywords.flatMap(::words)).any { closeTo(text, it) }) return Match(6)
-        return aliases.firstOrNull { alias -> words(alias).any { closeTo(text, it) } }?.let { Match(6, it) }
+        val typed = words(text)
+        if (hasTypoOf(typed, nameWords)) return Match(6)
+        return aliases.firstOrNull { hasTypoOf(typed, words(it)) }?.let { Match(7, it) }
     }
 
-    /** True when the [word], or its start, has one change from the [text]. */
-    private fun closeTo(text: String, word: String): Boolean =
-        changes(text, word) <= 1 || (word.length > text.length && changes(text, word.take(text.length)) <= 1)
+    /**
+     * True when the [typed] words are the [target] words of a name or an alias with a typo in one word:
+     * - one typed word is one of the target words with a typo ([isTypoOf]); or
+     * - more than one typed word: the target has the same number of words, in the same order, and each typed word is
+     *   the target word at its position, but exactly one, which is that target word with a typo ("penut butter").
+     */
+    private fun hasTypoOf(typed: List<String>, target: List<String>): Boolean {
+        if (typed.size == 1) return target.any { isTypoOf(typed[0], it) }
+        if (typed.size != target.size) return false
+        val wrong = typed.indices.filter { typed[it] != target[it] }
+        return wrong.size == 1 && isTypoOf(typed[wrong[0]], target[wrong[0]])
+    }
+
+    /**
+     * True when the [typed] word is the whole [word], or the word without an "s" at its end, with one typo. The two
+     * have the same first letter. A typo is one letter that is added, missing, or in the place of the letter next to
+     * it, for a typed word of 4 or more characters, or one letter that is changed, for a typed word of 6 or more
+     * characters.
+     */
+    private fun isTypoOf(typed: String, word: String): Boolean {
+        fun oneTypo(target: String): Boolean {
+            if (target.isEmpty() || typed[0] != target[0] || changes(typed, target) != 1) return false
+            val changed = typed.length == target.length && typed.indices.count { typed[it] != target[it] } == 1
+            return typed.length >= if (changed) MIN_CHANGED_LENGTH else MIN_TYPO_LENGTH
+        }
+        if (typed.length < MIN_TYPO_LENGTH) return false
+        return oneTypo(word) || (word.endsWith('s') && oneTypo(word.dropLast(1)))
+    }
 
     /** The number of letters to add, remove, change, or swap with the next letter to make [b] from [a]. */
     internal fun changes(a: String, b: String): Int {
@@ -136,11 +168,26 @@ object FoodSuggestions {
     }
 
     /**
-     * True when the [name] can be a name for the [food]: a word of the name is a word of the name of the food, of an
-     * alias, or of a keyword. "Cheddar" fits the food "Cheese" with the keyword "cheddar". "Bread" does not fit "Milk".
+     * True when a product with the [food] keeps it after its name changes to [name]. The product keeps the food when
+     * the new name is the same food in other words, and loses it when the new name is a different food, a different
+     * form of the food, or a form that the food is not. The words, the terms, the forms, and the described words are
+     * those of [FoodMatch]. One of these is necessary:
+     * 1. The words of the name are the words of the name of the food, or of one of its aliases ("Hams", "Cheddar").
+     * 2. A name or an alias of a food of the table is in the name, and the words of the name identify the [food]
+     *    among the foods of all categories, with the rule for a scanned product ([FoodMatch.find]). Thus:
+     *    - a longer name of a different food removes the food ("Peanut butter" for "Butter");
+     *    - the name of a second food removes it ("Butter chicken", "Pasta with eggs", "Rice pudding");
+     *    - a word that describes a different form removes it ("Fresh ham" for the canned ham);
+     *    - a negated word of its subtitle removes it ("Egg pasta" for "Pasta, dry, without eggs");
+     *    - a food with no other form keeps other words ("Salted butter");
+     *    - a food with other forms stays only when the words select its form ("Waitrose sliced ham" for the ham from
+     *      the deli, but not "Raw ham" for the canned ham).
+     * 3. No name or alias of a food of the table is in the name, and each word of the name is a word of the subtitle
+     *    of the food that is not negated and not a glue word ("Halibut" for "Lean fish: cod, flounder, haddock,
+     *    halibut").
+     *
+     * The keywords of the food alone do not keep it: "Egg" does not fit "Eggplant", and "Flour" does not fit "Whole
+     * wheat bread". A name with no words fits no food.
      */
-    fun fits(food: Food, name: String): Boolean {
-        val known = (words(food.name) + food.aliases.flatMap(::words) + food.keywords.flatMap(::words)).toSet()
-        return words(name).any { it in known }
-    }
+    fun fits(food: Food, name: String, foods: FoodTable): Boolean = FoodMatch.keeps(food, name, foods)
 }

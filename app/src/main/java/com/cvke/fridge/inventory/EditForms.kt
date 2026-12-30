@@ -39,12 +39,13 @@ data class ProductForm(
 
     /**
      * The action that saves the form, or null when the name has a problem. The product keeps its food of the table
-     * of foods while the new name fits that food. If not, a name that only one food has gets that food.
+     * of foods while the new name fits that food ([FoodSuggestions.fits]). If not, a name that only one food has gets
+     * that food.
      */
     fun action(product: Product, products: List<Product>, foods: FoodTable): InventoryAction.SaveProduct? {
         if (nameError(product, products) != null) return null
         val cleaned = Names.clean(name)
-        val kept = product.foodId?.let(foods::food)?.takeIf { Names.same(product.name, cleaned) || FoodSuggestions.fits(it, cleaned) }
+        val kept = product.foodId?.let(foods::food)?.takeIf { Names.same(product.name, cleaned) || FoodSuggestions.fits(it, cleaned, foods) }
         val foodId = if (kept != null) kept.id else FoodSuggestions.onlyFoodNamed(cleaned, foods)?.id
         return InventoryAction.SaveProduct(
             product.copy(name = cleaned, category = category, unit = unit, foodId = foodId, note = Notes.clean(note)),

@@ -74,9 +74,9 @@ data class ScannedCode(val barcode: String, val date: CalendarDate? = null, val 
 object ScannedFoods {
     /**
      * The values for a product that Open Food Facts found: the name ([ProductNames]), the category of the tags
-     * ([ProductCategories]), the food that the name clearly names ([FoodMatch]), and the quantity of the package
-     * when it is reliable ([PackQuantity]). With no category from the tags, the category of the food, and then none.
-     * The storage kind is the storage hint of the storage text and the tags of the product ([StorageHints]).
+     * ([ProductCategories]), the food that the name identifies in that category ([FoodMatch]), and the quantity of
+     * the package when it is reliable ([PackQuantity]). With no category from the tags, there is no category and no
+     * food. The storage kind is the storage hint of the storage text and the tags of the product ([StorageHints]).
      */
     fun found(barcode: String, product: LookedUpProduct, foods: FoodTable, hints: StorageHints): Scanned {
         val tagCategory = ProductCategories.of(product.categories)
@@ -86,7 +86,7 @@ object ScannedFoods {
             barcode = barcode,
             source = ScanSource.FOUND,
             name = ProductNames.of(product),
-            category = (tagCategory ?: food?.category)?.key,
+            category = tagCategory?.key,
             foodId = food?.id,
             quantity = pack?.first,
             unit = pack?.second?.key,

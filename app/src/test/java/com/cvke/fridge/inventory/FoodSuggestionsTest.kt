@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The suggestions of the add form: aliases, common foods, the foods of the person, and a wrong letter. */
+/** The suggestions of the add form: aliases, common foods, the foods of the person, and a typo. The food that a name keeps. */
 class FoodSuggestionsTest {
     /** The real table of foods, `spec/foods.json`. The unit tests run in the folder of the `app` module. */
     private val table = FoodTable.decode(File("../spec/foods.json").readText())
@@ -80,12 +80,98 @@ class FoodSuggestionsTest {
         assertEquals(2, FoodSuggestions.changes("bread", "brand"))
     }
 
+    /** Issue 6: a food that is not in the table gets no suggestion for a different food. */
+    @Test
+    fun aTextThatIsNotATypoOfAWholeWordGetsNoSuggestion() {
+        // One changed letter in a short word is a different word: "beef", "cakes".
+        assertEquals(emptyList<String>(), ids("beer"))
+        assertEquals(emptyList<String>(), ids("coke"))
+        // The first letter is different: "mustard", "hake".
+        assertEquals(emptyList<String>(), ids("custard"))
+        assertEquals(emptyList<String>(), ids("sake"))
+        // The start of a longer word is not compared: "bolognese", "fillet", "popsicle", "lychee".
+        assertEquals(emptyList<String>(), ids("bologna"))
+        assertEquals(emptyList<String>(), ids("dill"))
+        assertEquals(emptyList<String>(), ids("Pepsi"))
+        assertEquals(emptyList<String>(), ids("leche"))
+        // A keyword is not compared: "sweetened".
+        assertEquals(emptyList<String>(), ids("sweetener"))
+        // One changed letter in a word of 5 letters.
+        assertEquals(emptyList<String>(), ids("creem cheese"))
+    }
+
+    /** Issue 6: a typo of a name comes first, and a text of two words can have a typo. */
+    @Test
+    fun aTypoOfACommonFoodGetsThatFoodFirst() {
+        assertEquals("fk-195", ids("bred").first())
+        assertEquals("fk-27", ids("mlik").first())
+        assertEquals("fk-297", ids("potatos").first())
+        assertEquals("fk-387", ids("penut butter").first())
+        // The alias "chicken breast" of the boneless chicken breast.
+        val breast = FoodSuggestions.find("chiken breast", emptyList(), table).first() as Suggestion.OfFood
+        assertEquals("fk-117" to "chicken breast", breast.food.id to breast.alias)
+        // A typo of a name comes before a typo of an alias: "Orange juice" before the citrus fruit with the alias "orange".
+        assertEquals(listOf("fk-455", "fk-456", "fk-256"), ids("oragne"))
+        // One changed letter is a typo in a word of 6 or more letters.
+        assertEquals("fk-3", ids("cheeze").first())
+    }
+
     @Test
     fun anAliasConnectsATypedNameToTheFood() {
         assertEquals("fk-33", FoodSuggestions.onlyFoodNamed("Yoghurt", table)?.id)
         val yogurt = checkNotNull(table.food("fk-33"))
-        assertTrue(FoodSuggestions.fits(yogurt, "Greek yoghurt"))
-        assertFalse(FoodSuggestions.fits(yogurt, "Bread"))
+        assertTrue(FoodSuggestions.fits(yogurt, "Greek yoghurt", table))
+        assertFalse(FoodSuggestions.fits(yogurt, "Bread", table))
+    }
+
+    private fun fits(foodId: String, name: String) = FoodSuggestions.fits(checkNotNull(table.food(foodId)), name, table)
+
+    /** Issue 5: a keyword of the old food, or a word after "without" in its subtitle, does not keep the food. */
+    @Test
+    fun aNameForADifferentFoodDoesNotFitTheFood() {
+        // Pasta (dry, without eggs).
+        assertFalse(fits("fk-335", "Eggs"))
+        assertFalse(fits("fk-335", "Pasta with eggs"))
+        // Eggplant, with the keyword "egg".
+        assertFalse(fits("fk-284", "Egg"))
+        // Leftovers (without meat).
+        assertFalse(fits("fk-174", "Raw beef meat"))
+        // Whole wheat bread, with the keyword "flour".
+        assertFalse(fits("fk-461", "Flour"))
+        // Prickly pear, with the keyword "pickle".
+        assertFalse(fits("fk-479", "Pickle"))
+        // Fatty fish, with the keyword "cat".
+        assertFalse(fits("fk-146", "Cat food"))
+        // A longer name of a different food, and the names of two foods.
+        assertFalse(fits("fk-1", "Peanut butter"))
+        assertFalse(fits("fk-1", "Butter chicken"))
+        assertFalse(fits("fk-338", "Rice pudding"))
+    }
+
+    @Test
+    fun aNameForADifferentFormDoesNotFitTheFood() {
+        // The canned ham (180 days) is not a fresh ham, and "raw" does not select the canned ham.
+        assertFalse(fits("fk-82", "Fresh Ham"))
+        assertFalse(fits("fk-82", "Raw Ham"))
+        // The commercial bread is not a homemade bread.
+        assertFalse(fits("fk-195", "Homemade Bread"))
+        // The whole chicken is not chicken thighs.
+        assertFalse(fits("fk-113", "Chicken thighs"))
+    }
+
+    @Test
+    fun aNameForTheSameFoodInOtherWordsFitsTheFood() {
+        // An alias, the name with other letters, and a word of the subtitle.
+        assertTrue(fits("fk-3", "Cheddar"))
+        assertTrue(fits("fk-82", "HAMS"))
+        assertTrue(fits("fk-144", "Halibut"))
+        // A food with no other form keeps words that the table does not have.
+        assertTrue(fits("fk-1", "Salted butter"))
+        // A food with other forms stays when the words select its form.
+        assertTrue(fits("fk-515", "Waitrose Sliced Ham"))
+        assertTrue(fits("fk-27", "Tesco whole milk"))
+        assertTrue(fits("fk-195", "Hovis White Sliced Bread"))
+        assertFalse(fits("fk-195", ""))
     }
 
     @Test

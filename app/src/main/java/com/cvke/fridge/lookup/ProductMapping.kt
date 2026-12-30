@@ -8,7 +8,7 @@ import com.cvke.fridge.inventory.Names
 import java.math.BigDecimal
 
 // The rules that change a product of Open Food Facts into the values of the add form. The shared specification has
-// no rules for this yet. They are in the app as the smallest rules that work, and they must go into the
+// no rules for this yet. They are in the app as the smallest rules that are safe, and they must go into the
 // specification, so that the iOS app fills in the same values. Each rule compares whole words or whole tags, never a
 // part of a word (section 2 of the plan in the cvkefridge repository).
 
@@ -99,19 +99,52 @@ object ProductCategories {
 }
 
 /**
- * Finds the food of the table of foods that a product name clearly names, for the expiry estimate.
+ * Finds the food of the table of foods that the words of a name identify, for the expiry estimate. The words must
+ * identify the food and its form. The result is never a food that the name only can be: no food is better than a
+ * wrong food, because a wrong food can give an estimate that is too long.
  *
- * 1. A food is a candidate when each word of its name is a word of the product name. A word with an "s" at the end is
- *    the same as the word without it ("Eggs" and "egg").
- * 2. When the category tags give a category, only the foods of that category are candidates. "Milk chocolate" is
- *    then not milk.
- * 3. The candidates with the most words in their name stay ("Peanut butter" before "Butter").
- * 4. When these candidates have different names, the name is not clear, and there is no food.
- * 5. When they have the same name, the food with the most other words of the product name in its subtitle and its
- *    keywords is the result. With equal numbers, the first food in the table, which is the usual form of the food.
+ * Words. A word is a sequence of letters and digits, in lower case. A word of more than 3 characters with an "s" at
+ * the end, but not "ss", is the same as the word without it ("Eggs" and "egg"). In a name and in a subtitle, the word
+ * "without" and the words after it, to the next bracket, semicolon, full stop, or the end, are negated words. They are
+ * not words of the text.
+ *
+ * Terms. A term of a food is the set of the words of its name, or of one of its aliases. A term is in a product name
+ * when each of its words is a word of the product name.
+ *
+ * The rule for a product name and the category of its tags ([find]):
+ * 1. With no category from the tags, there is no food. The foods of the category are the permitted foods.
+ * 2. The head terms are the names of the permitted foods that are in the product name, and of these, the names with
+ *    the most words ("Peanut butter" before "Butter"). When no name is in the product name, they are the aliases with
+ *    the most words that are in the product name ("Mature Cheddar" has the alias "cheddar"). A name comes before an
+ *    alias with more words: "Rolled Oats" is the food "Oats".
+ * 3. The forms are the permitted foods that have a head term as their name or as an alias. When two head terms have
+ *    different sets of foods, the name is not clear, and there is no food ("Pork Sausages").
+ * 4. A form with a negated word of its subtitle in the product name is not a form of the product ("Egg pasta" is not
+ *    "Pasta, dry, without eggs").
+ * 5. The named words of a form are the words of its terms that are in the product name. The described words of a
+ *    form are its named words, and the words of the product name that are in its subtitle or its keywords. The
+ *    negated words of the subtitle and the glue words ("and", "in", "or") do not count.
+ * 6. A form is the result only when the words select it from each other form: the described words of the other form
+ *    are a part of its described words, and are fewer. When the two have the same described words, the named words
+ *    decide in the same way: a name or an alias says more than a keyword. If no form is selected, there is no food.
+ *    This is the same for foods of the after-date class "strict" and "check". Nothing other than the words selects a
+ *    form: not the order of the table, not `common`, and not a storage hint.
+ * 7. A food of another category that has a head term is not the result, but its described words count. When they are
+ *    not a part of the described words of the selected form, there is no food ("Fresh Ham" with the tags of canned
+ *    food is not the canned ham).
+ *
+ * The shared specification has no rule for this yet (see the top of this file).
  */
 object FoodMatch {
     private val notWord = Regex("[^\\p{L}\\p{N}]+")
+
+    /** The characters that end the negated words after "without". A comma does not: "without meat, fish, or egg". */
+    private val clauseEnd = Regex("[();.]")
+
+    private const val NEGATION = "without"
+
+    /** Words that connect other words. They say nothing about the form of a food. */
+    private val glue = setOf("a", "an", "and", "as", "etc", "for", "from", "in", "of", "on", "or", "such", "the", "to", "with")
 
     /** The words of a text in lower case. */
     fun words(text: String): List<String> = text.lowercase().split(notWord).filter { it.isNotEmpty() }
@@ -120,22 +153,115 @@ object FoodMatch {
 
     private fun stems(text: String): Set<String> = words(text).mapTo(LinkedHashSet(), ::stem)
 
-    fun find(productName: String, category: Category?, foods: FoodTable): Food? {
-        val words = stems(productName)
+    /** The words of a text, and its negated words. */
+    private class Split(val words: Set<String>, val negated: Set<String>)
+
+    private fun split(text: String): Split {
+        val plain = LinkedHashSet<String>()
+        val negated = LinkedHashSet<String>()
+        text.split(clauseEnd).forEach { clause ->
+            val all = words(clause)
+            val at = all.indexOf(NEGATION)
+            (if (at < 0) all else all.take(at)).mapTo(plain, ::stem)
+            if (at >= 0) all.drop(at + 1).mapTo(negated, ::stem)
+        }
+        return Split(plain, negated - glue)
+    }
+
+    /** A food with its terms, and the words of its subtitle and its keywords. */
+    private class Entry(val food: Food) {
+        val name: Set<String> = stems(food.name)
+        val aliases: List<Set<String>> = food.aliases.map(::stems).filter { it.isNotEmpty() }
+        val terms: List<Set<String>> = listOf(name).filter { it.isNotEmpty() } + aliases
+        private val subtitle: Split by lazy { split(food.subtitle.orEmpty()) }
+
+        /** The negated words of the subtitle. */
+        val negated: Set<String> get() = subtitle.negated
+
+        /** The words of the subtitle that are not negated and not glue words. */
+        val subtitleWords: Set<String> get() = subtitle.words - glue
+
+        /** The words that describe this form: of the subtitle and the keywords. A keyword that repeats a negated word does not. */
+        private val evidence: Set<String> by lazy {
+            subtitleWords + (food.keywords.flatMapTo(HashSet(), ::stems) - subtitle.negated - glue - NEGATION)
+        }
+
+        fun named(words: Set<String>): Set<String> = terms.filter(words::containsAll).flatMapTo(HashSet()) { it }
+
+        fun described(words: Set<String>): Set<String> = named(words) + words.filter { it in evidence }
+    }
+
+    /** The head terms that are in the [words], or an empty set. */
+    private fun heads(words: Set<String>, entries: List<Entry>): Set<Set<String>> {
+        val levels = listOf<(Entry) -> List<Set<String>>>({ listOf(it.name) }, { it.aliases })
+        for (termsOf in levels) {
+            val found = entries.flatMapTo(HashSet(), termsOf).filter { it.isNotEmpty() && words.containsAll(it) }
+            if (found.isNotEmpty()) {
+                val most = found.maxOf { it.size }
+                return found.filterTo(HashSet()) { it.size == most }
+            }
+        }
+        return emptySet()
+    }
+
+    /** True when the [words] select the form [first] and not the form [second]. */
+    private fun selects(words: Set<String>, first: Entry, second: Entry): Boolean {
+        val described = first.described(words)
+        val other = second.described(words)
+        if (described != other) return described.containsAll(other)
+        val named = first.named(words)
+        val otherNamed = second.named(words)
+        return named != otherNamed && named.containsAll(otherNamed)
+    }
+
+    /**
+     * The food that the [words] identify among the [permitted] foods, or null. The [others] are the foods that
+     * cannot be the result.
+     */
+    private fun identified(words: Set<String>, permitted: List<Entry>, others: List<Entry>): Food? {
         if (words.isEmpty()) return null
-        val candidates = foods.foods.filter { food ->
-            val nameWords = stems(food.name)
-            (category == null || food.category == category) && nameWords.isNotEmpty() && words.containsAll(nameWords)
+        val heads = heads(words, permitted)
+        if (heads.isEmpty()) return null
+        val forms = heads.map { head -> permitted.filter { head in it.terms } }.distinct().singleOrNull() ?: return null
+        fun possible(entry: Entry) = entry.negated.none(words::contains)
+        val possibleForms = forms.filter(::possible)
+        val selected = possibleForms.firstOrNull { form -> possibleForms.all { it === form || selects(words, form, it) } } ?: return null
+        val described = selected.described(words)
+        val contradicted = others.any { other ->
+            heads.any { it in other.terms } && possible(other) && !described.containsAll(other.described(words))
         }
-        if (candidates.isEmpty()) return null
-        val most = candidates.maxOf { stems(it.name).size }
-        val best = candidates.filter { stems(it.name).size == most }
-        if (best.map { Names.clean(it.name).lowercase() }.distinct().size > 1) return null
-        // maxBy gives the first food with the highest number.
-        return best.maxBy { food ->
-            val other = (food.keywords + listOfNotNull(food.subtitle)).flatMap(::stems).toSet() - stems(food.name)
-            other.count { it in words }
-        }
+        return if (contradicted) null else selected.food
+    }
+
+    /**
+     * The food that a product name identifies with the category of its tags, or null. The comment of [FoodMatch] has
+     * the rule. With no [category], the result is null: the name alone can be a food of a different kind ("Chicken
+     * in Jelly Cat Food" is not chicken).
+     */
+    fun find(productName: String, category: Category?, foods: FoodTable): Food? {
+        if (category == null) return null
+        val (permitted, others) = foods.foods.map(::Entry).partition { it.food.category == category }
+        return identified(split(productName).words, permitted, others)
+    }
+
+    /**
+     * True when a product with the [food] keeps it after its name changes to [name]:
+     * 1. the words of the name are the words of the name of the food, or of one of its aliases; or
+     * 2. a term of a food of the table is in the name, and the rule of [find] gives the [food] for the name, with
+     *    the foods of all categories as the permitted foods; or
+     * 3. no term of a food of the table is in the name, and each word of the name is a word of the subtitle of the
+     *    food that is not negated and not a glue word ("Halibut" for "Lean fish: cod, flounder, haddock, halibut").
+     *
+     * A name with no words keeps no food.
+     */
+    fun keeps(food: Food, name: String, foods: FoodTable): Boolean {
+        val words = split(name).words
+        if (words.isEmpty()) return false
+        val own = Entry(food)
+        if (own.terms.any { it == words }) return true
+        val all = foods.foods.map(::Entry)
+        if (all.any { entry -> entry.terms.any(words::containsAll) }) return identified(words, all, emptyList())?.id == food.id
+        return own.subtitleWords.containsAll(words)
     }
 }
 

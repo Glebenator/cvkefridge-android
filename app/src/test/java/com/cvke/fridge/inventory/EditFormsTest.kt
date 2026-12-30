@@ -13,6 +13,7 @@ import com.cvke.fridge.core.NoFreezeReason
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -38,6 +39,36 @@ class EditFormsTest {
         assertEquals(butter.copy(name = "Salted butter", category = Category.OTHER, unit = MeasureUnit.PACK), saved)
         assertNull(ProductForm("Margarine", Category.DAIRY, MeasureUnit.G).action(butter, products, foods)?.product?.foodId)
         assertEquals("f-butter", ProductForm("butter", Category.DAIRY, null).action(milk, listOf(milk), foods)?.product?.foodId)
+    }
+
+    /** Issue 5, with the real table of foods: a product loses its food when its new name is a different food or form. */
+    @Test
+    fun aNewNameForADifferentFoodOrFormRemovesTheFoodOfTheProduct() {
+        val table = FoodTable.decode(File("../spec/foods.json").readText())
+        fun renamed(oldName: String, foodId: String, newName: String): String? {
+            val product = Product("p-1", oldName, Category.OTHER, null, null, foodId)
+            return checkNotNull(ProductForm(newName, Category.OTHER, null).action(product, listOf(product), table)).product.foodId
+        }
+        // The canned ham (180 days) does not stay for a fresh or a raw ham.
+        assertNull(renamed("Ham", "fk-82", "Fresh Ham"))
+        assertNull(renamed("Ham", "fk-82", "Raw Ham"))
+        // "Pasta, dry, without eggs" does not stay for a pasta with eggs.
+        assertNull(renamed("Pasta", "fk-335", "Pasta with eggs"))
+        // The commercial bread does not stay for a homemade bread.
+        assertNull(renamed("Bread", "fk-195", "Homemade Bread"))
+        // "Peanut butter" is not butter. The table has three foods with the name, so the product gets no food.
+        assertNull(renamed("Butter", "fk-1", "Peanut butter"))
+        // The six cases of the issue.
+        assertNull(renamed("Pasta", "fk-335", "Eggs"))
+        assertEquals("fk-21", renamed("Eggplant", "fk-284", "Egg"))
+        assertNull(renamed("Leftovers", "fk-174", "Raw beef meat"))
+        assertNull(renamed("Whole wheat bread", "fk-461", "Flour"))
+        assertEquals("fk-353", renamed("Prickly pear", "fk-479", "Pickle"))
+        assertNull(renamed("Fatty fish", "fk-146", "Cat food"))
+        // The same food in other words stays, and the same name with other letters.
+        assertEquals("fk-3", renamed("Cheese", "fk-3", "Cheddar"))
+        assertEquals("fk-1", renamed("Butter", "fk-1", "Lurpak salted butter"))
+        assertEquals("fk-82", renamed("Ham from the can", "fk-82", "ham  from the CAN"))
     }
 
     @Test

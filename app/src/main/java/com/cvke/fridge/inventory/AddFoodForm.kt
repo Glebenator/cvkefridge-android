@@ -66,12 +66,13 @@ data class AddFoodForm(
     fun food(products: List<Product>, foods: FoodTable): Food? = (product(products)?.let { it.foodId } ?: foodId)?.let(foods::food)
 
     /**
-     * The form after the person typed in the name field. The food of the form stays while the name fits it. A name
-     * that only one food of the table has gets that food. A food gives its category, if the person did not select one.
-     * A change of the food gives the storage area of the food ([withUsualArea]).
+     * The form after the person typed in the name field. The food of the form stays while the name is the same name
+     * with other capital letters or spaces, or fits the food ([FoodSuggestions.fits]). If not, a name that only one
+     * food of the table has gets that food. A food gives its category, if the person did not select one. A change of
+     * the food gives the storage area of the food ([withUsualArea]).
      */
     fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
-        val kept = foodId?.let(foods::food)?.takeIf { FoodSuggestions.fits(it, text) }
+        val kept = foodId?.let(foods::food)?.takeIf { Names.same(name, text) || FoodSuggestions.fits(it, text, foods) }
         val food = kept ?: FoodSuggestions.onlyFoodNamed(text, foods)
         // A note that came from a selected product goes away with its name.
         return copy(

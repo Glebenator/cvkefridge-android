@@ -13,6 +13,7 @@ import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -65,6 +66,32 @@ class AddFoodFormTest {
         assertEquals("f-hard", selected.withName("Cheddar", foods, areas).foodId)
         assertNull(selected.withName("Bread", foods, areas).foodId)
         assertNull(selected.withName("", foods, areas).foodId)
+    }
+
+    /** Issue 5, with the real table of foods: the food of a suggestion goes away when the name becomes a different food. */
+    @Test
+    fun aNameForADifferentFoodRemovesTheFoodAndThenTheNameIsLookedUp() {
+        val table = FoodTable.decode(File("../spec/foods.json").readText())
+        fun renamed(foodId: String, name: String): String? =
+            AddFoodForm().withSuggestion(Suggestion.OfFood(checkNotNull(table.food(foodId))), table, areas).withName(name, table, areas).foodId
+        // The six cases of the issue. A name that only one food has gets that food: "egg" is an alias of the eggs in
+        // the shell, and "pickle" of the pickles.
+        assertNull(renamed("fk-335", "Eggs"))
+        assertEquals("fk-21", renamed("fk-284", "Egg"))
+        assertNull(renamed("fk-174", "Raw beef meat"))
+        assertNull(renamed("fk-461", "Flour"))
+        assertEquals("fk-353", renamed("fk-479", "Pickle"))
+        assertNull(renamed("fk-146", "Cat food"))
+        // "Rice" and then "Rice pudding": the white rice (730 days) does not stay.
+        val rice = AddFoodForm().withSuggestion(Suggestion.OfFood(checkNotNull(table.food("fk-338"))), table, areas)
+        assertEquals("fk-338", rice.withName("rice ", table, areas).foodId)
+        assertNull(rice.withName("Rice pudding", table, areas).foodId)
+        assertNull(rice.withName("Rice p", table, areas).foodId)
+        // The whole chicken becomes the chicken thighs, from the alias.
+        assertEquals("fk-118", renamed("fk-113", "Chicken thighs"))
+        // The same food in other words stays.
+        assertEquals("fk-3", renamed("fk-3", "Cheddar"))
+        assertEquals("fk-1", renamed("fk-1", "Salted butter"))
     }
 
     @Test
