@@ -65,7 +65,7 @@ data class TakeSource(val name: String, val unit: MeasureUnit?, val firstQuantit
                 inventory.goodUntilDates(foods)::of,
             )
             val first = batches.firstOrNull() ?: return null
-            return TakeSource(product.name, product.unit, first.quantity, batches.sumOf { it.quantity })
+            return TakeSource(product.name, product.unit, first.quantity, Quantities.total(batches) { it.quantity })
         }
     }
 }

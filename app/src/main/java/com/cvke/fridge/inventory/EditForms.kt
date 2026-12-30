@@ -12,6 +12,7 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import java.util.Locale
 
 /**
  * What the person typed and selected in the form that edits a product.
@@ -175,9 +176,9 @@ data class BatchForm(
     }
 
     companion object {
-        /** The form that shows the batch as it is. */
-        fun of(batch: Batch, decimalSeparator: Char) = BatchForm(
-            quantity = QuantityText.format(batch.quantity, decimalSeparator),
+        /** The form that shows the batch as it is, with the quantity text in the digits of the [locale]. */
+        fun of(batch: Batch, locale: Locale) = BatchForm(
+            quantity = QuantityText.format(batch.quantity, locale),
             storageAreaId = batch.storageAreaId,
             dateAdded = batch.dateAdded,
             expiry = ExpiryInput.of(batch.expiry),

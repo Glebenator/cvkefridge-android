@@ -94,12 +94,14 @@ object PrintedDates {
 
     /**
      * The candidates in the [lines]: the dates with a label word for an expiry date first, then the dates with no label
-     * word, each group in the order of the text. Each date is in the list one time. [order] puts the two dates of
-     * `03/04/26` in the order of the locale.
+     * word, each group in the order of the text. Each date is in the list one time. When the text gives a date more than
+     * one time, the candidate with a label word stays. When it gives a date with two different label words, the first
+     * one in the text stays. [order] puts the two dates of `03/04/26` in the order of the locale.
      */
     fun read(lines: List<String>, today: CalendarDate, order: DateOrder): List<DateCandidate> {
         val found = lines.map { findDates(it, today, order) }
-        val limit = checkNotNull(today.plusDays(-LONG_AGO_DAYS))
+        // Near the first date of the calendar, the limit is before year 1. Then no date is long ago.
+        val limit = today.plusDays(-LONG_AGO_DAYS)
         val candidates = mutableListOf<DateCandidate>()
         found.forEachIndexed { index, dates ->
             val line = lines[index]
@@ -130,12 +132,13 @@ object PrintedDates {
                         labelWords = label?.second?.trim(),
                         monthOnly = value.monthOnly,
                         yearAssumed = value.yearAssumed,
-                        longAgo = value.date < limit,
+                        longAgo = limit != null && value.date < limit,
                     )
                 }
             }
         }
-        return candidates.distinctBy { it.date }.sortedBy { if (it.kind == DateKind.UNKNOWN) 1 else 0 }
+        // The sort is stable and comes first, so that for each date the first candidate with a label word stays.
+        return candidates.sortedBy { if (it.kind == DateKind.UNKNOWN) 1 else 0 }.distinctBy { it.date }
     }
 
     /** One date of a text. */

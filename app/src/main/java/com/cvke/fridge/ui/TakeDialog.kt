@@ -37,7 +37,6 @@ import com.cvke.fridge.inventory.TakeCheck
 import com.cvke.fridge.inventory.TakeRequest
 import com.cvke.fridge.inventory.TakeSource
 import com.cvke.fridge.inventory.leavesUnopenedRest
-import java.text.DecimalFormatSymbols
 
 /**
  * The dialog that records a quantity of a food as used or as thrown away. The field starts with all of the oldest
@@ -64,7 +63,7 @@ fun TakeDialog(
     }
     val locale = LocalConfiguration.current.locales[0]
     var text by rememberSaveable(request) {
-        mutableStateOf(QuantityText.format(source.firstQuantity, DecimalFormatSymbols.getInstance(locale).decimalSeparator))
+        mutableStateOf(QuantityText.format(source.firstQuantity, locale))
     }
     var checked by rememberSaveable(request) { mutableStateOf(false) }
     val check = source.check(text)

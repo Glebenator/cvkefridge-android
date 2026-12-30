@@ -81,7 +81,6 @@ import com.cvke.fridge.lookup.Scanned
 import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.BrandSpinner
-import java.text.DecimalFormatSymbols
 import java.util.UUID
 
 /**
@@ -157,7 +156,6 @@ fun AddFoodScreen(
     val areas = ready.inventory.storageAreas
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
-    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
     val token = rememberSaveable { UUID.randomUUID().toString() }
     var form by rememberSaveable(stateSaver = AddFoodFormSaver) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)
@@ -165,7 +163,7 @@ fun AddFoodScreen(
         mutableStateOf(
             when {
                 existing != null && screen.again ->
-                    AddFoodForm.again(existing, AddAgain.values(ready.inventory, existing.id), area, separator)
+                    AddFoodForm.again(existing, AddAgain.values(ready.inventory, existing.id), area, locale)
                 existing != null -> AddFoodForm(
                     name = existing.name,
                     storageAreaId = area,
@@ -173,7 +171,7 @@ fun AddFoodScreen(
                     expiry = AddFoodForm.scannedExpiry(scan),
                     dateType = AddFoodForm.scannedDateType(scan),
                 )
-                scan != null -> AddFoodForm.scanned(scan, area, separator).withUsualArea(ready.foods, areas)
+                scan != null -> AddFoodForm.scanned(scan, area, locale).withUsualArea(ready.foods, areas)
                 else -> AddFoodForm(storageAreaId = area)
             },
         )
@@ -319,7 +317,7 @@ fun AddFoodScreen(
                         // A product that the person had before, and each recent food, gets its storage area and its
                         // usual quantity.
                         val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { recent || it.id !in inStock }
-                        form = if (product == null) selected else selected.again(AddAgain.values(ready.inventory, product.id), separator)
+                        form = if (product == null) selected else selected.again(AddAgain.values(ready.inventory, product.id), locale)
                     },
                 )
             }

@@ -11,6 +11,7 @@ import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.lookup.Scanned
+import java.util.Locale
 
 /** Why a name in a form is not good. */
 enum class NameError { EMPTY, TOO_LONG, IN_USE }
@@ -190,12 +191,12 @@ data class AddFoodForm(
      * The form for a product that the person had before: the storage area of its newest batch and its usual quantity,
      * when they are known, and the estimated date. A date of an earlier batch is never used.
      *
-     * @param decimalSeparator The decimal sign of the locale, for the quantity text.
+     * @param locale The locale of the device, for the digits and the decimal sign of the quantity text.
      */
-    fun again(values: AgainValues, decimalSeparator: Char): AddFoodForm = copy(
+    fun again(values: AgainValues, locale: Locale): AddFoodForm = copy(
         storageAreaId = values.storageAreaId ?: storageAreaId,
         areaKept = areaKept || values.storageAreaId != null,
-        quantity = values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
+        quantity = values.quantity?.let { QuantityText.format(it, locale) } ?: quantity,
         expiry = ExpiryInput.Suggested,
         dateType = null,
     )
@@ -225,16 +226,16 @@ data class AddFoodForm(
          * starts as the printed date of the barcode ([scannedExpiry]) with its date type ([scannedDateType]), or as
          * the estimated date.
          *
-         * @param decimalSeparator The decimal sign of the locale, for the quantity text.
+         * @param locale The locale of the device, for the digits and the decimal sign of the quantity text.
          */
-        fun scanned(scan: Scanned, storageAreaId: String, decimalSeparator: Char): AddFoodForm {
+        fun scanned(scan: Scanned, storageAreaId: String, locale: Locale): AddFoodForm {
             val unit = scan.unit?.let(MeasureUnit::fromKey)
             val pack = scan.quantity?.takeIf { unit != null }
             return AddFoodForm(
                 name = scan.name,
                 foodId = scan.foodId,
                 category = scan.category?.let(Category::fromKey) ?: Category.OTHER,
-                quantity = pack?.let { QuantityText.format(it, decimalSeparator) } ?: DEFAULT_QUANTITY,
+                quantity = pack?.let { QuantityText.format(it, locale) } ?: DEFAULT_QUANTITY,
                 unit = if (pack != null) unit else MeasureUnit.PCS,
                 storageAreaId = storageAreaId,
                 hintKind = scan.storageKind?.let(StorageKind::fromKey),
@@ -249,7 +250,7 @@ data class AddFoodForm(
          * The form that adds a batch to a product that the person had before ("Add again"). [startArea] is the storage
          * area when the product has no known storage area.
          */
-        fun again(product: Product, values: AgainValues, startArea: String, decimalSeparator: Char): AddFoodForm =
+        fun again(product: Product, values: AgainValues, startArea: String, locale: Locale): AddFoodForm =
             AddFoodForm(
                 name = product.name,
                 foodId = product.foodId,
@@ -257,7 +258,7 @@ data class AddFoodForm(
                 unit = product.unit,
                 storageAreaId = startArea,
                 note = product.note.orEmpty(),
-            ).again(values, decimalSeparator)
+            ).again(values, locale)
 
         /**
          * The storage area of a new form: the storage area of the last batch that the person added, then the storage

@@ -16,6 +16,7 @@ import com.cvke.fridge.lookup.Scanned
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 /** The form that adds food: the food of a name, the estimated date, and what the form saves. */
 class AddFoodFormTest {
@@ -124,7 +125,7 @@ class AddFoodFormTest {
         assertEquals("Opened", typed.note)
         assertEquals("Opened", typed.withSuggestion(Suggestion.OfProduct(jam), foods, areas).note)
         // "Add again" also puts the note in the field.
-        assertEquals("For the cake", AddFoodForm.again(jam, AgainValues(null, null), "fridge", '.').note)
+        assertEquals("For the cake", AddFoodForm.again(jam, AgainValues(null, null), "fridge", Locale.ROOT).note)
 
         // The action has the cleaned note, or null for an empty field.
         assertEquals("Opened", AddFoodForm(name = "Jam", note = " Opened \n").action(all, areas, foods, today)?.note)
@@ -189,14 +190,14 @@ class AddFoodFormTest {
     @Test
     fun aScanWithAFoodGetsTheAreaOfItsUsualStorageKind() {
         val scan = Scanned("1", ScanSource.FOUND, "Skippy", "condiment", "f-peanut")
-        assertEquals("pantry-1", AddFoodForm.scanned(scan, "fridge", '.').withUsualArea(foods, areas).storageAreaId)
+        assertEquals("pantry-1", AddFoodForm.scanned(scan, "fridge", Locale.ROOT).withUsualArea(foods, areas).storageAreaId)
     }
 
     @Test
     fun theStorageHintOfAScanComesBeforeTheUsualStorageKindOfTheFood() {
         // The name gives peanut butter, which is usually in the pantry. The scan says that this product is frozen.
         val scan = Scanned("1", ScanSource.FOUND, "Peanut butter ice", "other", "f-peanut", storageKind = "freezer")
-        val form = AddFoodForm.scanned(scan, "fridge", '.').withUsualArea(foods, areas)
+        val form = AddFoodForm.scanned(scan, "fridge", Locale.ROOT).withUsualArea(foods, areas)
         assertEquals("freezer", form.storageAreaId)
         // The hint stays when the person changes the name, and when the name has no food.
         assertEquals("freezer", form.withName("Butter", foods, areas).storageAreaId)
@@ -206,7 +207,7 @@ class AddFoodFormTest {
         // A hint for a kind with no storage area keeps the start area.
         val noPantry = listOf(StorageArea.fridge, StorageArea.freezer)
         val pantryScan = Scanned("2", ScanSource.FOUND, "Cereal", storageKind = "pantry")
-        assertEquals("freezer", AddFoodForm.scanned(pantryScan, "freezer", '.').withUsualArea(foods, noPantry).storageAreaId)
+        assertEquals("freezer", AddFoodForm.scanned(pantryScan, "freezer", Locale.ROOT).withUsualArea(foods, noPantry).storageAreaId)
         // The next form has no hint.
         assertNull(form.next().hintKind)
     }
@@ -214,7 +215,7 @@ class AddFoodFormTest {
     @Test
     fun theStorageTextOfAScanGoesIntoTheActionAndTheFormHasTheStorageTips() {
         val scan = Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter", storageText = "Keep at max. 7°C.")
-        val form = AddFoodForm.scanned(scan, "fridge", '.')
+        val form = AddFoodForm.scanned(scan, "fridge", Locale.ROOT)
         assertEquals("Keep at max. 7°C.", form.action(products, areas, foods, today)?.storageText)
         val advice = checkNotNull(form.storageAdvice(products, foods))
         assertEquals("Keep at max. 7°C.", advice.packageText)
@@ -236,7 +237,7 @@ class AddFoodFormTest {
     @Test
     fun aScanFillsInTheFormAndTheBarcodeGoesIntoTheAction() {
         val scan = Scanned("3017620422003", ScanSource.FOUND, "Nutella", "condiment", null, 400_000, "g")
-        val form = AddFoodForm.scanned(scan, "pantry-1", ',')
+        val form = AddFoodForm.scanned(scan, "pantry-1", Locale.GERMANY)
         assertEquals(
             AddFoodForm(
                 name = "Nutella",
@@ -250,22 +251,22 @@ class AddFoodFormTest {
         )
         assertEquals("3017620422003", form.action(products, areas, foods, today)?.barcode)
         // The quantity has the decimal sign of the locale.
-        assertEquals("1,5", AddFoodForm.scanned(scan.copy(quantity = 1_500, unit = "l"), "fridge", ',').quantity)
+        assertEquals("1,5", AddFoodForm.scanned(scan.copy(quantity = 1_500, unit = "l"), "fridge", Locale.GERMANY).quantity)
         // The next form has no barcode.
         assertNull(form.next().barcode)
     }
 
     @Test
     fun aScanWithNoValuesKeepsTheStartValuesAndTheBarcode() {
-        val notFound = AddFoodForm.scanned(Scanned("5449000000996", ScanSource.NOT_FOUND), "fridge", '.')
+        val notFound = AddFoodForm.scanned(Scanned("5449000000996", ScanSource.NOT_FOUND), "fridge", Locale.ROOT)
         assertEquals(AddFoodForm(storageAreaId = "fridge", barcode = "5449000000996"), notFound)
         // A quantity with no unit is not reliable.
-        assertEquals("1", AddFoodForm.scanned(Scanned("1", ScanSource.FOUND, "Rice", quantity = 500_000), "fridge", '.').quantity)
+        assertEquals("1", AddFoodForm.scanned(Scanned("1", ScanSource.FOUND, "Rice", quantity = 500_000), "fridge", Locale.ROOT).quantity)
     }
 
     @Test
     fun theFoodOfAScanGivesTheEstimatedDate() {
-        val scanned = AddFoodForm.scanned(Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter"), "fridge", '.')
+        val scanned = AddFoodForm.scanned(Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter"), "fridge", Locale.ROOT)
         assertEquals(estimated("2026-12-12"), scanned.estimate(products, areas, foods, today))
         assertEquals(estimated("2026-12-12"), scanned.action(products, areas, foods, today)?.expiry)
     }
@@ -273,13 +274,13 @@ class AddFoodFormTest {
     @Test
     fun thePrintedDateOfAGs1BarcodeIsThePrintedDateOfTheForm() {
         val scan = Scanned("1", ScanSource.FOUND, "Président Butter", "dairy", "f-butter", printedDate = "2027-01-31", printedDateKind = DateKind.BEST_BEFORE)
-        val scanned = AddFoodForm.scanned(scan, "fridge", '.')
+        val scanned = AddFoodForm.scanned(scan, "fridge", Locale.ROOT)
         assertEquals(ExpiryInput.Printed(checkNotNull(CalendarDate.parse("2027-01-31"))), scanned.expiry)
         // The action saves a printed date, as a typed date, with the date type that the barcode gives.
         assertEquals(DateType.BEST_BEFORE, scanned.dateType)
         assertEquals(ExpiryDate(date("2027-01-31"), ExpirySource.PRINTED, DateType.BEST_BEFORE), scanned.action(products, areas, foods, today)?.expiry)
         // The expiration date of a barcode is a use-by date (ADR 0014).
-        val expiration = AddFoodForm.scanned(scan.copy(printedDateKind = DateKind.EXPIRATION), "fridge", '.')
+        val expiration = AddFoodForm.scanned(scan.copy(printedDateKind = DateKind.EXPIRATION), "fridge", Locale.ROOT)
         assertEquals(ExpiryDate(date("2027-01-31"), ExpirySource.PRINTED, DateType.USE_BY), expiration.action(products, areas, foods, today)?.expiry)
         // A text that is not a date gives the estimated date, and no date type.
         assertEquals(ExpiryInput.Suggested, AddFoodForm.scannedExpiry(scan.copy(printedDate = "2027-02-30")))

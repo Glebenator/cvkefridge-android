@@ -192,6 +192,38 @@ class PrintedDatesTest {
         assertEquals(DateKind.BEST_BEFORE to "13.03.2027", candidate.kind to candidate.text)
     }
 
+    @Test
+    fun forADateThatIsInTheTextTwoTimesTheCandidateWithALabelStays() {
+        val after = PrintedDates.read(listOf("2026-11-18", "", "Use by 2026-11-18"), today, DateOrder.DAY_FIRST).single()
+        assertEquals(Triple("2026-11-18", DateKind.USE_BY, "Use by"), Triple(after.date.text, after.kind, after.labelWords))
+        val before = PrintedDates.read(listOf("Use by 2026-11-18", "", "2026-11-18"), today, DateOrder.DAY_FIRST).single()
+        assertEquals(Triple("2026-11-18", DateKind.USE_BY, "Use by"), Triple(before.date.text, before.kind, before.labelWords))
+        assertEquals(listOf(DateKind.BEST_BEFORE), read("03.04.27", "Best before 03.04.27").map { it.kind }.distinct())
+    }
+
+    @Test
+    fun theLabelledDatesComeFirstInTheOrderOfTheTextThenTheDatesWithNoLabel() {
+        // 1 and 5 December have no label. 3 December has no label first and a label later. 2 and 4 December have a label.
+        val candidates = read("2026-12-01", "x", "2026-12-03", "x", "EXP 2026-12-02", "x", "2026-12-05", "x", "BB 2026-12-04", "x", "Use by 2026-12-03")
+        assertEquals(
+            listOf("2026-12-02", "2026-12-04", "2026-12-03", "2026-12-01", "2026-12-05"),
+            candidates.map { it.date.text },
+        )
+        assertEquals(
+            listOf(DateKind.EXPIRATION, DateKind.BEST_BEFORE, DateKind.USE_BY, DateKind.UNKNOWN, DateKind.UNKNOWN),
+            candidates.map { it.kind },
+        )
+    }
+
+    @Test
+    fun theFirstDateOfTheCalendarGivesNoError() {
+        val first = date("0001-01-01")
+        assertEquals(emptyList<DateCandidate>(), PrintedDates.read(emptyList(), first, DateOrder.DAY_FIRST))
+        // A date with no year near the first date of the calendar: the year before year 1 does not exist.
+        PrintedDates.read(listOf("Use by 12 mar", "BB 31 dec", "EXP 02/01"), first, DateOrder.DAY_FIRST)
+        PrintedDates.read(listOf("Use by 01/02/0001"), date("0001-01-15"), DateOrder.DAY_FIRST)
+    }
+
     private companion object {
         fun date(text: String) = checkNotNull(CalendarDate.parse(text))
     }
