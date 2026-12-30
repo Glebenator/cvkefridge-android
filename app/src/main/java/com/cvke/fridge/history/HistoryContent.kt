@@ -5,6 +5,7 @@ import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Outcome
+import com.cvke.fridge.inventory.Quantities
 
 /**
  * One use or one throw away of a batch, as the history shows it: the history entry of the core with the name, the
@@ -201,7 +202,7 @@ data class HistoryContent(
         /** One sum for each unit, in the order of [MeasureUnit]. The sum of the products with no unit is last. */
         fun totals(lines: List<HistoryLine>): List<QuantityTotal> = lines
             .groupBy { it.unit }
-            .map { (unit, group) -> QuantityTotal(unit, group.sumOf { it.quantity }) }
+            .map { (unit, group) -> QuantityTotal(unit, Quantities.total(group) { it.quantity }) }
             .sortedBy { it.unit?.ordinal ?: Int.MAX_VALUE }
 
         /**

@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /** The values of "Add again" and the list of recent foods, from a change log. */
 class AddAgainTest {
@@ -71,6 +72,21 @@ class AddAgainTest {
     }
 
     @Test
+    fun theStartQuantityOfAVeryLargeBatchStopsAtTheLargestNumber() {
+        // Only damaged or unusual stored data has such quantities: the form limit is 99999.999. The batch had the
+        // largest quantity, gave 1, and then an edit gave it the largest quantity again.
+        val large = Batch("x1", "salt", Long.MAX_VALUE, "fridge", date("2026-11-01"), null)
+        val log = inventoryLog + listOf(
+            ChangeBody.BatchAdded(large),
+            ChangeBody.BatchUsed("x1", 1, date("2026-11-02")),
+            ChangeBody.BatchEdited("x1", Long.MAX_VALUE, "fridge", large.dateAdded, null, null, null, null),
+        ).mapIndexed { index, body -> Change("x$index", 100L + index, "test", body) }
+        val replayed = Inventory.replay(log)
+        assertEquals(Long.MAX_VALUE, replayed.batches.single { it.id == "x1" }.quantity)
+        assertEquals(AgainValues("fridge", Long.MAX_VALUE), AddAgain.values(replayed, "salt"))
+    }
+
+    @Test
     fun withTheSameNumberOfBatchesTheNewerQuantityWins() {
         assertEquals(AgainValues("fridge", 2_000), AddAgain.values(inventory, "tea"))
         assertEquals(3_000L, AddAgain.usualQuantity(listOf(3_000, 1_000, 1_000, 3_000)))
@@ -115,7 +131,7 @@ class AddAgainTest {
     @Test
     fun theFormOfAddAgainHasTheValuesAndAnEstimateFromToday() {
         val milk = inventory.products.single { it.id == "milk" }
-        val form = AddFoodForm.again(milk, AddAgain.values(inventory, "milk"), startArea = "fridge", decimalSeparator = ',')
+        val form = AddFoodForm.again(milk, AddAgain.values(inventory, "milk"), startArea = "fridge", locale = Locale.GERMANY)
         assertEquals("Milk", form.name)
         assertEquals("freezer", form.storageAreaId)
         assertEquals("1", form.quantity)
@@ -129,7 +145,7 @@ class AddAgainTest {
 
         // A product with no storage area and a fraction keeps the start storage area and the decimal sign.
         val jam = inventory.products.single { it.id == "jam" }
-        val jamForm = AddFoodForm.again(jam, AgainValues(null, 1_500), startArea = "fridge", decimalSeparator = ',')
+        val jamForm = AddFoodForm.again(jam, AgainValues(null, 1_500), startArea = "fridge", locale = Locale.GERMANY)
         assertEquals("fridge" to "1,5", jamForm.storageAreaId to jamForm.quantity)
         // No food of the table: no estimate, so no expiry date. The form never takes an earlier date.
         assertEquals(null, jamForm.action(inventory.products, inventory.storageAreas, foods, today)?.expiry)
@@ -139,7 +155,7 @@ class AddAgainTest {
     fun aRecentFoodThatThePersonSelectsGetsItsValues() {
         val form = AddFoodForm(storageAreaId = "fridge", quantity = "3", expiry = ExpiryInput.None)
             .withSuggestion(Suggestion.OfProduct(inventory.products.single { it.id == "milk" }), foods, inventory.storageAreas)
-            .again(AddAgain.values(inventory, "milk"), '.')
+            .again(AddAgain.values(inventory, "milk"), Locale.ROOT)
         assertEquals(Triple("Milk", "freezer", "1"), Triple(form.name, form.storageAreaId, form.quantity))
         assertEquals(ExpiryInput.Suggested, form.expiry)
     }

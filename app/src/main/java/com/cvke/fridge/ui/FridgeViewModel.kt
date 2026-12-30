@@ -24,6 +24,7 @@ import com.cvke.fridge.inventory.NoticeMessage
 import com.cvke.fridge.inventory.Planned
 import com.cvke.fridge.inventory.RecentFood
 import com.cvke.fridge.inventory.ScannedDate
+import com.cvke.fridge.lookup.FoodMatch
 import com.cvke.fridge.lookup.LookupFailure
 import com.cvke.fridge.lookup.LookupResult
 import com.cvke.fridge.lookup.ProductLookup
@@ -314,7 +315,9 @@ class FridgeViewModel(
                         // table, and get the table when it is read.
                         _state.value = ready(Loaded(changes, inventory, FoodTable(emptyList()), origin).also { loaded = it })
                     }
-                    val table = known ?: readFoods().also { foods = it }
+                    // The rule for the food of a name parses the table one time. It does that here, not at the first
+                    // name edit on the main thread.
+                    val table = known ?: readFoods().also { read -> withContext(work) { FoodMatch.prepare(read) } }.also { foods = it }
                     if (tips == null) tips = readTips()
                     inventoryChanged(inventory)
                     // No message with "Undo" can bring back a product of an earlier log.

@@ -10,7 +10,10 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import com.cvke.fridge.lookup.FoodChoice
+import com.cvke.fridge.lookup.ScanSource
 import com.cvke.fridge.lookup.Scanned
+import java.util.Locale
 
 /** Why a name in a form is not good. */
 enum class NameError { EMPTY, TOO_LONG, IN_USE }
@@ -20,6 +23,13 @@ enum class NameError { EMPTY, TOO_LONG, IN_USE }
  * gives a new value.
  *
  * @property foodId The food of the table of foods that gives the expiry estimate, or null.
+ * @property foodChosen True when the person selected the food, from the suggestions or from the forms ([forms]). Such
+ *   a food stays while the name fits it ([FoodSuggestions.fits]), and while it is one of the forms. A food that the
+ *   app gave stays only while the words of the name, and the tags of a scan, give it ([withName]).
+ * @property choices The foods that the words of the name, and the tags of a scan, fit equally, by identifier, in the
+ *   order of the table, or an empty list. The form shows them below the name field ("Which one is it?"), and the app
+ *   gives no food by itself: the person selects one of them ([withChoice]), or saves with no food. Each change of the
+ *   name gives the list again ([withName]). The saved state keeps it, as it keeps the [tags].
  * @property categoryChosen True after the person selected the category. A food then does not change it.
  * @property quantity The text of the quantity field.
  * @property areaKept True when a food does not change the storage area: the person selected it, or it is the storage
@@ -36,6 +46,12 @@ enum class NameError { EMPTY, TOO_LONG, IN_USE }
  * @property note The text of the note field. A product that the person selected from the suggestions, or with "Add
  *   again", puts its note in the field.
  * @property noteEdited True after the person typed in the note field. The form then does not change the note.
+ * @property tags The category tags of the scanned product, or an empty list. They gave the food of the scan, and
+ *   they give the food again when the person changes the name ([withName]).
+ * @property productFound True for the form of a scan that Open Food Facts found. The name is then the name of the
+ *   product, and each name edit gets its food, or its forms, with the rule for a scanned product ([withName]).
+ * @property categoryBefore The category of the form before a food that the person selected changed it, or null. The
+ *   form gets it back when that food is removed ([withChoice], [withName]).
  */
 data class AddFoodForm(
     val name: String = "",
@@ -55,6 +71,11 @@ data class AddFoodForm(
     val noteEdited: Boolean = false,
     val storageText: String? = null,
     val dateType: DateType? = null,
+    val tags: List<String> = emptyList(),
+    val foodChosen: Boolean = false,
+    val productFound: Boolean = false,
+    val choices: List<String> = emptyList(),
+    val categoryBefore: Category? = null,
 ) {
     /** The product in the inventory with this name. The form then adds a batch to it, and makes no second product. */
     fun product(products: List<Product>): Product? {
@@ -66,35 +87,143 @@ data class AddFoodForm(
     fun food(products: List<Product>, foods: FoodTable): Food? = (product(products)?.let { it.foodId } ?: foodId)?.let(foods::food)
 
     /**
-     * The form after the person typed in the name field. The food of the form stays while the name fits it. A name
-     * that only one food of the table has gets that food. A food gives its category, if the person did not select one.
-     * A change of the food gives the storage area of the food ([withUsualArea]).
+     * What the words of a name give to this form: one food, a list of forms, or nothing. The form of a scan that
+     * found a product ([productFound]) uses the rule for a scanned product with the tags of the scan
+     * ([FoodSuggestions.ofScan]), and no rule for a typed name. Each other form uses the rule for a typed name
+     * ([FoodSuggestions.ofName]).
+     */
+    private fun choiceOf(text: String, foods: FoodTable): FoodChoice =
+        if (productFound) FoodSuggestions.ofScan(text, tags, foods) else FoodSuggestions.ofName(text, foods)
+
+    /**
+     * The form after the person typed in the name field. The same name with other capital letters or spaces changes
+     * nothing about the food: the food and the forms stay, and a form with no food gets no food (a scan with no
+     * tags has no food, and a space does not give it one). For a different name, the result is computed again from
+     * the new name, and for a scan from the tags that the form kept ([choiceOf]):
+     * 1. A food that the person selected ([foodChosen]) stays while it is one of the forms of the new result, or
+     *    the name fits it ([FoodSuggestions.fits]): the person made the choice, and "Cheddar" keeps the cheese in a
+     *    block. If not, it is removed.
+     * 2. If not, the form gets the one food of the new result. For a scan, the result is a food only when the new
+     *    name identifies it, and the tags select its form ([FoodSuggestions.ofScan]): "Hot dogs XXL" keeps the hot
+     *    dogs of "Hot dogs", and "Tomato soup" and "Chocolate cake" do not keep them. A name that conflicts with
+     *    the tags ("Dry pasta" for a fresh pasta) and a name of a different food ("Egg" for an eggplant) give no
+     *    food. A scan with no tags gets no food from a name: "Salted butter" after "Butter" gives the list with
+     *    the butter only.
+     * 3. For a typed name, the food that the app gave stays while the words of the name give it
+     *    ([FoodSuggestions.gives]): "Butter salted" keeps the butter of "Butter".
+     * 4. If not, there is no food. When the new result is a list of forms, the form shows it ([choices]).
+     *
+     * Thus a food that the app gave does not stay for a name that fits several forms ("Egg" after "Eggs in shell").
+     * A food gives its category, if the person did not select one. When a food that the person selected is removed
+     * and no food comes in its place, the form gets back the category that it had before that food
+     * ([categoryBefore]). A change of the food gives the storage area of the food ([withUsualArea]).
      */
     fun withName(text: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
-        val kept = foodId?.let(foods::food)?.takeIf { FoodSuggestions.fits(it, text) }
-        val food = kept ?: FoodSuggestions.onlyFoodNamed(text, foods)
         // A note that came from a selected product goes away with its name.
+        val noteNow = if (noteEdited) note else ""
+        if (Names.same(name, text)) return copy(name = text, note = noteNow)
+        return matched(text, noteNow, foods, areas)
+    }
+
+    /**
+     * The form after the app read the table of foods. The screens show the form before that, with a table that has
+     * no foods, and a name that the person typed then got no food and no forms. This function computes the result
+     * of the name again with the table ([withName]). A form with no name, a form with a food, and a form with forms
+     * does not change: it has its result.
+     */
+    fun withTable(foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
+        if (name.isBlank() || foodId != null || choices.isNotEmpty() || foods.foods.isEmpty()) this else matched(name, note, foods, areas)
+
+    /** The form with the [text] as its name, and with the food and the forms that the rule gives for it ([withName]). */
+    private fun matched(text: String, noteNow: String, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
+        val result = choiceOf(text, foods)
+        val current = foodId?.let(foods::food)
+        val chosen = current?.takeIf { foodChosen && (it in result.forms || FoodSuggestions.fits(it, text, foods)) }
+        val given = current?.takeIf { !productFound && FoodSuggestions.gives(it, text, foods) }
+        val food = chosen ?: result.food ?: given
         return copy(
             name = text,
             foodId = food?.id,
-            category = if (categoryChosen || food == null) category else food.category,
-            note = if (noteEdited) note else "",
+            foodChosen = chosen != null,
+            choices = result.forms.map { it.id },
+            category = when {
+                categoryChosen -> category
+                food != null -> food.category
+                else -> categoryBefore ?: category
+            },
+            categoryBefore = categoryBefore.takeIf { chosen != null },
+            note = noteNow,
         ).afterFoodOf(this, foods, areas)
     }
 
-    /** The form after the person selected a suggestion. A change of the food gives the storage area of the food. */
+    /** The category to keep in [categoryBefore] when the person selects a food: the first one, before a food changed it. */
+    private fun categoryToKeep(): Category? = if (categoryChosen) null else categoryBefore ?: category
+
+    /**
+     * The form after the person selected a suggestion. A food of the table is then the choice of the person
+     * ([foodChosen]), and the form shows the forms that the name of the food fits, with this food selected. The
+     * food of a product in the inventory is not a choice: the product has no record of how it got the food. A
+     * change of the food gives the storage area of the food.
+     *
+     * A product suggestion is not a food. It is a product that the person has, with its name, its unit, and its
+     * note, and the form then adds a batch to that product. Thus a product suggestion stays in the list when one of
+     * the forms is the food of that product ([suggestions]): "Cheddar block" stays for the typed name "Cheddar",
+     * although the forms show the cheese in a block also. The form of the food makes a new product with the typed
+     * name, and the suggestion adds to the product that is there.
+     */
     fun withSuggestion(suggestion: Suggestion, foods: FoodTable, areas: List<StorageArea>): AddFoodForm = when (suggestion) {
         is Suggestion.OfProduct -> copy(
             name = suggestion.product.name,
             foodId = suggestion.product.foodId,
+            foodChosen = false,
+            choices = emptyList(),
+            categoryBefore = null,
             note = if (noteEdited) note else suggestion.product.note.orEmpty(),
         )
         is Suggestion.OfFood -> copy(
             name = suggestion.food.name,
             foodId = suggestion.food.id,
+            foodChosen = true,
+            choices = choiceOf(suggestion.food.name, foods).forms.map { it.id }.takeIf { suggestion.food.id in it }.orEmpty(),
             category = if (categoryChosen) category else suggestion.food.category,
+            categoryBefore = categoryToKeep(),
         )
     }.afterFoodOf(this, foods, areas)
+
+    /**
+     * The foods of "Which one is it?" below the name field: the forms that the words fit equally ([choices]), in the
+     * order of the table. The list is empty for the name of a product in the inventory, because that product has its
+     * food. No food of the list is selected in advance.
+     */
+    fun forms(products: List<Product>, foods: FoodTable): List<Food> =
+        if (product(products) != null) emptyList() else choices.mapNotNull(foods::food)
+
+    /**
+     * The form after the person selected one of the forms ([forms]). The food is then the choice of the person
+     * ([foodChosen]), as after a suggestion: it gives the estimate, its category if the person did not select one,
+     * and its storage area ([withUsualArea]). The name stays as it is, because the name is that of the product, and
+     * it fits the food. A second tap on the selected food removes the choice: the form then has no food again, and
+     * it gets back the category that it had before the choice ([categoryBefore]), if the person did not select a
+     * category. The storage area goes back also ([withUsualArea]).
+     */
+    fun withChoice(food: Food, foods: FoodTable, areas: List<StorageArea>): AddFoodForm {
+        val form = if (foodChosen && foodId == food.id) {
+            copy(
+                foodId = null,
+                foodChosen = false,
+                category = if (categoryChosen) category else categoryBefore ?: category,
+                categoryBefore = null,
+            )
+        } else {
+            copy(
+                foodId = food.id,
+                foodChosen = true,
+                category = if (categoryChosen) category else food.category,
+                categoryBefore = categoryToKeep(),
+            )
+        }
+        return form.afterFoodOf(this, foods, areas)
+    }
 
     private fun afterFoodOf(before: AddFoodForm, foods: FoodTable, areas: List<StorageArea>): AddFoodForm =
         if (foodId == before.foodId) this else withUsualArea(foods, areas)
@@ -137,14 +266,21 @@ data class AddFoodForm(
     fun withArea(id: String): AddFoodForm = copy(storageAreaId = id, areaKept = true)
 
     /**
-     * The suggestions for the name. A name that is complete has none: the name of a product, or the name or an alias of
-     * the food of the form.
+     * The suggestions for the name. A name that is complete has none: the name of a product, the name or an alias of
+     * the food of the form, or a name with a food that the person selected from the forms ([forms]).
+     *
+     * A food is never in the forms and in the suggestions at the same time: the suggestions do not have a food that
+     * is one of the forms. Thus the row of the forms is in the place of the suggestions when the forms are all the
+     * foods that the name suggests ("Egg"), and the suggestions show only the other foods when there are more. The
+     * foods are compared by their identifier. A product suggestion is not a food, and it stays ([withSuggestion]).
      */
     fun suggestions(products: List<Product>, foods: FoodTable): List<Suggestion> {
         if (product(products) != null) return emptyList()
         val food = foodId?.let(foods::food)
-        if (food != null && (Names.same(food.name, name) || Names.clean(name).lowercase() in food.aliases)) return emptyList()
-        return FoodSuggestions.find(name, products, foods)
+        val complete = food != null &&
+            (Names.same(food.name, name) || Names.clean(name).lowercase() in food.aliases || (foodChosen && food.id in choices))
+        if (complete) return emptyList()
+        return FoodSuggestions.find(name, products, foods).filterNot { it is Suggestion.OfFood && it.food.id in choices }
     }
 
     /** The estimated date for the food in the storage area, for a batch that is added [today]. */
@@ -190,12 +326,12 @@ data class AddFoodForm(
      * The form for a product that the person had before: the storage area of its newest batch and its usual quantity,
      * when they are known, and the estimated date. A date of an earlier batch is never used.
      *
-     * @param decimalSeparator The decimal sign of the locale, for the quantity text.
+     * @param locale The locale of the device, for the digits and the decimal sign of the quantity text.
      */
-    fun again(values: AgainValues, decimalSeparator: Char): AddFoodForm = copy(
+    fun again(values: AgainValues, locale: Locale): AddFoodForm = copy(
         storageAreaId = values.storageAreaId ?: storageAreaId,
         areaKept = areaKept || values.storageAreaId != null,
-        quantity = values.quantity?.let { QuantityText.format(it, decimalSeparator) } ?: quantity,
+        quantity = values.quantity?.let { QuantityText.format(it, locale) } ?: quantity,
         expiry = ExpiryInput.Suggested,
         dateType = null,
     )
@@ -220,21 +356,21 @@ data class AddFoodForm(
             scan?.printedDateKind?.dateType.takeIf { scannedExpiry(scan) is ExpiryInput.Printed }
 
         /**
-         * The form after a scan, with the values of the scan. A value that the scan does not have keeps the start
-         * value of the form. The quantity of a package needs its unit. Everything stays editable. The expiry date
+         * The form after a scan, with the values of the scan: its food, or the forms that the person selects from
+         * ([choices]). A value that the scan does not have keeps the start value of the form. The quantity of a package needs its unit. Everything stays editable. The expiry date
          * starts as the printed date of the barcode ([scannedExpiry]) with its date type ([scannedDateType]), or as
          * the estimated date.
          *
-         * @param decimalSeparator The decimal sign of the locale, for the quantity text.
+         * @param locale The locale of the device, for the digits and the decimal sign of the quantity text.
          */
-        fun scanned(scan: Scanned, storageAreaId: String, decimalSeparator: Char): AddFoodForm {
+        fun scanned(scan: Scanned, storageAreaId: String, locale: Locale): AddFoodForm {
             val unit = scan.unit?.let(MeasureUnit::fromKey)
             val pack = scan.quantity?.takeIf { unit != null }
             return AddFoodForm(
                 name = scan.name,
                 foodId = scan.foodId,
                 category = scan.category?.let(Category::fromKey) ?: Category.OTHER,
-                quantity = pack?.let { QuantityText.format(it, decimalSeparator) } ?: DEFAULT_QUANTITY,
+                quantity = pack?.let { QuantityText.format(it, locale) } ?: DEFAULT_QUANTITY,
                 unit = if (pack != null) unit else MeasureUnit.PCS,
                 storageAreaId = storageAreaId,
                 hintKind = scan.storageKind?.let(StorageKind::fromKey),
@@ -242,6 +378,9 @@ data class AddFoodForm(
                 barcode = scan.barcode,
                 storageText = scan.storageText,
                 dateType = scannedDateType(scan),
+                tags = scan.tags,
+                productFound = scan.source == ScanSource.FOUND,
+                choices = scan.choices,
             )
         }
 
@@ -249,7 +388,7 @@ data class AddFoodForm(
          * The form that adds a batch to a product that the person had before ("Add again"). [startArea] is the storage
          * area when the product has no known storage area.
          */
-        fun again(product: Product, values: AgainValues, startArea: String, decimalSeparator: Char): AddFoodForm =
+        fun again(product: Product, values: AgainValues, startArea: String, locale: Locale): AddFoodForm =
             AddFoodForm(
                 name = product.name,
                 foodId = product.foodId,
@@ -257,7 +396,7 @@ data class AddFoodForm(
                 unit = product.unit,
                 storageAreaId = startArea,
                 note = product.note.orEmpty(),
-            ).again(values, decimalSeparator)
+            ).again(values, locale)
 
         /**
          * The storage area of a new form: the storage area of the last batch that the person added, then the storage

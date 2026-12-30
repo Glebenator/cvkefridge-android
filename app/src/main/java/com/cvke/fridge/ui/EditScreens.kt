@@ -41,7 +41,6 @@ import com.cvke.fridge.inventory.FreezerMove
 import com.cvke.fridge.inventory.InventoryAction
 import com.cvke.fridge.inventory.ProductForm
 import com.cvke.fridge.inventory.ScannedDate
-import java.text.DecimalFormatSymbols
 import java.util.UUID
 
 /**
@@ -171,7 +170,7 @@ fun EditBatchScreen(
     val locale = LocalConfiguration.current.locales[0]
     val token = rememberSaveable { UUID.randomUUID().toString() }
     var form by rememberSaveable(stateSaver = BatchFormSaver) {
-        mutableStateOf(BatchForm.of(batch, DecimalFormatSymbols.getInstance(locale).decimalSeparator))
+        mutableStateOf(BatchForm.of(batch, locale))
     }
     var pickingDateAdded by rememberSaveable { mutableStateOf(false) }
     val saving = formWrite == FormWrite.Saving(token)

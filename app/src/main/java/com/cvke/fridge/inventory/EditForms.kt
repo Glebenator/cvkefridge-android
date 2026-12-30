@@ -12,6 +12,7 @@ import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
+import java.util.Locale
 
 /**
  * What the person typed and selected in the form that edits a product.
@@ -38,14 +39,25 @@ data class ProductForm(
     }
 
     /**
-     * The action that saves the form, or null when the name has a problem. The product keeps its food of the table
-     * of foods while the new name fits that food. If not, a name that only one food has gets that food.
+     * The action that saves the form, or null when the name has a problem. The same name with other capital letters
+     * or spaces changes nothing about the food: a product with no food gets no food. For a different name, the
+     * product keeps its food of the table of foods only while the words of the new name identify that food
+     * ([FoodSuggestions.gives]). A product has no record of how it got its food, so the food is not a choice of
+     * the person here: "Egg" does not keep the eggs in the shell of "Farm free-range egg", and "Cheddar" does not
+     * keep the cheese in a block. If the name does not give the food, the product gets the one food that the name
+     * gives as a typed name ([FoodSuggestions.onlyFoodNamed]), or no food. This form does not show a list of forms
+     * ([FoodSuggestions.ofName]): a name that fits several forms gives no food here. The person selects the form in
+     * the add form.
      */
     fun action(product: Product, products: List<Product>, foods: FoodTable): InventoryAction.SaveProduct? {
         if (nameError(product, products) != null) return null
         val cleaned = Names.clean(name)
-        val kept = product.foodId?.let(foods::food)?.takeIf { Names.same(product.name, cleaned) || FoodSuggestions.fits(it, cleaned) }
-        val foodId = if (kept != null) kept.id else FoodSuggestions.onlyFoodNamed(cleaned, foods)?.id
+        val foodId = if (Names.same(product.name, cleaned)) {
+            product.foodId
+        } else {
+            val kept = product.foodId?.let(foods::food)?.takeIf { FoodSuggestions.gives(it, cleaned, foods) }
+            kept?.id ?: FoodSuggestions.onlyFoodNamed(cleaned, foods)?.id
+        }
         return InventoryAction.SaveProduct(
             product.copy(name = cleaned, category = category, unit = unit, foodId = foodId, note = Notes.clean(note)),
         )
@@ -175,9 +187,9 @@ data class BatchForm(
     }
 
     companion object {
-        /** The form that shows the batch as it is. */
-        fun of(batch: Batch, decimalSeparator: Char) = BatchForm(
-            quantity = QuantityText.format(batch.quantity, decimalSeparator),
+        /** The form that shows the batch as it is, with the quantity text in the digits of the [locale]. */
+        fun of(batch: Batch, locale: Locale) = BatchForm(
+            quantity = QuantityText.format(batch.quantity, locale),
             storageAreaId = batch.storageAreaId,
             dateAdded = batch.dateAdded,
             expiry = ExpiryInput.of(batch.expiry),

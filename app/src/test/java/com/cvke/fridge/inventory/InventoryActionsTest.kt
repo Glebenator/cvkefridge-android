@@ -346,6 +346,17 @@ class InventoryActionsTest {
     }
 
     @Test
+    fun theAvailableQuantityOfVeryLargeBatchesStopsAtTheLargestNumber() {
+        // Only damaged or unusual stored data has such quantities: the form limit is 99999.999.
+        val added = listOf(batch("m-max", "milk", Long.MAX_VALUE, "fridge", null), batch("m-one", "milk", 1, "fridge", null))
+        val large = log + added.mapIndexed { index, body -> Change("large$index", 100L + index, "test", body) }
+        val source = checkNotNull(TakeSource.of(Inventory.replay(large), TakeRequest("milk", listOf("m-max", "m-one"), Outcome.USED), foods))
+        assertEquals(Long.MAX_VALUE, source.available)
+        assertEquals(TakeCheck.Quantity(1), source.check(".001"))
+        assertEquals(Long.MAX_VALUE, Quantities.total(listOf(Long.MAX_VALUE, Long.MAX_VALUE, 1)))
+    }
+
+    @Test
     fun oneItemLeftNeedsNoDialogForAQuantity() {
         fun source(unit: MeasureUnit?, available: Long) = TakeSource("Egg", unit, available, available)
         assertTrue(source(null, 1_000).oneLeft)

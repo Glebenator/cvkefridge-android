@@ -1,6 +1,7 @@
 package com.cvke.fridge
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -101,6 +102,52 @@ class InventoryChangesDeviceTest : DeviceTest() {
         val inventory = inventory()
         fun areaOf(name: String) = inventory.batches.single { it.productId == inventory.products.single { p -> p.name == name }.id }.storageAreaId
         assertEquals("freezer" to "fridge", areaOf("Rice") to areaOf("Butter"))
+    }
+
+    /**
+     * A name that fits several forms of a food shows the forms below the name field ("Which one is it?"). No form is
+     * selected in advance, and the form has no estimate until the person selects one.
+     */
+    @Test
+    fun aNameThatFitsSeveralFormsShowsTheFormsAndThePersonSelectsOne() {
+        start(emptyList())
+        rule.onNodeWithTag("add_food").performClick()
+        waitFor(hasTestTag("add_food_screen"))
+
+        // "Eggs" fits three forms of the eggs of the table: in the shell, raw whites and yolks, and hard boiled. The
+        // keyboard is open and makes the visible part of the form small, so each node is scrolled into view before the
+        // test looks at it or taps it.
+        rule.onNodeWithTag("field_name").performTextInput("Eggs")
+        waitFor(hasTestTag("food_forms"))
+        rule.onNodeWithText("Which one is it?").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("food_form_fk-21").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("food_form_fk-22").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("food_form_fk-23").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("field_category").performScrollTo().assertTextContains("Other")
+        rule.onNodeWithTag("field_expiry").performScrollTo().assertTextContains("No expiry date")
+        // A form is not in the suggestions a second time.
+        rule.onNodeWithTag("suggestion_food_fk-21").assertDoesNotExist()
+
+        // The person selects the eggs in the shell. The name stays, and the food gives the estimated date.
+        rule.onNodeWithTag("food_form_fk-21").performScrollTo().performClick()
+        rule.onNodeWithTag("food_form_fk-21").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("food_form_fk-23").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("field_name").performScrollTo().assertTextContains("Eggs")
+        rule.onNodeWithTag("field_category").performScrollTo().assertTextContains("Dairy & eggs")
+        rule.onNodeWithTag("field_expiry").performScrollTo().assertTextContains("estimated", substring = true)
+        // A second tap removes the choice: no food, no estimate, and the category of before the choice. A tap on a
+        // different form selects that form.
+        rule.onNodeWithTag("food_form_fk-21").performScrollTo().performClick()
+        rule.onNodeWithTag("food_form_fk-21").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("field_category").performScrollTo().assertTextContains("Other")
+        rule.onNodeWithTag("field_expiry").performScrollTo().assertTextContains("No expiry date")
+        rule.onNodeWithTag("food_form_fk-23").performScrollTo().performClick()
+        rule.onNodeWithTag("food_form_fk-23").performScrollTo().assertIsSelected()
+        // The button "Save" is in the bottom bar, which does not scroll.
+        rule.onNodeWithTag("save").performClick()
+        waitUntilGone(hasTestTag("add_food_screen"))
+
+        assertEquals("fk-23", inventory().products.single { it.name == "Eggs" }.foodId)
     }
 
     @Test

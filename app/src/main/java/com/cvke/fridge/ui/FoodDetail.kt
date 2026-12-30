@@ -16,6 +16,7 @@ import com.cvke.fridge.core.Product
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.core.UseFirst
+import com.cvke.fridge.inventory.Quantities
 
 /**
  * One active batch on the screen of a food.
@@ -181,7 +182,7 @@ data class FoodDetail(
                         canChangeFrozenDate = area.kind == StorageKind.FREEZER && frozenOrChosen && !offer.isOffered,
                     )
                 },
-                total = batches.sumOf { it.quantity },
+                total = Quantities.total(batches) { it.quantity },
                 // The order of the table, also when the second batch gives a tip that the first batch does not give.
                 tips = tips.tips.filter { it in shown }.map { TipLine(it.id, it.text, tips.source(it).name) },
                 tipsAttribution = tips.attribution,

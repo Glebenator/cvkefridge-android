@@ -42,11 +42,11 @@ object AddAgain {
         val batches = inventory.batches.filter { it.productId == productId }
         if (batches.isEmpty()) return AgainValues(null, null)
         val areas = inventory.storageAreas.mapTo(HashSet()) { it.id }
-        val taken = inventory.history.groupBy { it.batchId }.mapValues { (_, entries) -> entries.sumOf { it.quantity } }
+        val taken = inventory.history.groupBy { it.batchId }.mapValues { (_, entries) -> Quantities.total(entries) { it.quantity } }
         val newestFirst = batches.sortedWith(newest)
         return AgainValues(
             storageAreaId = newestFirst.first().storageAreaId.takeIf { it in areas },
-            quantity = usualQuantity(newestFirst.map { it.quantity + (taken[it.id] ?: 0L) }),
+            quantity = usualQuantity(newestFirst.map { Quantities.plus(it.quantity, taken[it.id] ?: 0L) }),
         )
     }
 

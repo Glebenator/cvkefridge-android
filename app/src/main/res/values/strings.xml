@@ -213,6 +213,12 @@
     <string name="suggestion_in_inventory">In your inventory</string>
     <!-- Below a suggested name of a food that the person had before and has none of now. -->
     <string name="suggestion_had_before">You had this before</string>
+    <!-- Above the forms of a food, below the name field. The name fits several forms, and the person selects one. -->
+    <string name="food_forms_title">Which one is it?</string>
+    <!-- One form in "Which one is it?": %1$s is the name of the food, %2$s is its subtitle, for example "Eggs, in shell". -->
+    <string name="food_form_label">%1$s, %2$s</string>
+    <!-- For screen readers: one form in "Which one is it?". %1$s is the food, for example "Eggs, in shell". -->
+    <string name="food_form_description">Choice: %1$s</string>
     <!-- Above the suggestions of an empty name field: the foods that the person had before. -->
     <string name="suggestions_recent">Recent</string>
     <!-- For screen readers: the button that removes a food from the recent foods. %1$s is the name of the food. -->

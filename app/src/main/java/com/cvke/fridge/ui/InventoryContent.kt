@@ -11,6 +11,7 @@ import com.cvke.fridge.core.Inventory
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageArea
 import com.cvke.fridge.core.UseFirst
+import com.cvke.fridge.inventory.Quantities
 
 /**
  * One expired or expiring batch on Home.
@@ -215,7 +216,7 @@ data class InventoryContent(
                     batchIds = ordered.map(Batch::id),
                     name = product.name,
                     category = product.category,
-                    quantity = batches.sumOf(Batch::quantity),
+                    quantity = Quantities.total(batches, Batch::quantity),
                     firstQuantity = first.quantity,
                     unit = product.unit,
                     areaId = key.second,

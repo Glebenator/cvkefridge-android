@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
@@ -17,9 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -66,6 +71,7 @@ import com.cvke.fridge.R
 import com.cvke.fridge.core.CalendarDate
 import com.cvke.fridge.core.Category
 import com.cvke.fridge.core.DateType
+import com.cvke.fridge.core.Food
 import com.cvke.fridge.core.MeasureUnit
 import com.cvke.fridge.core.StorageKind
 import com.cvke.fridge.inventory.AddAgain
@@ -81,7 +87,6 @@ import com.cvke.fridge.lookup.Scanned
 import com.cvke.fridge.photo.PreparedPhoto
 import com.cvke.fridge.photo.ProductPhoto
 import com.cvke.fridge.ui.theme.BrandSpinner
-import java.text.DecimalFormatSymbols
 import java.util.UUID
 
 /**
@@ -89,7 +94,10 @@ import java.util.UUID
  * expiry date. The form is one short screen (`docs/research/competitor-apps.md` in the cvkefridge repository,
  * section 8.3). The name field suggests the foods of the table of foods and the products in the inventory. A name of
  * a product in the inventory adds a batch to that product. The expiry date starts as the estimated date for the food
- * and the storage area, and it is never today by default. "Save and add another" keeps the form open, with the
+ * and the storage area, and it is never today by default. When the name fits several forms of a food, and the words
+ * select none, the form shows the forms below the name field ("Which one is it?", [FoodForms]). No form is selected in
+ * advance, and the form has no food and no estimate until the person selects one. The person can save with no
+ * selection. "Save and add another" keeps the form open, with the
  * storage area. An empty name field suggests the foods that the person had before and has none of now, and such a
  * food gets the storage area of its newest batch and its usual quantity.
  *
@@ -157,7 +165,6 @@ fun AddFoodScreen(
     val areas = ready.inventory.storageAreas
     val scan = screen.scan
     val locale = LocalConfiguration.current.locales[0]
-    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
     val token = rememberSaveable { UUID.randomUUID().toString() }
     var form by rememberSaveable(stateSaver = AddFoodFormSaver) {
         val area = AddFoodForm.startArea(ready.lastAreaId, screen.openAreaId, areas)
@@ -165,7 +172,7 @@ fun AddFoodScreen(
         mutableStateOf(
             when {
                 existing != null && screen.again ->
-                    AddFoodForm.again(existing, AddAgain.values(ready.inventory, existing.id), area, separator)
+                    AddFoodForm.again(existing, AddAgain.values(ready.inventory, existing.id), area, locale)
                 existing != null -> AddFoodForm(
                     name = existing.name,
                     storageAreaId = area,
@@ -173,10 +180,20 @@ fun AddFoodScreen(
                     expiry = AddFoodForm.scannedExpiry(scan),
                     dateType = AddFoodForm.scannedDateType(scan),
                 )
-                scan != null -> AddFoodForm.scanned(scan, area, separator).withUsualArea(ready.foods, areas)
+                scan != null -> AddFoodForm.scanned(scan, area, locale).withUsualArea(ready.foods, areas)
                 else -> AddFoodForm(storageAreaId = area)
             },
         )
+    }
+    // The screens show the form before the app read the table of foods, with a table that has no foods. A name
+    // that the person typed then got no food. When the table is there, the form computes the result of its name again.
+    val tableRead = ready.foods.foods.isNotEmpty()
+    var waitsForTable by rememberSaveable { mutableStateOf(!tableRead) }
+    LaunchedEffect(tableRead) {
+        if (waitsForTable && tableRead) {
+            form = form.withTable(ready.foods, areas)
+            waitsForTable = false
+        }
     }
     var another by rememberSaveable { mutableStateOf(false) }
     // The path of the photo of the form. It stays when Android stops the app in the background.
@@ -291,10 +308,18 @@ fun AddFoodScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                 singleLine = true,
             )
+            val forms = remember(form.choices, form.name, products, ready.foods) { form.forms(products, ready.foods) }
+            if (forms.isNotEmpty()) {
+                FoodForms(
+                    forms = forms,
+                    selectedId = form.foodId.takeIf { form.foodChosen },
+                    onSelect = { form = form.withChoice(it, ready.foods, areas) },
+                )
+            }
             // An empty name field shows the foods that the person added, used, or threw away last. A form after a scan
             // has its own name, so it does not show them.
             val recent = scan == null && form.name.isBlank()
-            val suggestions = remember(form.name, form.foodId, products, ready.foods, ready.recent, recentHidden, recent) {
+            val suggestions = remember(form.name, form.foodId, form.foodChosen, form.choices, products, ready.foods, ready.recent, recentHidden, recent) {
                 if (recent) {
                     AddAgain.shown(ready.recent, recentHidden).map(Suggestion::OfProduct)
                 } else {
@@ -319,7 +344,7 @@ fun AddFoodScreen(
                         // A product that the person had before, and each recent food, gets its storage area and its
                         // usual quantity.
                         val product = (suggestion as? Suggestion.OfProduct)?.product?.takeIf { recent || it.id !in inStock }
-                        form = if (product == null) selected else selected.again(AddAgain.values(ready.inventory, product.id), separator)
+                        form = if (product == null) selected else selected.again(AddAgain.values(ready.inventory, product.id), locale)
                     },
                 )
             }
@@ -331,7 +356,7 @@ fun AddFoodScreen(
                     options = Category.entries,
                     optionLabel = { stringResource(it.label()) },
                     optionTag = { "category_option_${it.key}" },
-                    onSelect = { form = form.copy(category = it, categoryChosen = true) },
+                    onSelect = { form = form.copy(category = it, categoryChosen = true, categoryBefore = null) },
                     tag = "field_category",
                 )
             }
@@ -472,6 +497,44 @@ fun StorageAreaField(
             )
         },
     )
+}
+
+/**
+ * "Which one is it?": the forms of a food that the words of the name fit equally, as one chip for each form. A chip
+ * shows the name of the food, and its subtitle when it has one ("Eggs, in shell"). The person selects one form, and
+ * a second tap on it removes the selection. No chip is selected in advance. Screen readers hear that each chip is a
+ * choice, its place in the group, and if it is selected. A long label has as many lines as it needs, so that a large
+ * font does not hide the words for the form at its end.
+ *
+ * @param selectedId The food that the person selected, or null.
+ */
+@Composable
+private fun FoodForms(forms: List<Food>, selectedId: String?, onSelect: (Food) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().testTag("food_forms"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.food_forms_title),
+            Modifier.semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            forms.forEach { food ->
+                val selected = food.id == selectedId
+                val label = food.subtitle?.let { stringResource(R.string.food_form_label, food.name, it) } ?: food.name
+                val description = stringResource(R.string.food_form_description, label)
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelect(food) },
+                    // A long subtitle gets more lines. The chip is as high as its text.
+                    label = { Text(label, Modifier.padding(vertical = 6.dp)) },
+                    modifier = Modifier.semantics { contentDescription = description }.testTag("food_form_${food.id}"),
+                    leadingIcon = if (!selected) null else {
+                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(FilterChipDefaults.IconSize)) }
+                    },
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -616,6 +679,12 @@ private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
             form.hintKind?.key,
             form.storageText,
             form.dateType?.key,
+            // A list that the saved state can keep.
+            ArrayList(form.tags),
+            form.foodChosen,
+            form.productFound,
+            ArrayList(form.choices),
+            form.categoryBefore?.key,
         )
     },
     restore = { saved ->
@@ -637,6 +706,11 @@ private val AddFoodFormSaver: Saver<AddFoodForm, Any> = listSaver(
             hintKind = (saved[14] as String?)?.let(StorageKind::fromKey),
             storageText = saved[15] as String?,
             dateType = (saved[16] as String?)?.let(DateType::fromKey),
+            tags = (saved[17] as List<*>).filterIsInstance<String>(),
+            foodChosen = saved[18] as Boolean,
+            productFound = saved[19] as Boolean,
+            choices = (saved[20] as List<*>).filterIsInstance<String>(),
+            categoryBefore = (saved[21] as String?)?.let(Category::fromKey),
         )
     },
 )
