@@ -10,7 +10,6 @@ CVKE Fridge has three repositories. This repository is the native Android app.
 ## Product
 
 - Build a native Android app for publication. The iOS app in cvkefridge-ios has the same product behaviour.
-- Use ASD-STE100 Simplified Technical English for instructions and documentation.
 - Implement only the agreed feature scope. Do not add inactive controls or simulated production data.
 - Commit and push only when the user asks.
 
